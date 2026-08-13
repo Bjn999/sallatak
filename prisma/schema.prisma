@@ -1,0 +1,37 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url = env("DATABASE_URL")
+}
+
+model Store {
+  id String @id @default(cuid())
+  name String
+  category String
+  whatsapp String
+  createdAt DateTime @default(now())
+  products Product[]
+  orders Order[]
+}
+model Product {
+  id String @id @default(cuid())
+  name String
+  price Int
+  stock Int @default(0)
+  category String
+  storeId String
+  store Store @relation(fields: [storeId], references: [id])
+}
+model Order {
+  id String @id @default(cuid())
+  customer String
+  phone String
+  total Int
+  status String @default("جديد")
+  storeId String
+  store Store @relation(fields: [storeId], references: [id])
+  createdAt DateTime @default(now())
+}

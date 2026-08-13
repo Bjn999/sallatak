@@ -1,0 +1,104 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Store } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { createClient } from "@/lib/supabase/client";
+
+export default function Login() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  // Redirect to dashboard if user is already logged in
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (user) {
+        router.replace("/dashboard");
+      }
+    });
+  }, [router]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password
+      });
+      if (error) throw error;
+      router.push("/dashboard");
+    } catch (e: any) {
+      setMessage(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="grid min-h-screen place-items-center bg-slate-50 p-5" dir="rtl">
+      <form onSubmit={submit} className="w-full max-w-md rounded-3xl border bg-white p-7 shadow-sm">
+        <div className="flex items-center gap-2 text-xl font-black">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white">
+            <Store size={20} />
+          </span>
+          دكاني
+        </div>
+        
+        <h1 className="mt-8 text-2xl font-black">مرحباً بعودتك</h1>
+        <p className="mt-2 text-sm text-slate-500">سجّل دخولك لمتابعة إدارة متجرك.</p>
+
+        <label className="mt-6 block text-sm font-bold">
+          البريد الإلكتروني
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="mt-2 h-11 w-full rounded-xl border px-3 text-left outline-emerald-500"
+            dir="ltr"
+          />
+        </label>
+
+        <label className="mt-4 block text-sm font-bold">
+          كلمة المرور
+          <input
+            type="password"
+            required
+            minLength={6}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="mt-2 h-11 w-full rounded-xl border px-3 text-left outline-emerald-500"
+            dir="ltr"
+          />
+        </label>
+
+        {message && (
+          <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
+            {message}
+          </p>
+        )}
+
+        <Button disabled={loading} className="mt-6 w-full" size="lg">
+          {loading ? "جارٍ المعالجة…" : "تسجيل الدخول"}
+        </Button>
+
+        <p className="mt-5 text-center text-sm text-slate-500">
+          ليس لديك حساب؟{" "}
+          <Link href="/register" className="font-bold text-emerald-600 hover:underline">
+            أنشئ حساباً جديداً
+          </Link>
+        </p>
+      </form>
+    </main>
+  );
+}
