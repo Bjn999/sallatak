@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
+import { buildTenantDashboardUrl } from "@/lib/host-utils";
 
 export default function Register() {
   const router = useRouter();
@@ -18,9 +19,14 @@ export default function Register() {
   // Redirect to dashboard if user is already logged in
   useEffect(() => {
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (user) {
-        router.replace("/dashboard");
+        const { data: store } = await supabase.from("stores").select("slug").eq("owner_id", user.id).single();
+        if (store) {
+          window.location.href = buildTenantDashboardUrl(store.slug);
+        } else {
+          router.replace("/onboarding");
+        }
       }
     });
   }, [router]);

@@ -8,4 +8,5 @@ const nextConfig: NextConfig = {
     pagesBufferLength: 20,
   },
 };
+
 export default nextConfig;
