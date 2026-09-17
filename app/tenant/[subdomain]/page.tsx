@@ -12,12 +12,87 @@ type Product = { id: string; name: string; price: number; description?: string |
 export default function TenantStorePage() {
   const { subdomain } = useParams<{ subdomain: string }>();
   
-  const [store, setStore] = useState<{ name: string; whatsapp: string; description: string | null } | null>(null);
+  const [store, setStore] = useState<{ id:string, name: string; whatsapp: string; description: string | null } | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [open, setOpen] = useState(false);
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [customerForm, setCustomerForm] = useState({ name: "", phone: "", address: "" });
+  const [formError, setFormError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  async function createOrderAndCustomer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customerForm.name || !customerForm.phone) {
+      setFormError("يرجى تعبئة الحقول المطلوبة");
+      return;
+    }
+    
+    if (!/^\+?\d{9,15}$/.test(customerForm.phone.trim())) {
+      setFormError("يرجى إدخال رقم هاتف صحيح");
+      return;
+    }
+
+    if (!store) return;
+    
+    setIsSubmitting(true);
+    setFormError("");
+
+    try {
+      const db = createClient();
+      
+      const { data: customerData, error: customerError } = await db
+        .from("customers")
+        .upsert({ 
+          store_id: store.id, 
+          name: customerForm.name.trim(), 
+          phone: customerForm.phone.trim(), 
+          address: customerForm.address.trim() || null 
+        }, { onConflict: "phone" })
+        .select()
+        .single();
+        
+      if (customerError) throw customerError;
+
+      const cartItemsList = products.filter(p => cart[p.id]).map(p => ({
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        quantity: cart[p.id]
+      }));
+
+      const { error: orderError } = await db
+        .from("orders")
+        .insert({
+          store_id: store.id,
+          customer_id: customerData.id,
+          total: total,
+          items: cartItemsList,
+          status: 'new'
+        });
+
+      if (orderError) throw orderError;
+
+      const linesText = cartItemsList.map(item => `• ${item.name} × ${item.quantity} = ${item.price * item.quantity} ر.س`).join("\n");
+      const whatsappText = `مرحباً، أريد طلب المنتجات التالية:\n${linesText}\n\nالإجمالي: ${total} ر.س\n\nالبيانات:\nالاسم: ${customerData.name}\nرقم الهاتف: ${customerData.phone}${customerData.address ? `\nالعنوان: ${customerData.address}` : ''}`;
+      const whatsappUrl = `https://wa.me/${store.whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(whatsappText)}`;
+      
+      setCart({});
+      setCheckoutModalOpen(false);
+      setOpen(false);
+      setCustomerForm({ name: "", phone: "", address: "" });
+      
+      window.open(whatsappUrl, "_blank");
+
+    } catch (err: any) {
+      console.error(err);
+      setFormError(err.message || "حدث خطأ أثناء إرسال الطلب");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
 
   useEffect(() => {
     async function loadData() {
@@ -77,8 +152,7 @@ export default function TenantStorePage() {
     return <div className="min-h-screen flex items-center justify-center text-xl font-bold">المتجر غير موجود</div>;
   }
 
-  const lines = products.filter(p => cart[p.id]).map(p => `• ${p.name} × ${cart[p.id]} = ${p.price * cart[p.id]} ر.س`).join("\n");
-  const whatsapp = `https://wa.me/${store.whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحباً، أريد طلب المنتجات التالية:\n${lines}\n\nالإجمالي: ${total} ر.س`)}`;
+  // WhatsApp redirect is handled after creating the order in createOrderAndCustomer
   
   return (
     <main className="min-h-screen bg-[#fffdfb]" dir="rtl">
@@ -188,15 +262,67 @@ export default function TenantStorePage() {
                     <span>الإجمالي</span>
                     <span>{total} ر.س</span>
                   </div>
-                  <a href={whatsapp} target="_blank">
-                    <Button className="w-full" size="lg">
-                      <MessageCircle size={18}/>إرسال الطلب عبر واتساب
-                    </Button>
-                  </a>
+                  <Button className="w-full" size="lg" onClick={() => setCheckoutModalOpen(true)}>
+                    <MessageCircle size={18}/>إرسال الطلب عبر واتساب
+                  </Button>
                 </div>
               </>
             )}
           </aside>
+        </div>
+      )}
+
+      {checkoutModalOpen && (
+        <div className="fixed inset-0 z-30 bg-slate-900/30 flex items-center justify-center px-4" onClick={() => setCheckoutModalOpen(false)}>
+          <div onClick={e => e.stopPropagation()} className="w-full max-w-md bg-white p-6 rounded-3xl shadow-2xl relative" dir="rtl">
+            <button onClick={() => setCheckoutModalOpen(false)} className="absolute top-5 left-5">
+              <X size={20} className="text-slate-500" />
+            </button>
+            <h2 className="text-2xl font-black mb-2">إتمام الطلب</h2>
+            <p className="text-sm text-slate-500 mb-6">يرجى إدخال بياناتك لتأكيد الطلب وإرساله لصاحب المتجر.</p>
+            
+            {formError && <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-xl font-bold">{formError}</div>}
+            
+            <form onSubmit={createOrderAndCustomer} className="space-y-4">
+              <div>
+                <label className="block text-sm font-bold mb-1.5 text-slate-700">الاسم الكامل</label>
+                <input 
+                  type="text" 
+                  className="w-full border border-slate-200 rounded-xl p-3 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  value={customerForm.name}
+                  onChange={e => setCustomerForm({...customerForm, name: e.target.value})}
+                  placeholder="مثال: محمد أحمد"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold mb-1.5 text-slate-700">رقم الهاتف (واتساب)</label>
+                <input 
+                  type="tel" 
+                  className="w-full border border-slate-200 rounded-xl p-3 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-left"
+                  value={customerForm.phone}
+                  onChange={e => setCustomerForm({...customerForm, phone: e.target.value})}
+                  placeholder="+966500000000"
+                  required
+                  dir="ltr"
+                />
+                <p className="text-xs text-rose-500 mt-1.5">تأكد من صحة رقم الهاتف ليتمكن التاجر من التواصل معك.</p>
+              </div>
+              <div>
+                <label className="block text-sm font-bold mb-1.5 text-slate-700">العنوان التفصيلي (اختياري)</label>
+                <textarea 
+                  className="w-full border border-slate-200 rounded-xl p-3 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  value={customerForm.address}
+                  onChange={e => setCustomerForm({...customerForm, address: e.target.value})}
+                  placeholder="المدينة، الحي، الشارع..."
+                  rows={2}
+                />
+              </div>
+              <Button type="submit" className="w-full mt-6 bg-emerald-600 hover:bg-emerald-700 text-white" size="lg" disabled={isSubmitting}>
+                {isSubmitting ? 'جاري الإرسال...' : 'تأكيد وإرسال الطلب'}
+              </Button>
+            </form>
+          </div>
         </div>
       )}
     </main>

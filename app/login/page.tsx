@@ -6,7 +6,6 @@ import Link from "next/link";
 import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
-import { buildTenantDashboardUrl } from "@/lib/host-utils";
 
 export default function Login() {
   const router = useRouter();
@@ -20,9 +19,9 @@ export default function Login() {
     const supabase = createClient();
     supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (user) {
-        const { data: store } = await supabase.from("stores").select("slug").eq("owner_id", user.id).single();
+        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", user.id).single();
         if (store) {
-          window.location.href = buildTenantDashboardUrl(store.slug);
+          router.replace("/dashboard");
         } else {
           router.replace("/onboarding");
         }
@@ -44,9 +43,9 @@ export default function Login() {
       if (error) throw error;
       
       if (data.user) {
-        const { data: store } = await supabase.from("stores").select("slug").eq("owner_id", data.user.id).single();
+        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", data.user.id).single();
         if (store) {
-          window.location.href = buildTenantDashboardUrl(store.slug);
+          router.push("/dashboard");
         } else {
           router.push("/onboarding");
         }
@@ -59,8 +58,12 @@ export default function Login() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-slate-50 p-5" dir="rtl">
-      <form onSubmit={submit} className="w-full max-w-md rounded-3xl border bg-white p-7 shadow-sm">
+    <main className="grid min-h-screen place-items-center bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-5 relative overflow-hidden" dir="rtl">
+      {/* Decorative background elements */}
+      <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-emerald-200/40 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-teal-200/30 rounded-full blur-3xl pointer-events-none" />
+
+      <form onSubmit={submit} className="w-full max-w-md rounded-3xl bg-white/70 backdrop-blur-xl p-8 shadow-2xl shadow-emerald-900/5 ring-1 ring-slate-900/5 relative z-10 transition-all duration-300 hover:shadow-emerald-900/10">
         <div className="flex items-center gap-2 text-xl font-black">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white">
             <Store size={20} />
@@ -83,8 +86,13 @@ export default function Login() {
           />
         </label>
 
-        <label className="mt-4 block text-sm font-bold">
-          كلمة المرور
+        <label className="mt-4 block text-sm font-bold relative">
+          <div className="flex items-center justify-between">
+            <span>كلمة المرور</span>
+            <Link href="/forgot-password" className="text-xs font-normal text-emerald-600 hover:underline">
+              نسيت كلمة المرور؟
+            </Link>
+          </div>
           <input
             type="password"
             required

@@ -24,15 +24,21 @@ export default async function TenantDashboardLayout(
   }
 
   // تحقق أمني: هل المستخدم الحالي يملك هذا المتجر؟
+  // وهل تم تفعيل الوصول عبر الدوماين الفرعي لهذا المتجر؟
   const { data: store } = await supabase
     .from("stores")
-    .select("slug")
+    .select("slug, custom_domain_enabled")
     .eq("owner_id", user.id)
     .single();
 
+  // إذا لم يكن المالك
   if (!store || store.slug !== params.subdomain) {
-    // إذا لم يكن المالك، طرده إلى صفحة الدخول الخاصة بالنطاق الفرعي
-    redirect("/login"); 
+    redirect("/login");
+  }
+
+  // إذا لم يكن الدوماين الفرعي مفعلاً لهذا المتجر — وجّهه للوحة التحكم الرئيسية
+  if (!store.custom_domain_enabled) {
+    redirect("/dashboard");
   }
 
   return <>{children}</>;

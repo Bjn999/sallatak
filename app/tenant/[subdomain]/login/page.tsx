@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter, useParams } from "next/navigation";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 export default function TenantLogin() {
@@ -76,8 +77,12 @@ export default function TenantLogin() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 flex items-center justify-center p-5" dir="rtl">
-      <div className="bg-white rounded-3xl p-8 md:p-12 w-full max-w-md shadow-sm border border-slate-100">
+    <main className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-slate-50 flex items-center justify-center p-5 relative overflow-hidden" dir="rtl">
+      {/* Decorative background elements */}
+      <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-emerald-200/40 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-teal-200/30 rounded-full blur-3xl pointer-events-none" />
+
+      <div className="bg-white/70 backdrop-blur-xl rounded-3xl p-8 md:p-12 w-full max-w-md shadow-2xl shadow-emerald-900/5 ring-1 ring-slate-900/5 relative z-10 transition-all duration-300 hover:shadow-emerald-900/10">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-black text-slate-900">تسجيل الدخول</h1>
           <p className="mt-2 text-sm text-slate-500">
@@ -100,7 +105,14 @@ export default function TenantLogin() {
           </div>
           
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">كلمة المرور</label>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5 relative">
+              <div className="flex items-center justify-between">
+                <span>كلمة المرور</span>
+                <Link href="/forgot-password" className="text-xs font-normal text-emerald-600 hover:text-emerald-700 hover:underline transition-colors">
+                  نسيت كلمة المرور؟
+                </Link>
+              </div>
+            </label>
             <input 
               type="password" 
               required

@@ -42,6 +42,27 @@ export default function Home() {
 }
 
 function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => void; isLoggedIn: boolean }) {
+  const [featuredStores, setFeaturedStores] = useState<any[]>([]);
+
+  useEffect(() => {
+    async function loadFeaturedStores() {
+      const db = createClient();
+      const { data } = await db.from("stores").select("name, category, slug").limit(20);
+      
+      if (data && data.length > 0) {
+        const shuffled = [...data].sort(() => 0.5 - Math.random());
+        setFeaturedStores(shuffled.slice(0, 3));
+      } else {
+        setFeaturedStores([
+          // { name: "متجر وردة", category: "أزياء وملابس", slug: "warda" },
+          // { name: "بيت الحلوى", category: "أطعمة ومشروبات", slug: "sweet-home" },
+          // { name: "لمعة", category: "تجميل وعناية", slug: "lama" }
+        ]);
+      }
+    }
+    loadFeaturedStores();
+  }, []);
+
   const features = [
     [Package, "كتالوج مرتب وجذاب", "أضف منتجاتك وصورها وأسعارها في دقائق، وشارك رابطاً واحداً مع عملائك."],
     [MessageCircle, "طلبات من واتساب", "يحصل العميل على رسالة طلب جاهزة في واتساب، دون الحاجة لتطبيقات معقدة."],
@@ -269,17 +290,18 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
             <a href="/stores" className="text-sm font-bold text-emerald-700">عرض كل المتاجر ←</a>
           </div>
           <div className="mt-7 grid gap-4 sm:grid-cols-3">
-            {[
-              ["🌷", "متجر وردة", "أزياء وملابس", "warda"],
-              ["🍰", "بيت الحلوى", "أطعمة ومشروبات", "sweet-home"],
-              ["✨", "لمعة", "تجميل وعناية", "lama"]
-            ].map(x => (
-              <a href={`/s/${x[3]}`} key={x[1]} className="rounded-2xl bg-white p-5 shadow-sm">
-                <span className="text-4xl">{x[0]}</span>
-                <h3 className="mt-4 font-black">{x[1]}</h3>
-                <p className="mt-1 text-xs text-slate-500">{x[2]}</p>
+            {featuredStores && featuredStores.length > 0 ? featuredStores.map((x, i) => (
+              <a href={`/tenant/${x.slug}`} key={x.slug} className="rounded-2xl bg-white p-5 shadow-sm">
+                <span className="text-4xl">{["🌷", "🍰", "✨"][i % 3]}</span>
+                <h3 className="mt-4 font-black">{x.name}</h3>
+                <p className="mt-1 text-xs text-slate-500">{x.category}</p>
               </a>
-            ))}
+            )) : 
+            (
+              <div className="col-span-12">
+                <p>لا توجد متاجر</p>
+              </div>
+            )}
           </div>
         </div>
       </section>

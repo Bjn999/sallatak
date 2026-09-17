@@ -10,7 +10,7 @@ import { createClient } from "@/lib/supabase/client";
 
 type Order = {
   id: string;
-  customer: string;
+  customer_name: string;
   total: number;
   status: string;
   created_at: string;
@@ -79,7 +79,7 @@ export default function Dashboard() {
         // أحدث الطلبات
         const { data: orders } = await db
           .from("orders")
-          .select("id, customer, total, status, created_at")
+          .select("id, customer_name, total, status, created_at")
           .eq("store_id", storeId)
           .order("created_at", { ascending: false })
           .limit(5);
@@ -199,12 +199,11 @@ export default function Dashboard() {
                 className="flex items-center justify-between border-b border-slate-50 p-4 text-sm last:border-0"
               >
                 <b className="text-xs text-slate-500">#{String(i + 1).padStart(4, "0")}</b>
-                <span className="flex-1 px-4 font-bold">{o.customer}</span>
+                <span className="flex-1 px-4 font-bold">{o.customer_name}</span>
                 <b className="ml-4">{o.total.toLocaleString("ar-SA")} ر.س</b>
                 <span
-                  className={`mr-4 rounded-full px-2 py-1 text-xs font-bold ${
-                    statusColor[o.status] ?? "bg-slate-50 text-slate-600"
-                  }`}
+                  className={`mr-4 rounded-full px-2 py-1 text-xs font-bold ${statusColor[o.status] ?? "bg-slate-50 text-slate-600"
+                    }`}
                 >
                   {o.status}
                 </span>
