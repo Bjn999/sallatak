@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
+import { getErrorMessage } from "@/lib/utils";
 
 export default function Login() {
   const router = useRouter();
@@ -19,7 +20,7 @@ export default function Login() {
     const supabase = createClient();
     supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (user) {
-        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", user.id).single();
+        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", user.id).maybeSingle();
         if (store) {
           router.replace("/dashboard");
         } else {
@@ -43,15 +44,15 @@ export default function Login() {
       if (error) throw error;
       
       if (data.user) {
-        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", data.user.id).single();
+        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", data.user.id).maybeSingle();
         if (store) {
           router.push("/dashboard");
         } else {
           router.push("/onboarding");
         }
       }
-    } catch (e: any) {
-      setMessage(e.message);
+    } catch (e: unknown) {
+      setMessage(getErrorMessage(e));
     } finally {
       setLoading(false);
     }

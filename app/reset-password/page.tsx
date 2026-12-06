@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
+import { getErrorMessage } from "@/lib/utils";
 
 export default function ResetPassword() {
   const router = useRouter();
@@ -40,8 +41,8 @@ export default function ResetPassword() {
         router.push("/login");
       }, 2000);
 
-    } catch (e: any) {
-      setError(e.message || "حدث خطأ ما.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "حدث خطأ ما."));
     } finally {
       setLoading(false);
     }

@@ -2,6 +2,9 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { User } from "@supabase/supabase-js";
+import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/client";
@@ -20,8 +23,15 @@ import {
   Zap
 } from "lucide-react";
 
+type FeaturedStore = {
+  name: string;
+  category: string;
+  slug: string;
+};
+
 export default function Home() {
-  const [user, setUser] = useState<any>(null);
+  const router = useRouter();
+  const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
     const supabase = createClient();
@@ -32,9 +42,9 @@ export default function Home() {
 
   const handleLandingAction = (mode: "login" | "signup" = "signup") => {
     if (user) {
-      window.location.href = "/dashboard";
+      router.push("/dashboard");
     } else {
-      window.location.href = mode === "login" ? "/login" : "/register";
+      router.push(mode === "login" ? "/login" : "/register");
     }
   };
 
@@ -42,12 +52,16 @@ export default function Home() {
 }
 
 function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => void; isLoggedIn: boolean }) {
-  const [featuredStores, setFeaturedStores] = useState<any[]>([]);
+  const [featuredStores, setFeaturedStores] = useState<FeaturedStore[]>([]);
 
   useEffect(() => {
     async function loadFeaturedStores() {
       const db = createClient();
-      const { data } = await db.from("stores").select("name, category, slug").limit(20);
+      const { data } = await db
+        .from("stores")
+        .select("name, category, slug")
+        .not("slug", "is", null)
+        .limit(20);
       
       if (data && data.length > 0) {
         const shuffled = [...data].sort(() => 0.5 - Math.random());
@@ -63,7 +77,7 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
     loadFeaturedStores();
   }, []);
 
-  const features = [
+  const features: Array<[LucideIcon, string, string]> = [
     [Package, "كتالوج مرتب وجذاب", "أضف منتجاتك وصورها وأسعارها في دقائق، وشارك رابطاً واحداً مع عملائك."],
     [MessageCircle, "طلبات من واتساب", "يحصل العميل على رسالة طلب جاهزة في واتساب، دون الحاجة لتطبيقات معقدة."],
     [ClipboardList, "إدارة كل الطلبات", "تابع حالات الطلبات من جديد إلى مكتمل، ولا تفقد أي محادثة بعد اليوم."],
@@ -205,7 +219,7 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
             </p>
           </div>
           <div className="mt-11 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {features.map(([Icon, title, desc]: any) => (
+            {features.map(([Icon, title, desc]) => (
               <Card
                 key={title}
                 className="group p-6 transition hover:-translate-y-1 hover:border-emerald-100 hover:shadow-lg hover:shadow-emerald-50"
@@ -250,29 +264,30 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
       </section>
 
       <section className="bg-slate-50 py-18">
-        <div className="mx-auto max-w-7xl px-5 text-center md:px-8">
-          <span className="text-sm font-bold text-emerald-600">باقات مرنة</span>
-          <h2 className="mt-2 text-3xl font-black">ابدأ مجاناً، وطوّر متجرك وقتما تشاء</h2>
-          <div className="mt-9 grid gap-4 md:grid-cols-3">
-            {[
-              ["الأساسية", "مجاناً", "حتى ٢٠ منتجاً"],
-              ["النمو", "٤٩ ر.س", "منتجات غير محدودة"],
-              ["الأعمال", "٩٩ ر.س", "أولوية الدعم"]
-            ].map((p, i) => (
-              <div
-                key={p[0]}
-                className={`rounded-2xl border bg-white p-6 text-right ${
-                  i === 1 ? "border-emerald-400 ring-1 ring-emerald-300" : "border-slate-100"
-                }`}
-              >
-                <h3 className="font-black">{p[0]}</h3>
-                <p className="mt-4 text-2xl font-black text-emerald-600">
-                  {p[1]}
-                  <small className="text-xs text-slate-400"> / شهرياً</small>
-                </p>
-                <p className="mt-3 text-sm text-slate-500">{p[2]} وطلبات عبر واتساب</p>
-              </div>
-            ))}
+        <div className="mx-auto max-w-5xl px-5 text-center md:px-8">
+          <span className="text-sm font-bold text-emerald-600">باقات بسيطة وواضحة</span>
+          <h2 className="mt-2 text-3xl font-black">ابدأ مجاناً، واشترك سنوياً بسعر رمزي</h2>
+          <div className="mx-auto mt-9 grid max-w-3xl gap-5 md:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-right">
+              <h3 className="text-lg font-black">الباقة المجانية</h3>
+              <p className="mt-4 text-3xl font-black text-emerald-600">مجاناً</p>
+              <p className="mt-3 text-sm text-slate-500">
+                حتى ١٠ منتجات مع رابط متجر مباشر وطلبات عبر واتساب.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-emerald-400 bg-white p-6 text-right ring-1 ring-emerald-300">
+              <h3 className="text-lg font-black">الباقة المدفوعة (سنوية)</h3>
+              <p className="mt-4 text-3xl font-black text-emerald-600">
+                ٣٠ ر.س
+                <small className="text-xs text-slate-400"> / سنوياً</small>
+              </p>
+              <p className="mt-1 text-xs font-bold text-slate-500">
+                أو ما يعادله بالعملة المحلية
+              </p>
+              <p className="mt-3 text-sm text-slate-500">
+                حتى ٥٠ منتجاً أساسياً، مع إمكانية إضافة ١٠ منتجات إضافية بـ ٥ ر.س (أو ما يعادله بالعملة المحلية).
+              </p>
+            </div>
           </div>
           <Button className="mt-7" size="lg" onClick={() => enter("signup")}>
             اشترك وابدأ مجاناً <ArrowLeft size={17} />
@@ -291,11 +306,11 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
           </div>
           <div className="mt-7 grid gap-4 sm:grid-cols-3">
             {featuredStores && featuredStores.length > 0 ? featuredStores.map((x, i) => (
-              <a href={`/tenant/${x.slug}`} key={x.slug} className="rounded-2xl bg-white p-5 shadow-sm">
+              <Link href={`/store/${x.slug}`} key={x.slug} className="rounded-2xl bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
                 <span className="text-4xl">{["🌷", "🍰", "✨"][i % 3]}</span>
                 <h3 className="mt-4 font-black">{x.name}</h3>
                 <p className="mt-1 text-xs text-slate-500">{x.category}</p>
-              </a>
+              </Link>
             )) : 
             (
               <div className="col-span-12">

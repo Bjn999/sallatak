@@ -1,41 +1,41 @@
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 
-export function middleware(request: NextRequest) {
-  const host = request.headers.get("host") || "";
-  const url = request.nextUrl.clone();
+export async function middleware(request: NextRequest) {
+  let response = NextResponse.next({ request });
 
-  // استخراج الـ subdomain من الـ host
-  // أمثلة:
-  //   bjn-store.localhost:3000  → subdomain = "bjn-store"
-  //   bjn-store.mydomain.com    → subdomain = "bjn-store"
-  //   localhost:3000            → لا subdomain
-  //   mydomain.com              → لا subdomain
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  const hostname = host.split(":")[0]; // إزالة البورت: "bjn-store.localhost"
-  const parts = hostname.split(".");   // ["bjn-store", "localhost"]
-
-  // إذا كان هناك subdomain حقيقي (أكثر من جزء)
-  // ونستبعد "www" و أي subdomain من www.domain.com شكل ثلاثي
-  const isLocalhost = parts[parts.length - 1] === "localhost";
-  const isProduction = parts.length >= 3 && !isLocalhost; // e.g. bjn.mydomain.com
-  const isLocalhostSubdomain = parts.length >= 2 && isLocalhost; // e.g. bjn.localhost
-
-  if (isLocalhostSubdomain || isProduction) {
-    const subdomain = parts[0];
-
-    // تجنّب إعادة الكتابة إذا كنا بالفعل في مسار /tenant/
-    if (!url.pathname.startsWith("/tenant/")) {
-      url.pathname = `/tenant/${subdomain}${url.pathname}`;
-      return NextResponse.rewrite(url);
-    }
+  if (!url || !key) {
+    return response;
   }
 
-  return NextResponse.next();
+  const supabase = createServerClient(url, key, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
+        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+        response = NextResponse.next({ request });
+        cookiesToSet.forEach(({ name, value, options }) =>
+          response.cookies.set(name, value, options)
+        );
+      },
+    },
+  });
+
+  // تحديث جلسة Supabase SSR تلقائياً عند كل طلب
+  await supabase.auth.getUser();
+
+  return response;
 }
 
 export const config = {
-  // تطبيق الـ middleware على كل المسارات عدا _next والملفات الثابتة
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sw\\.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

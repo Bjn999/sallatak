@@ -1,55 +1,56 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { 
-  BarChart3, 
-  ClipboardList, 
-  MessageCircle, 
-  Package, 
-  Store, 
-  Users, 
-  Settings, 
-  LogOut 
+import {
+  AlertTriangle,
+  BarChart3,
+  Check,
+  ClipboardList,
+  Copy,
+  ExternalLink,
+  LogOut,
+  Package,
+  Settings,
+  Store,
+  Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { useMerchantStore } from "@/components/dashboard/store-context";
 
 const navigation = [
   ["/dashboard", "الرئيسية", BarChart3],
   ["/dashboard/products", "المنتجات", Package],
   ["/dashboard/orders", "الطلبات", ClipboardList],
   ["/dashboard/customers", "العملاء", Users],
-  ["/dashboard/settings", "الإعدادات", Settings]
-];
+  ["/dashboard/settings", "الإعدادات", Settings],
+] as const;
 
-export function AppShell({ children, active }: { children: React.ReactNode; active: string }) {
+export function AppShell({
+  children,
+  active,
+}: {
+  children: React.ReactNode;
+  active: string;
+}) {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
-  const [storeName, setStoreName] = useState("");
-  const [initials, setInitials] = useState("؟");
+  const { store } = useMerchantStore();
+  const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    const supabase = createClient();
-    supabase.auth.getUser().then(async ({ data: { user } }) => {
-      if (!user) {
-        router.replace("/login");
-        return;
-      }
-      // جلب اسم المتجر
-      const { data: store } = await supabase
-        .from("stores")
-        .select("name")
-        .eq("owner_id", user.id)
-        .single();
+  const initials = store.name ? store.name.trim().charAt(0) : "د";
+  const storePath = `/store/${store.slug}`;
 
-      if (store?.name) {
-        setStoreName(store.name);
-        setInitials(store.name.charAt(0));
-      }
-      setLoading(false);
-    });
-  }, [router]);
+  const handleCopyStoreLink = async () => {
+    try {
+      const fullUrl = `${window.location.origin}${storePath}`;
+      await navigator.clipboard.writeText(fullUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // تجاهل خطأ الحافظة
+    }
+  };
 
   const handleLogout = async () => {
     const supabase = createClient();
@@ -57,56 +58,89 @@ export function AppShell({ children, active }: { children: React.ReactNode; acti
     router.push("/");
   };
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50" dir="rtl">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
-          <p className="text-sm font-bold text-slate-500">جاري التحقق من الهوية...</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <main className="min-h-screen bg-slate-50" dir="rtl">
-      <header className="flex h-16 items-center justify-between border-b border-slate-100 bg-white px-5 md:px-9">
-        <Link href="/" className="flex items-center gap-2 text-xl font-black">
+      <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-100 bg-white px-4 md:px-9">
+        <Link href="/dashboard" className="flex items-center gap-2 text-xl font-black">
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-600 text-white">
             <Store size={19} />
           </span>
-          دكاني
+          <span>دكاني</span>
         </Link>
-        <div className="flex items-center gap-4 text-sm font-bold text-slate-500">
-          <div className="flex items-center gap-2">
-            {storeName ? (
-              <span className="hidden sm:inline">{storeName}</span>
+
+        <div className="flex items-center gap-2 sm:gap-3 text-sm font-bold text-slate-600">
+          <button
+            type="button"
+            onClick={handleCopyStoreLink}
+            className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition sm:flex cursor-pointer"
+            title="نسخ رابط المتجر"
+          >
+            {copied ? (
+              <>
+                <Check size={14} className="text-emerald-600" />
+                <span className="text-emerald-700">تم النسخ</span>
+              </>
             ) : (
-              <div className="hidden h-4 w-24 animate-pulse rounded bg-slate-100 sm:block" />
+              <>
+                <Copy size={14} />
+                <span>نسخ الرابط</span>
+              </>
             )}
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-100 text-emerald-700">
+          </button>
+
+          <Link
+            href={storePath}
+            target="_blank"
+            className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition"
+          >
+            <ExternalLink size={14} />
+            <span className="hidden sm:inline">زيارة المتجر</span>
+          </Link>
+
+          <div className="hidden items-center gap-2 md:flex">
+            <span className="max-w-36 truncate text-slate-700">{store.name}</span>
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-100 font-black text-emerald-700">
               {initials}
             </span>
           </div>
+
           <button
+            type="button"
             onClick={handleLogout}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-100 px-3 py-1.5 text-xs text-slate-500 hover:border-rose-100 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl border border-slate-100 px-3 py-1.5 text-xs text-slate-500 hover:border-rose-100 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
             title="تسجيل الخروج"
           >
-            <LogOut size={16} />
-            <span>تسجيل الخروج</span>
+            <LogOut size={15} />
+            <span className="hidden sm:inline">خروج</span>
           </button>
         </div>
       </header>
-      
+
+      {store.isExpired && (
+        <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-xs font-bold text-amber-900 md:px-9">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <AlertTriangle size={16} className="shrink-0 text-amber-600" />
+              انتهت صلاحية اشتراكك السنوي. تم تقييد إضافة وتعديل وحذف المنتجات وإخفاء المنتجات ما بعد الـ 50 منتجاً الأساسية حتى يتم التجديد.
+            </span>
+            <Link
+              href="/pricing"
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-white hover:bg-amber-700 transition"
+            >
+              تجديد الاشتراك الآن
+            </Link>
+          </div>
+        </div>
+      )}
+
       <div className="mx-auto flex max-w-7xl">
         <aside className="hidden min-h-[calc(100vh-64px)] w-60 shrink-0 border-l border-slate-100 bg-white p-4 lg:block">
           <nav className="space-y-1">
-            {navigation.map(([href, label, Icon]: any) => (
+            {navigation.map(([href, label, Icon]) => (
               <Link
                 key={href}
                 href={href}
-                className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-bold ${
+                className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-bold transition ${
                   active === href
                     ? "bg-emerald-50 text-emerald-700"
                     : "text-slate-500 hover:bg-slate-50"
@@ -117,21 +151,26 @@ export function AppShell({ children, active }: { children: React.ReactNode; acti
               </Link>
             ))}
           </nav>
-          <a
-            href="https://wa.me/"
-            className="mt-9 flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white"
-          >
-            <MessageCircle size={17} /> دعم عبر واتساب
-          </a>
+
+          <div className="mt-8 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs">
+            <p className="font-black text-slate-800">{store.planName}</p>
+            <p className="mt-1 text-slate-500">
+              الحد الحالي: <b>{store.effectiveProductLimit} منتج</b>
+            </p>
+            <Link
+              href="/dashboard/settings"
+              className="mt-3 inline-block font-bold text-emerald-600 hover:underline"
+            >
+              إدارة الاشتراك ←
+            </Link>
+          </div>
         </aside>
-        
-        <section className="min-w-0 flex-1">
-          {children}
-        </section>
+
+        <section className="min-w-0 flex-1">{children}</section>
       </div>
-      
+
       <nav className="fixed bottom-0 right-0 left-0 z-20 flex justify-around border-t border-slate-100 bg-white p-2 lg:hidden">
-        {navigation.map(([href, label, Icon]: any) => (
+        {navigation.map(([href, label, Icon]) => (
           <Link
             key={href}
             href={href}
@@ -147,4 +186,3 @@ export function AppShell({ children, active }: { children: React.ReactNode; acti
     </main>
   );
 }
-

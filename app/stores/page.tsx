@@ -16,6 +16,7 @@ export default function Stores() {
                 const { data } = await createClient()
                     .from("stores")
                     .select("id,name,slug,category,description")
+                    .not("slug", "is", null)
                     .order("is_featured", { ascending: false });
                     
                 if (data) {
@@ -46,7 +47,7 @@ export default function Stores() {
             ) : shops.length > 0 ? (
                 <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                     {shops.map((s, i) => (
-                        <Link href={`/tenant/${s.slug}`} key={s.id} className="rounded-3xl border bg-white p-6 transition hover:-translate-y-1 hover:shadow-lg">
+                        <Link href={`/store/${s.slug}`} key={s.id} className="rounded-3xl border bg-white p-6 transition hover:-translate-y-1 hover:shadow-lg">
                             <div className={`grid h-16 w-16 place-items-center rounded-2xl text-3xl ${["bg-rose-50", "bg-amber-50", "bg-violet-50"][i % 3]}`}>
                                 {["🌷", "🍰", "✨"][i % 3]}
                             </div>

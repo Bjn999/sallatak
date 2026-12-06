@@ -1,0 +1,481 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import { AppShell } from "@/components/app-shell";
+import { Card } from "@/components/ui/card";
+import ProductFormModal, {
+  type ProductFormData,
+} from "@/components/products/ProductModal";
+import ConfirmationModal from "@/components/ui/confirmation";
+import { Button } from "@/components/ui/button";
+import { Eye, Lock, Package, Plus, Search, Trash2, Edit3 } from "lucide-react";
+import { useMerchantStore } from "@/components/dashboard/store-context";
+import { formatPrice, getCurrencySymbol } from "@/lib/currency";
+import { getErrorMessage } from "@/lib/utils";
+
+type RawProductRow = {
+  id: string;
+  name: string;
+  price: number | string | null;
+  stock: number | null;
+  description: string | null;
+  image_url: string | null;
+  created_at: string;
+};
+
+type ProductRow = ProductFormData & {
+  created_at: string;
+};
+
+async function queryStoreProducts(storeId: string) {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("products")
+    .select("id, name, price, stock, description, image_url, created_at")
+    .eq("store_id", storeId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    return { rows: [] as ProductRow[], error: error.message };
+  }
+
+  const rows = ((data || []) as RawProductRow[]).map((p) => ({
+    id: p.id,
+    name: p.name,
+    price: Number(p.price ?? 0),
+    stock: Number(p.stock ?? 0),
+    description: p.description || "",
+    image_url: p.image_url || "",
+    created_at: p.created_at,
+  }));
+
+  return { rows, error: "" };
+}
+
+export default function ProductsPage() {
+  const { store } = useMerchantStore();
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [products, setProducts] = useState<ProductRow[]>([]);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  // المودالات
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [isReadOnlyModal, setIsReadOnlyModal] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isRenewalDialogOpen, setIsRenewalDialogOpen] = useState(false);
+
+  const [selectedProduct, setSelectedProduct] = useState<ProductRow | null>(null);
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+
+  const reloadProducts = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg("");
+    const result = await queryStoreProducts(store.id);
+    if (result.error) {
+      setErrorMsg(result.error);
+    } else {
+      setProducts(result.rows);
+    }
+    setLoading(false);
+  }, [store.id]);
+
+  useEffect(() => {
+    let active = true;
+    queryStoreProducts(store.id).then((result) => {
+      if (!active) return;
+      if (result.error) {
+        setErrorMsg(result.error);
+      } else {
+        setProducts(result.rows);
+      }
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [store.id]);
+
+  // تحديد المنتجات المقيدة (أكثر من أول 50 منتجاً حسب تاريخ الإنشاء عند انتهاء الاشتراك)
+  const lockedProductIds = useMemo(() => {
+    if (!store.isExpired) return new Set<string>();
+    const byOldest = [...products].sort((a, b) => {
+      const diff =
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
+    return new Set(byOldest.slice(50).map((p) => p.id));
+  }, [products, store.isExpired]);
+
+  const atProductLimit =
+    !store.isExpired && products.length >= store.effectiveProductLimit;
+
+  const handleOpenAddModal = () => {
+    if (store.isExpired) {
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+    setErrorMsg("");
+    setSelectedProduct(null);
+    setIsReadOnlyModal(false);
+    setIsProductModalOpen(true);
+  };
+
+  const handleOpenEditModal = (product: ProductRow) => {
+    if (store.isExpired) {
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+    setErrorMsg("");
+    setSelectedProduct(product);
+    setIsReadOnlyModal(false);
+    setIsProductModalOpen(true);
+  };
+
+  const handleOpenViewReadOnly = (product: ProductRow) => {
+    setSelectedProduct(product);
+    setIsReadOnlyModal(true);
+    setIsProductModalOpen(true);
+  };
+
+  const handleOpenDeleteModal = (id: string) => {
+    if (store.isExpired) {
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+    setDeletingProductId(id);
+    setIsDeleteModalOpen(true);
+  };
+
+  const handleSaveProduct = async (data: ProductFormData) => {
+    if (store.isExpired) {
+      setIsProductModalOpen(false);
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+
+    setSaving(true);
+    setErrorMsg("");
+    const supabase = createClient();
+
+    try {
+      if (data.id) {
+        const { error } = await supabase
+          .from("products")
+          .update({
+            name: data.name.trim(),
+            price: data.price,
+            stock: data.stock,
+            description: data.description.trim() || null,
+            image_url: data.image_url.trim() || null,
+          })
+          .eq("id", data.id)
+          .eq("store_id", store.id);
+
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("products").insert([
+          {
+            store_id: store.id,
+            name: data.name.trim(),
+            price: data.price,
+            stock: data.stock,
+            description: data.description.trim() || null,
+            image_url: data.image_url.trim() || null,
+          },
+        ]);
+
+        if (error) throw error;
+      }
+
+      setIsProductModalOpen(false);
+      await reloadProducts();
+    } catch (e: unknown) {
+      setErrorMsg(getErrorMessage(e, "تعذر حفظ المنتج."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingProductId) return;
+    if (store.isExpired) {
+      setIsDeleteModalOpen(false);
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("products")
+      .delete()
+      .eq("id", deletingProductId)
+      .eq("store_id", store.id);
+
+    if (error) {
+      setErrorMsg(error.message);
+    } else {
+      await reloadProducts();
+    }
+
+    setIsDeleteModalOpen(false);
+  };
+
+  const filteredProducts = products.filter((p) =>
+    p.name.toLowerCase().includes(search.trim().toLowerCase())
+  );
+
+  return (
+    <AppShell active="/dashboard/products">
+      <div className="p-5 pb-24 md:p-9">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-black">المنتجات</h1>
+            <p className="mt-2 text-sm text-slate-500">
+              أدر كتالوج متجرك ({products.length} / {store.effectiveProductLimit} منتج).
+            </p>
+          </div>
+
+          <Button
+            onClick={handleOpenAddModal}
+            variant={store.isExpired ? "outline" : "default"}
+            className={store.isExpired ? "border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100" : ""}
+          >
+            {store.isExpired ? <Lock size={16} /> : <Plus size={18} />}
+            إضافة منتج
+          </Button>
+        </div>
+
+        {atProductLimit && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-900">
+            <span>
+              وصلت إلى الحد الأقصى المسموح به ({store.effectiveProductLimit} منتج).{" "}
+              {store.planCode === "free"
+                ? "اشترك في الباقة السنوية (30 ر.س) لرفع الحد إلى 50 منتجاً."
+                : "يمكنك زيادة 10 منتجات إضافية بـ 5 ر.س من إعدادات المتجر."}
+            </span>
+            <Link
+              href={store.planCode === "free" ? "/pricing" : "/dashboard/settings"}
+              className="rounded-xl bg-amber-600 px-3.5 py-2 text-xs text-white hover:bg-amber-700"
+            >
+              {store.planCode === "free" ? "الترقية الآن" : "زيادة حصة المنتجات"}
+            </Link>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-700">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="mt-6 flex max-w-md items-center gap-2 rounded-xl border border-slate-200 bg-white px-3">
+          <Search size={18} className="text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="ابحث عن منتج..."
+            className="h-11 w-full text-sm outline-none"
+          />
+        </div>
+
+        {loading ? (
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-64 animate-pulse rounded-2xl bg-white" />
+            ))}
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <Card className="mt-6 p-12 text-center text-slate-400">
+            <Package size={40} className="mx-auto text-slate-200" />
+            <p className="mt-3 text-sm font-bold">
+              {products.length === 0
+                ? "لم تضف أي منتجات بعد."
+                : "لا توجد منتجات مطابقة للبحث."}
+            </p>
+          </Card>
+        ) : (
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {filteredProducts.map((p) => {
+              const isLockedForRenewal = lockedProductIds.has(p.id);
+              const isOutOfStock = p.stock <= 0;
+
+              return (
+                <Card
+                  key={p.id}
+                  className={`overflow-hidden p-4 ${
+                    isLockedForRenewal ? "border-amber-200 bg-amber-50/20" : ""
+                  }`}
+                >
+                  <div className="relative h-40 w-full overflow-hidden rounded-xl bg-slate-50">
+                    {p.image_url ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={p.image_url}
+                        alt={p.name}
+                        className={`h-full w-full object-cover ${
+                          isLockedForRenewal || isOutOfStock
+                            ? "opacity-55 grayscale-[35%]"
+                            : ""
+                        }`}
+                      />
+                    ) : (
+                      <div className="grid h-full w-full place-items-center bg-emerald-50/50 text-emerald-300">
+                        <Package size={40} />
+                      </div>
+                    )}
+
+                    {/* ختم مائل: مقيد للتجديد */}
+                    {isLockedForRenewal ? (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/20">
+                        <span className="-rotate-12 rounded-xl border-2 border-amber-500 bg-amber-600/95 px-4 py-1.5 text-xs font-black text-white shadow-lg">
+                          مقيد للتجديد
+                        </span>
+                      </div>
+                    ) : isOutOfStock ? (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/15">
+                        <span className="-rotate-12 rounded-xl border-2 border-rose-600 bg-rose-600/95 px-4 py-1.5 text-xs font-black text-white shadow-lg">
+                          منتهي الكمية
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-4 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="truncate font-black text-slate-900">
+                        {p.name}
+                      </h2>
+                      <p className="mt-1 text-base font-black text-emerald-600">
+                        {formatPrice(p.price, store.currency)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {p.description && (
+                    <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-500">
+                      {p.description}
+                    </p>
+                  )}
+
+                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                    <span className="text-xs text-slate-500">
+                      المخزون:{" "}
+                      <b
+                        className={
+                          isOutOfStock
+                            ? "text-rose-600"
+                            : p.stock < 4
+                            ? "text-amber-600"
+                            : "text-slate-800"
+                        }
+                      >
+                        {p.stock} قطعة
+                      </b>
+                    </span>
+
+                    <div className="flex items-center gap-2">
+                      {isLockedForRenewal && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenViewReadOnly(p)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                        >
+                          <Eye size={13} /> عرض
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(p)}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                          store.isExpired
+                            ? "bg-slate-100 text-slate-400"
+                            : "bg-blue-50 text-blue-600 hover:bg-blue-100"
+                        }`}
+                      >
+                        {store.isExpired ? <Lock size={12} /> : <Edit3 size={12} />}
+                        تعديل
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDeleteModal(p.id)}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                          store.isExpired
+                            ? "bg-slate-100 text-slate-400"
+                            : "bg-rose-50 text-rose-600 hover:bg-rose-100"
+                        }`}
+                      >
+                        {store.isExpired ? <Lock size={12} /> : <Trash2 size={12} />}
+                        حذف
+                      </button>
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+
+        <ProductFormModal
+          isOpen={isProductModalOpen}
+          onClose={() => setIsProductModalOpen(false)}
+          onSubmit={handleSaveProduct}
+          initialData={selectedProduct}
+          isLoading={saving}
+          readOnly={isReadOnlyModal}
+          currencySymbol={getCurrencySymbol(store.currency)}
+        />
+
+        <ConfirmationModal
+          isOpen={isDeleteModalOpen}
+          onClose={() => setIsDeleteModalOpen(false)}
+          onConfirm={handleConfirmDelete}
+          title="تأكيد حذف المنتج"
+          description="هل أنت متأكد من حذف هذا المنتج؟ لن تتمكن من استرجاع بياناته بعد الحذف."
+          confirmText="نعم، احذف"
+          variant="danger"
+        />
+
+        {/* ديالوق تنبيه انتهاء الاشتراك ورفع القيد */}
+        {isRenewalDialogOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+            onClick={() => setIsRenewalDialogOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-white p-6 text-right shadow-2xl"
+              dir="rtl"
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+                <Lock size={24} />
+              </div>
+              <h3 className="mt-4 text-lg font-black text-slate-900">
+                يلزم تجديد الاشتراك لرفع القيد
+              </h3>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                انتهت صلاحية اشتراكك السنوي، لذلك تم تعطيل إضافة وتعديل وحذف المنتجات وتقييد المنتجات الإضافية ما بعد الـ 50 منتجاً الأساسية. جدّد اشتراكك الآن لرفع القيد فوراً دون فقدان أي بيانات.
+              </p>
+              <div className="mt-6 flex items-center justify-end gap-3">
+                <Button
+                  variant="outline"
+                  onClick={() => setIsRenewalDialogOpen(false)}
+                >
+                  لاحقاً
+                </Button>
+                <Button asChild>
+                  <Link href="/pricing">تجديد الاشتراك الآن</Link>
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}

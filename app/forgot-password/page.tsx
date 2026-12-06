@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Store, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
+import { getErrorMessage } from "@/lib/utils";
 
 export default function ForgotPassword() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -29,8 +28,8 @@ export default function ForgotPassword() {
       if (error) throw error;
       
       setMessage("تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.");
-    } catch (e: any) {
-      setError(e.message || "حدث خطأ ما.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "حدث خطأ ما."));
     } finally {
       setLoading(false);
     }

@@ -1,127 +1,128 @@
+"use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from "react";
 
 export interface CustomerFormData {
   id: string;
   name: string;
-  price: number | 0;
-  stock: number | 0;
-  description: string;
-  image: string;
+  phone: string;
+  address: string;
 }
 
 interface CustomerFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: CustomerFormData) => void;
-  initialData?: CustomerFormData | null; // إذا وُجدت بيانات يُعتبر المودال في حالة "تعديل"
+  onSubmit: (data: CustomerFormData) => Promise<void> | void;
+  initialData?: CustomerFormData | null;
   isLoading?: boolean;
+  dialCode?: string;
+  error?: string;
 }
 
-export default function CustomerFormModal({
-  isOpen,
+function CustomerFormBody({
   onClose,
   onSubmit,
   initialData = null,
   isLoading = false,
-}: CustomerFormModalProps) {
-  const [formData, setFormData] = useState<CustomerFormData>({
-    id: '',
-    name: '',
-    price: 0,
-    stock: 0,
-    description: '',
-    image: '',
-  });
+  dialCode = "967",
+  error,
+}: Omit<CustomerFormModalProps, "isOpen">) {
+  const [formData, setFormData] = useState<CustomerFormData>(() =>
+    initialData
+      ? {
+          id: initialData.id || "",
+          name: initialData.name || "",
+          phone: initialData.phone || "",
+          address: initialData.address || "",
+        }
+      : { id: "", name: "", phone: "", address: "" }
+  );
 
-  // تعبئة البيانات في حال التعديل، أو إعادة التعيين في حال الإضافة
-  useEffect(() => {
-    if (initialData) {
-      setFormData(initialData);
-    } else {
-      setFormData({ id: '', name: '', price: 0, stock: 0, description: '', image: '' });
-    }
-  }, [initialData, isOpen]);
-
-  if (!isOpen) return null;
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmit(formData);
+    await onSubmit({
+      ...formData,
+      name: formData.name.trim(),
+      phone: formData.phone.trim().replace(/\s+/g, ""),
+      address: formData.address.trim(),
+    });
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 text-right animate-in fade-in zoom-in duration-200 max-h-[90vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 text-right max-h-[90vh] overflow-y-auto"
+        dir="rtl"
+      >
         <div className="flex justify-between items-center mb-4 border-b pb-3">
-          <h3 className="text-xl font-bold text-gray-800">
-            {initialData ? 'تعديل منتج' : 'إضافة منتج جديد'}
+          <h3 className="text-xl font-black text-slate-900">
+            {initialData ? "تعديل بيانات العميل" : "إضافة عميل جديد"}
           </h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 font-bold text-xl">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600 font-bold text-xl cursor-pointer"
+          >
             ✕
           </button>
         </div>
 
+        {error && (
+          <div className="mb-4 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">
+            {error}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">اسم المنتج</label>
+            <label className="block text-sm font-bold text-slate-700 mb-1">
+              اسم العميل
+            </label>
             <input
               type="text"
               required
               value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              placeholder="أدخل اسم المنتج"
+              onChange={(e) =>
+                setFormData({ ...formData, name: e.target.value })
+              }
+              className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              placeholder="مثال: أحمد سالم"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">السعر</label>
-              <input
-                type="number"
-                required
-                min="0"
-                step="0.01"
-                value={formData.price}
-                onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
-                className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                placeholder="0.00"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">الكمية المتوفرة (Stock)</label>
-              <input
-                type="number"
-                required
-                min="0"
-                value={formData.stock}
-                onChange={(e) => setFormData({ ...formData, stock: parseInt(e.target.value, 10) || 0 })}
-                className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                placeholder="0"
-              />
-            </div>
-          </div>
-
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">رابط الصورة (Image URL)</label>
+            <label className="block text-sm font-bold text-slate-700 mb-1">
+              رقم الهاتف (واتساب)
+            </label>
             <input
-              type="text"
-              value={formData.image}
-              onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              placeholder="https://example.com/image.jpg"
+              type="tel"
+              required
+              dir="ltr"
+              value={formData.phone}
+              onChange={(e) =>
+                setFormData({ ...formData, phone: e.target.value })
+              }
+              className="w-full border border-slate-200 rounded-xl p-2.5 text-sm text-left focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              placeholder={`+${dialCode}777000000`}
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">وصف المنتج</label>
+            <label className="block text-sm font-bold text-slate-700 mb-1">
+              العنوان (اختياري)
+            </label>
             <textarea
-              rows={3}
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              placeholder="تفاصيل المنتج..."
+              rows={2}
+              value={formData.address}
+              onChange={(e) =>
+                setFormData({ ...formData, address: e.target.value })
+              }
+              className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              placeholder="المدينة، الحي، الشارع..."
             />
           </div>
 
@@ -129,20 +130,39 @@ export default function CustomerFormModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg"
+              className="px-4 py-2 text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
             >
               إلغاء
             </button>
             <button
               type="submit"
               disabled={isLoading}
-              className="px-5 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg disabled:opacity-50"
+              className="px-5 py-2 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 cursor-pointer"
             >
-              {isLoading ? 'جاري الحفظ...' : initialData ? 'حفظ التعديلات' : 'إضافة المنتج'}
+              {isLoading
+                ? "جارٍ الحفظ..."
+                : initialData
+                ? "حفظ التعديلات"
+                : "إضافة العميل"}
             </button>
           </div>
         </form>
       </div>
     </div>
+  );
+}
+
+export default function CustomerFormModal({
+  isOpen,
+  initialData = null,
+  ...rest
+}: CustomerFormModalProps) {
+  if (!isOpen) return null;
+  return (
+    <CustomerFormBody
+      key={initialData?.id || "new-customer"}
+      initialData={initialData}
+      {...rest}
+    />
   );
 }

@@ -1,0 +1,644 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { AppShell } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Check,
+  Copy,
+  CreditCard,
+  Minus,
+  Plus,
+  Store,
+  Upload,
+  User,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { useMerchantStore } from "@/components/dashboard/store-context";
+import { CURRENCIES, type CurrencyCode } from "@/lib/currency";
+import { getErrorMessage } from "@/lib/utils";
+
+const CATEGORIES = [
+  "أزياء وملابس",
+  "أطعمة ومشروبات",
+  "تجميل وعناية",
+  "هدايا ومنوعات",
+  "إلكترونيات",
+  "مجال آخر",
+];
+
+type CountryOption = {
+  code: string;
+  name_ar: string;
+  dial_code: string;
+  timezone: string;
+};
+
+type DepositRow = {
+  id: string;
+  request_type: string;
+  requested_extra_slots: number;
+  amount: number;
+  currency: string;
+  status: string;
+  note: string | null;
+  created_at: string;
+};
+
+export default function SettingsPage() {
+  const { user, store, refreshStore } = useMerchantStore();
+  const [tab, setTab] = useState<"store" | "profile" | "subscription">("store");
+
+  // بيانات الحساب
+  const [fullName, setFullName] = useState(user.fullName);
+  const [profileMsg, setProfileMsg] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // بيانات المتجر
+  const [countries, setCountries] = useState<CountryOption[]>([]);
+  const [storeName, setStoreName] = useState(store.name);
+  const [category, setCategory] = useState(store.category);
+  const [whatsapp, setWhatsapp] = useState(store.whatsapp);
+  const [description, setDescription] = useState(store.description);
+  const [countryCode, setCountryCode] = useState(store.countryCode);
+  const [currency, setCurrency] = useState<CurrencyCode>(store.currency);
+  const [storeMsg, setStoreMsg] = useState("");
+  const [storeErr, setStoreErr] = useState("");
+  const [savingStore, setSavingStore] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // بيانات الاشتراك وحصص المنتجات
+  const [productCount, setProductCount] = useState(0);
+  const [deposits, setDeposits] = useState<DepositRow[]>([]);
+  const [bundles, setBundles] = useState(1); // كل حزمة = 10 منتجات إضافية بـ 5 ر.س
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [slotMsg, setSlotMsg] = useState("");
+  const [slotErr, setSlotErr] = useState("");
+  const [sendingSlots, setSendingSlots] = useState(false);
+
+  useEffect(() => {
+    const db = createClient();
+    async function loadAuxiliary() {
+      const [{ data: countriesData }, { count }, { data: depositsData }] =
+        await Promise.all([
+          db
+            .from("countries")
+            .select("code, name_ar, dial_code, timezone")
+            .eq("is_active", true)
+            .order("sort_order", { ascending: true }),
+          db
+            .from("products")
+            .select("id", { count: "exact", head: true })
+            .eq("store_id", store.id),
+          db
+            .from("deposit_requests")
+            .select(
+              "id, request_type, requested_extra_slots, amount, currency, status, note, created_at"
+            )
+            .eq("store_id", store.id)
+            .order("created_at", { ascending: false })
+            .limit(10),
+        ]);
+
+      if (countriesData) setCountries(countriesData as CountryOption[]);
+      setProductCount(count || 0);
+      if (depositsData) setDeposits(depositsData as DepositRow[]);
+    }
+
+    loadAuxiliary();
+  }, [store.id]);
+
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingProfile(true);
+    setProfileMsg("");
+    try {
+      const db = createClient();
+      const { error } = await db
+        .from("profiles")
+        .update({ full_name: fullName.trim() })
+        .eq("id", user.id);
+      if (error) throw error;
+      await refreshStore();
+      setProfileMsg("تم حفظ بيانات الحساب بنجاح.");
+    } catch (err: unknown) {
+      setProfileMsg(getErrorMessage(err, "تعذر الحفظ."));
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function saveStoreSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingStore(true);
+    setStoreMsg("");
+    setStoreErr("");
+    try {
+      const db = createClient();
+      const { error } = await db
+        .from("stores")
+        .update({
+          name: storeName.trim(),
+          category,
+          whatsapp: whatsapp.trim(),
+          description: description.trim() || null,
+          country_code: countryCode,
+          currency,
+        })
+        .eq("id", store.id)
+        .eq("owner_id", user.id);
+
+      if (error) throw error;
+      await refreshStore();
+      setStoreMsg("تم تحديث إعدادات المتجر بنجاح.");
+    } catch (err: unknown) {
+      setStoreErr(getErrorMessage(err, "تعذر تحديث إعدادات المتجر."));
+    } finally {
+      setSavingStore(false);
+    }
+  }
+
+  async function submitExtraSlotsRequest() {
+    setSlotMsg("");
+    setSlotErr("");
+
+    if (!receiptFile) {
+      setSlotErr("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
+      return;
+    }
+
+    setSendingSlots(true);
+    const db = createClient();
+    let uploadedPath: string | null = null;
+
+    try {
+      const rawExt = receiptFile.name.split(".").pop()?.toLowerCase() || "jpg";
+      const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "jpg";
+      uploadedPath = `${user.id}/${Date.now()}-slots.${safeExt}`;
+
+      const { error: uploadErr } = await db.storage
+        .from("bank-receipts")
+        .upload(uploadedPath, receiptFile);
+      if (uploadErr) throw uploadErr;
+
+      const requestedSlots = bundles * store.extraSlotSize;
+      const amountSar = bundles * store.extraSlotPriceSar;
+
+      const { data: created, error: insertErr } = await db
+        .from("deposit_requests")
+        .insert({
+          store_id: store.id,
+          request_type: "extra_slots",
+          requested_extra_slots: requestedSlots,
+          amount: amountSar,
+          currency: "SAR",
+          receipt_path: uploadedPath,
+        })
+        .select(
+          "id, request_type, requested_extra_slots, amount, currency, status, note, created_at"
+        )
+        .single();
+
+      if (insertErr) {
+        await db.storage.from("bank-receipts").remove([uploadedPath]);
+        throw insertErr;
+      }
+
+      if (created) {
+        setDeposits((prev) => [created as DepositRow, ...prev]);
+      }
+      setReceiptFile(null);
+      setSlotMsg(
+        `تم إرسال طلب إضافة ${requestedSlots} منتجاً إضافياً للمراجعة بنجاح.`
+      );
+    } catch (err: unknown) {
+      setSlotErr(getErrorMessage(err, "تعذر إرسال الطلب."));
+    } finally {
+      setSendingSlots(false);
+    }
+  }
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        `${window.location.origin}/store/${store.slug}`
+      );
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // تجاهل
+    }
+  };
+
+  const progressPct = Math.min(
+    Math.round((productCount / Math.max(store.effectiveProductLimit, 1)) * 100),
+    100
+  );
+
+  const canBuyExtraSlots =
+    store.allowsExtraSlots &&
+    store.subscriptionStatus === "active" &&
+    !store.isExpired;
+
+  return (
+    <AppShell active="/dashboard/settings">
+      <div className="p-5 pb-24 md:p-9">
+        <h1 className="text-3xl font-black">الإعدادات</h1>
+        <p className="mt-2 text-sm text-slate-500">
+          أدر بيانات متجرك، السوق المستهدف، العملة، وحسابك واشتراكك.
+        </p>
+
+        <div className="mt-7 flex flex-wrap gap-2 border-b border-slate-200">
+          {(
+            [
+              ["store", "إعدادات المتجر", Store],
+              ["subscription", "الاشتراك وحصة المنتجات", CreditCard],
+              ["profile", "الملف الشخصي", User],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-bold transition cursor-pointer ${
+                tab === key
+                  ? "border-emerald-600 text-emerald-700"
+                  : "border-transparent text-slate-400 hover:text-slate-600"
+              }`}
+            >
+              <Icon size={17} />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* تبويب إعدادات المتجر */}
+        {tab === "store" && (
+          <div className="mt-6 max-w-3xl space-y-5">
+            <Card className="p-5">
+              <p className="text-xs font-bold text-slate-400">رابط متجرك المباشر</p>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
+                <code dir="ltr" className="text-sm font-bold text-emerald-700">
+                  /store/{store.slug}
+                </code>
+                <div className="flex items-center gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={copyLink}>
+                    {copiedLink ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedLink ? "تم النسخ" : "نسخ الرابط"}
+                  </Button>
+                  <Button size="sm" asChild>
+                    <Link href={`/store/${store.slug}`} target="_blank">
+                      معاينة المتجر
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            </Card>
+
+            <Card className="p-6">
+              <h2 className="font-black text-slate-900">بيانات المتجر والسوق المستهدف</h2>
+              <form onSubmit={saveStoreSettings} className="mt-5 grid gap-4 md:grid-cols-2">
+                <label className="text-sm font-bold">
+                  اسم المتجر
+                  <input
+                    required
+                    value={storeName}
+                    onChange={(e) => setStoreName(e.target.value)}
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 outline-emerald-500"
+                  />
+                </label>
+
+                <label className="text-sm font-bold">
+                  مجال المتجر
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-emerald-500"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="text-sm font-bold">
+                  الدولة / السوق المستهدف
+                  <select
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-emerald-500"
+                  >
+                    {countries.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.name_ar} (+{c.dial_code}) — {c.timezone}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="text-sm font-bold">
+                  عملة المتجر
+                  <select
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-emerald-500"
+                  >
+                    {CURRENCIES.map((cur) => (
+                      <option key={cur.code} value={cur.code}>
+                        {cur.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="text-sm font-bold md:col-span-2">
+                  رقم واتساب المتجر
+                  <input
+                    required
+                    dir="ltr"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-left outline-emerald-500"
+                  />
+                </label>
+
+                <label className="text-sm font-bold md:col-span-2">
+                  وصف المتجر (اختياري)
+                  <textarea
+                    rows={3}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="نبذة قصيرة تظهر للعملاء في واجهة المتجر..."
+                    className="mt-2 w-full rounded-xl border border-slate-200 p-3 outline-emerald-500"
+                  />
+                </label>
+
+                {storeErr && (
+                  <p className="md:col-span-2 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">
+                    {storeErr}
+                  </p>
+                )}
+                {storeMsg && (
+                  <p className="md:col-span-2 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">
+                    {storeMsg}
+                  </p>
+                )}
+
+                <div className="md:col-span-2">
+                  <Button type="submit" disabled={savingStore}>
+                    {savingStore ? "جارٍ الحفظ..." : "حفظ إعدادات المتجر"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </div>
+        )}
+
+        {/* تبويب الاشتراك وحصة المنتجات */}
+        {tab === "subscription" && (
+          <div className="mt-6 max-w-3xl space-y-5">
+            <Card className="p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm text-slate-500">اشتراكك الحالي</p>
+                  <h2 className="mt-1 text-2xl font-black text-slate-900">
+                    {store.planName}
+                  </h2>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${
+                        store.isExpired
+                          ? "bg-rose-50 text-rose-700"
+                          : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      {store.isExpired ? "منتهي — يلزم التجديد" : "نشط"}
+                    </span>
+                    {store.subscriptionExpiresAt && (
+                      <span className="text-xs text-slate-500">
+                        تاريخ الانتهاء:{" "}
+                        {new Date(store.subscriptionExpiresAt).toLocaleDateString(
+                          "ar-YE"
+                        )}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {(store.planCode === "free" || store.isExpired) && (
+                  <Button asChild>
+                    <Link href="/pricing">
+                      {store.isExpired
+                        ? "تجديد الاشتراك (30 ر.س / سنوياً)"
+                        : "ترقية للباقة السنوية (30 ر.س)"}
+                    </Link>
+                  </Button>
+                )}
+              </div>
+
+              <div className="mt-6 border-t border-slate-100 pt-5">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-bold text-slate-700">استهلاك حصة المنتجات</span>
+                  <span className="font-black text-emerald-600">
+                    {productCount} / {store.effectiveProductLimit} منتج
+                  </span>
+                </div>
+                <div className="mt-2 h-2.5 rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full ${
+                      progressPct >= 90 ? "bg-amber-500" : "bg-emerald-500"
+                    }`}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  {store.planCode === "free"
+                    ? "الباقة المجانية محدودة بـ 10 منتجات فقط، ولا يمكن الزيادة إلا بالاشتراك في الباقة المدفوعة السنوية (30 ر.س أو ما يعادله بالعملة المحلية)."
+                    : store.isExpired
+                    ? "انتهى اشتراكك: تبقى أول 50 منتجاً ظاهرة للعملاء فقط، وتُقيّد الإضافات وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد."
+                    : `تشمل الباقة 50 منتجاً أساسياً${
+                        store.extraProductSlots > 0
+                          ? ` + ${store.extraProductSlots} منتجاً إضافياً`
+                          : ""
+                      }.`}
+                </p>
+              </div>
+            </Card>
+
+            {/* زيادة عدد المنتجات للمشتركين في الباقة المدفوعة */}
+            {canBuyExtraSlots && (
+              <Card className="p-6">
+                <h3 className="text-lg font-black text-slate-900">
+                  زيادة حصة المنتجات
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  أضف {store.extraSlotSize} منتجات إضافية مقابل{" "}
+                  <b>{store.extraSlotPriceSar} ر.س</b> (أو ما يعادله بالعملة المحلية) لكل حزمة.
+                </p>
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-slate-50 p-4">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setBundles((b) => Math.max(1, b - 1))}
+                      className="grid h-9 w-9 place-items-center rounded-xl border bg-white text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <Minus size={16} />
+                    </button>
+                    <div className="text-center">
+                      <p className="text-lg font-black text-emerald-700">
+                        +{bundles * store.extraSlotSize} منتج
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        ({bundles} {bundles === 1 ? "حزمة" : "حزم"})
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setBundles((b) => Math.min(20, b + 1))}
+                      className="grid h-9 w-9 place-items-center rounded-xl border bg-white text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <Plus size={16} />
+                    </button>
+                  </div>
+
+                  <div className="text-left">
+                    <p className="text-xl font-black text-slate-900">
+                      {bundles * store.extraSlotPriceSar} ر.س
+                    </p>
+                    <p className="text-[11px] font-bold text-slate-500">
+                      أو ما يعادله بالعملة المحلية
+                    </p>
+                  </div>
+                </div>
+
+                <label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 p-4 text-sm font-bold text-slate-500 hover:border-emerald-400">
+                  <Upload size={17} />
+                  <span>
+                    {receiptFile
+                      ? receiptFile.name
+                      : "ارفع صورة أو PDF لسند الإيداع"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    className="hidden"
+                    onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+
+                {slotErr && (
+                  <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">
+                    {slotErr}
+                  </p>
+                )}
+                {slotMsg && (
+                  <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">
+                    {slotMsg}
+                  </p>
+                )}
+
+                <Button
+                  className="mt-4 w-full"
+                  disabled={sendingSlots}
+                  onClick={submitExtraSlotsRequest}
+                >
+                  {sendingSlots
+                    ? "جارٍ إرسال الطلب..."
+                    : `إرسال سند إضافة +${bundles * store.extraSlotSize} منتج للمراجعة`}
+                </Button>
+              </Card>
+            )}
+
+            {/* سجل طلبات الإيداع */}
+            {deposits.length > 0 && (
+              <Card className="p-6">
+                <h3 className="font-black text-slate-900">سجل طلبات الإيداع</h3>
+                <div className="mt-4 space-y-2.5">
+                  {deposits.map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-slate-800">
+                          {d.request_type === "extra_slots"
+                            ? `زيادة +${d.requested_extra_slots} منتج`
+                            : "تفعيل / تجديد الباقة السنوية"}
+                        </p>
+                        <p className="mt-0.5 text-slate-400">
+                          {new Date(d.created_at).toLocaleDateString("ar-YE")} ·{" "}
+                          {d.amount} ر.س (أو ما يعادله بالعملة المحلية)
+                        </p>
+                        {d.note && (
+                          <p className="mt-1 text-slate-500">ملاحظة: {d.note}</p>
+                        )}
+                      </div>
+                      <span
+                        className={`rounded-full px-3 py-1 font-bold ${
+                          d.status === "approved"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : d.status === "rejected"
+                            ? "bg-rose-50 text-rose-700"
+                            : "bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {d.status === "approved"
+                          ? "معتمد"
+                          : d.status === "rejected"
+                          ? "مرفوض"
+                          : "قيد المراجعة"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+          </div>
+        )}
+
+        {/* تبويب الملف الشخصي */}
+        {tab === "profile" && (
+          <Card className="mt-6 max-w-2xl p-6">
+            <h2 className="font-black">بيانات الحساب</h2>
+            <form onSubmit={saveProfile}>
+              <label className="mt-6 block text-sm font-bold">
+                الاسم الكامل
+                <input
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 outline-emerald-500"
+                />
+              </label>
+              <label className="mt-4 block text-sm font-bold">
+                البريد الإلكتروني
+                <input
+                  disabled
+                  value={user.email}
+                  dir="ltr"
+                  className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-left text-slate-400"
+                />
+              </label>
+              <p className="mt-2 text-xs text-slate-400">
+                لا يمكن تعديل البريد الإلكتروني من هنا.
+              </p>
+              {profileMsg && (
+                <p className="mt-4 text-sm font-bold text-emerald-700">
+                  {profileMsg}
+                </p>
+              )}
+              <Button type="submit" disabled={savingProfile} className="mt-6">
+                {savingProfile ? "جارٍ الحفظ..." : "حفظ التعديلات"}
+              </Button>
+            </form>
+          </Card>
+        )}
+      </div>
+    </AppShell>
+  );
+}

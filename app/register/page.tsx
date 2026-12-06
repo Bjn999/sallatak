@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
-import { buildTenantDashboardUrl } from "@/lib/host-utils";
+import { getErrorMessage } from "@/lib/utils";
 
 export default function Register() {
   const router = useRouter();
@@ -21,9 +21,9 @@ export default function Register() {
     const supabase = createClient();
     supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (user) {
-        const { data: store } = await supabase.from("stores").select("slug").eq("owner_id", user.id).single();
+        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", user.id).maybeSingle();
         if (store) {
-          window.location.href = buildTenantDashboardUrl(store.slug);
+          router.replace("/dashboard");
         } else {
           router.replace("/onboarding");
         }
@@ -48,8 +48,8 @@ export default function Register() {
       });
       if (error) throw error;
       setMessage("تحقق من بريدك الإلكتروني لتأكيد الحساب، ثم أكمل إنشاء المتجر.");
-    } catch (e: any) {
-      setMessage(e.message);
+    } catch (e: unknown) {
+      setMessage(getErrorMessage(e));
     } finally {
       setLoading(false);
     }
