@@ -1,6 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
+import { PhoneInput } from "@/components/ui/PhoneInput";
+import {
+  FALLBACK_COUNTRIES,
+  normalizePhoneNumber,
+  splitPhoneNumber,
+  validateLocalPhone,
+  type CountryPhoneOption,
+} from "@/lib/phone";
 
 export interface CustomerFormData {
   id: string;
@@ -16,6 +24,7 @@ interface CustomerFormModalProps {
   initialData?: CustomerFormData | null;
   isLoading?: boolean;
   dialCode?: string;
+  countries?: CountryPhoneOption[];
   error?: string;
 }
 
@@ -25,28 +34,55 @@ function CustomerFormBody({
   initialData = null,
   isLoading = false,
   dialCode = "967",
+  countries = FALLBACK_COUNTRIES,
   error,
 }: Omit<CustomerFormModalProps, "isOpen">) {
-  const [formData, setFormData] = useState<CustomerFormData>(() =>
-    initialData
-      ? {
-          id: initialData.id || "",
-          name: initialData.name || "",
-          phone: initialData.phone || "",
-          address: initialData.address || "",
-        }
-      : { id: "", name: "", phone: "", address: "" }
+  const initialPhoneParts = splitPhoneNumber(
+    initialData?.phone || "",
+    countries,
+    dialCode
   );
+
+  const [name, setName] = useState(initialData?.name || "");
+  const [selectedDialCode, setSelectedDialCode] = useState(
+    initialPhoneParts.dialCode
+  );
+  const [localPhone, setLocalPhone] = useState(initialPhoneParts.localNumber);
+  const [address, setAddress] = useState(initialData?.address || "");
+  const [localError, setLocalError] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLocalError("");
+
+    if (name.trim().length < 2) {
+      setLocalError("يرجى إدخال اسم العميل بشكل صحيح.");
+      return;
+    }
+
+    const phoneCheck = validateLocalPhone(
+      localPhone,
+      selectedDialCode,
+      countries
+    );
+    if (!phoneCheck.valid) {
+      setLocalError(
+        phoneCheck.error || "يرجى إدخال رقم هاتف صحيح بدون مفتاح الدولة."
+      );
+      return;
+    }
+
+    const fullPhone = normalizePhoneNumber(localPhone, selectedDialCode);
+
     await onSubmit({
-      ...formData,
-      name: formData.name.trim(),
-      phone: formData.phone.trim().replace(/\s+/g, ""),
-      address: formData.address.trim(),
+      id: initialData?.id || "",
+      name: name.trim(),
+      phone: fullPhone,
+      address: address.trim(),
     });
   };
+
+  const displayError = localError || error;
 
   return (
     <div
@@ -71,9 +107,9 @@ function CustomerFormBody({
           </button>
         </div>
 
-        {error && (
+        {displayError && (
           <div className="mb-4 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">
-            {error}
+            {displayError}
           </div>
         )}
 
@@ -85,10 +121,8 @@ function CustomerFormBody({
             <input
               type="text"
               required
-              value={formData.name}
-              onChange={(e) =>
-                setFormData({ ...formData, name: e.target.value })
-              }
+              value={name}
+              onChange={(e) => setName(e.target.value)}
               className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               placeholder="مثال: أحمد سالم"
             />
@@ -98,16 +132,13 @@ function CustomerFormBody({
             <label className="block text-sm font-bold text-slate-700 mb-1">
               رقم الهاتف (واتساب)
             </label>
-            <input
-              type="tel"
+            <PhoneInput
+              dialCode={selectedDialCode}
+              localNumber={localPhone}
+              onDialCodeChange={setSelectedDialCode}
+              onLocalNumberChange={setLocalPhone}
+              countries={countries}
               required
-              dir="ltr"
-              value={formData.phone}
-              onChange={(e) =>
-                setFormData({ ...formData, phone: e.target.value })
-              }
-              className="w-full border border-slate-200 rounded-xl p-2.5 text-sm text-left focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-              placeholder={`+${dialCode}777000000`}
             />
           </div>
 
@@ -117,10 +148,8 @@ function CustomerFormBody({
             </label>
             <textarea
               rows={2}
-              value={formData.address}
-              onChange={(e) =>
-                setFormData({ ...formData, address: e.target.value })
-              }
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
               className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               placeholder="المدينة، الحي، الشارع..."
             />

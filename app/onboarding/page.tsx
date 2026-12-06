@@ -4,8 +4,16 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PhoneInput } from "@/components/ui/PhoneInput";
 import { createClient } from "@/lib/supabase/client";
 import { CURRENCIES, DEFAULT_CURRENCY, type CurrencyCode } from "@/lib/currency";
+import {
+  COUNTRIES_SELECT_FIELDS,
+  FALLBACK_COUNTRIES,
+  normalizePhoneNumber,
+  validateLocalPhone,
+  type CountryPhoneOption,
+} from "@/lib/phone";
 import { generateStoreCode } from "@/lib/slug";
 import { getErrorMessage } from "@/lib/utils";
 
@@ -18,26 +26,13 @@ const categories = [
   "مجال آخر",
 ];
 
-type Country = {
-  code: string;
-  name_ar: string;
-  dial_code: string;
-  timezone: string;
-  default_currency: CurrencyCode;
-};
-
-const FALLBACK_COUNTRIES: Country[] = [
-  { code: "YE", name_ar: "اليمن", dial_code: "967", timezone: "Asia/Aden", default_currency: "YER" },
-  { code: "SA", name_ar: "السعودية", dial_code: "966", timezone: "Asia/Riyadh", default_currency: "SAR" },
-];
-
 export default function Onboarding() {
   const router = useRouter();
   const [name, setName] = useState("");
-  const [whatsapp, setWhatsapp] = useState("");
+  const [whatsappDialCode, setWhatsappDialCode] = useState("967");
+  const [whatsappLocal, setWhatsappLocal] = useState("");
   const [category, setCategory] = useState(categories[0]);
-  const [countries, setCountries] = useState<Country[]>(FALLBACK_COUNTRIES);
-  const [countryCode, setCountryCode] = useState("YE");
+  const [countries, setCountries] = useState<CountryPhoneOption[]>(FALLBACK_COUNTRIES);
   const [currency, setCurrency] = useState<CurrencyCode>(DEFAULT_CURRENCY);
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(false);
@@ -68,25 +63,34 @@ export default function Onboarding() {
 
       const { data: countriesData } = await supabase
         .from("countries")
-        .select("code, name_ar, dial_code, timezone, default_currency")
+        .select(COUNTRIES_SELECT_FIELDS)
         .eq("is_active", true)
         .order("sort_order", { ascending: true });
 
       if (countriesData && countriesData.length > 0) {
-        setCountries(countriesData as Country[]);
+        setCountries(countriesData as CountryPhoneOption[]);
       }
     }
 
     init();
   }, [router]);
 
-  const selectedCountry =
-    countries.find((c) => c.code === countryCode) || countries[0];
-
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
     setMsg("");
+
+    const phoneCheck = validateLocalPhone(
+      whatsappLocal,
+      whatsappDialCode,
+      countries
+    );
+    if (!phoneCheck.valid) {
+      setMsg(phoneCheck.error || "يرجى إدخال رقم واتساب صحيح بدون مفتاح الدولة.");
+      return;
+    }
+
+    const fullWhatsapp = normalizePhoneNumber(whatsappLocal, whatsappDialCode);
+    setLoading(true);
 
     try {
       const supabase = createClient();
@@ -98,13 +102,8 @@ export default function Onboarding() {
         return;
       }
 
-      const { data: freePlan } = await supabase
-        .from("plans")
-        .select("id")
-        .eq("code", "free")
-        .maybeSingle();
-
       // توليد كود عشوائي فريد من 10 منازل للـ slug مع إعادة محاولة في حال التصادم النادر
+      // الاشتراك المجاني يُنشأ تلقائياً في جدول store_subscriptions عبر Trigger قاعدة البيانات
       let lastError: unknown = null;
       for (let attempt = 0; attempt < 3; attempt++) {
         const slug = generateStoreCode(10);
@@ -112,12 +111,10 @@ export default function Onboarding() {
           owner_id: user.id,
           name: name.trim(),
           slug,
-          whatsapp: whatsapp.trim(),
+          whatsapp: fullWhatsapp,
           category,
-          country_code: countryCode,
+          country_code: "YE",
           currency,
-          plan_id: freePlan?.id ?? null,
-          subscription_status: "active",
         });
 
         if (!error) {
@@ -156,7 +153,7 @@ export default function Onboarding() {
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white">
             <Store size={20} />
           </span>
-          دكاني
+          ماركتلي
         </div>
 
         <span className="mt-8 block text-sm font-bold text-emerald-600">
@@ -182,9 +179,9 @@ export default function Onboarding() {
           <label className="text-sm font-bold">
             الدولة / السوق المستهدف
             <select
-              value={countryCode}
-              onChange={(e) => setCountryCode(e.target.value)}
-              className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-emerald-500"
+              value="YE"
+              disabled
+              className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 text-slate-600 cursor-not-allowed"
             >
               {countries.map((c) => (
                 <option key={c.code} value={c.code}>
@@ -192,19 +189,22 @@ export default function Onboarding() {
                 </option>
               ))}
             </select>
+            <span className="mt-1 block text-[11px] font-normal text-slate-400">
+              مبدئياً، الخدمة متاحة حالياً للسوق اليمني فقط.
+            </span>
           </label>
 
-          <label className="text-sm font-bold">
-            رقم واتساب المتجر
-            <input
+          <div className="text-sm font-bold md:col-span-2">
+            <span className="mb-2 block">رقم واتساب المتجر</span>
+            <PhoneInput
+              dialCode={whatsappDialCode}
+              localNumber={whatsappLocal}
+              onDialCodeChange={setWhatsappDialCode}
+              onLocalNumberChange={setWhatsappLocal}
+              countries={countries}
               required
-              value={whatsapp}
-              onChange={(e) => setWhatsapp(e.target.value)}
-              placeholder={`${selectedCountry?.dial_code || "967"}777000000`}
-              dir="ltr"
-              className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-left outline-emerald-500"
             />
-          </label>
+          </div>
 
           <label className="text-sm font-bold">
             العملة الافتراضية
@@ -221,7 +221,7 @@ export default function Onboarding() {
             </select>
           </label>
 
-          <label className="text-sm font-bold md:col-span-2">
+          <label className="text-sm font-bold">
             مجال المتجر
             <select
               value={category}

@@ -1,12 +1,32 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { StoreProvider } from "@/components/dashboard/store-context";
 import {
-  StoreProvider,
   computeStoreDerived,
   type MerchantStore,
   type MerchantUser,
-} from "@/components/dashboard/store-context";
+} from "@/lib/store-utils";
 import type { CurrencyCode } from "@/lib/currency";
+
+type CountryJoin = {
+  name_ar?: string | null;
+  dial_code?: string | null;
+  timezone?: string | null;
+};
+
+type PlanJoin = {
+  code?: string | null;
+  name?: string | null;
+  max_products?: number | null;
+  allows_extra_slots?: boolean | null;
+  extra_slot_size?: number | null;
+  extra_slot_price_sar?: number | null;
+};
+
+type AddonJoin = {
+  slots_added?: number | null;
+  status?: string | null;
+};
 
 export default async function MerchantDashboardLayout({
   children,
@@ -32,7 +52,7 @@ export default async function MerchantDashboardLayout({
     supabase
       .from("stores")
       .select(
-        "id, name, slug, category, whatsapp, description, country_code, currency, subscription_status, subscription_expires_at, extra_product_slots, countries(name_ar, dial_code, timezone), plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar)"
+        "id, name, slug, category, whatsapp, description, country_code, currency, countries(name_ar, dial_code, timezone)"
       )
       .eq("owner_id", user.id)
       .maybeSingle(),
@@ -42,35 +62,45 @@ export default async function MerchantDashboardLayout({
     redirect("/onboarding");
   }
 
-  type CountryJoin = {
-    name_ar?: string | null;
-    dial_code?: string | null;
-    timezone?: string | null;
-  };
-  type PlanJoin = {
-    code?: string | null;
-    name?: string | null;
-    max_products?: number | null;
-    allows_extra_slots?: boolean | null;
-    extra_slot_size?: number | null;
-    extra_slot_price_sar?: number | null;
-  };
+  // جلب الاشتراك الحالي وحزم المنتجات الإضافية المرتبطة به من الجدولين المستقلين
+  const { data: subRow } = await supabase
+    .from("store_subscriptions")
+    .select(
+      "id, status, starts_at, ends_at, plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar), store_product_addons(slots_added, status)"
+    )
+    .eq("store_id", storeRow.id)
+    .eq("is_current", true)
+    .maybeSingle();
 
   const country = (
     Array.isArray(storeRow.countries)
       ? storeRow.countries[0]
       : storeRow.countries
   ) as CountryJoin | null;
+
   const plan = (
-    Array.isArray(storeRow.plans) ? storeRow.plans[0] : storeRow.plans
+    subRow
+      ? Array.isArray(subRow.plans)
+        ? subRow.plans[0]
+        : subRow.plans
+      : null
   ) as PlanJoin | null;
+
+  const addons = (
+    subRow && Array.isArray(subRow.store_product_addons)
+      ? subRow.store_product_addons
+      : []
+  ) as AddonJoin[];
+
+  const extraProductSlots = addons
+    .filter((a) => a.status === "active")
+    .reduce((sum, a) => sum + Number(a.slots_added ?? 0), 0);
 
   const planCode = plan?.code || "free";
   const baseMaxProducts = Number(plan?.max_products ?? 10);
   const allowsExtraSlots = Boolean(plan?.allows_extra_slots ?? false);
-  const extraProductSlots = Number(storeRow.extra_product_slots ?? 0);
-  const subscriptionStatus = storeRow.subscription_status || "active";
-  const subscriptionExpiresAt = storeRow.subscription_expires_at || null;
+  const subscriptionStatus = subRow?.status || "active";
+  const subscriptionExpiresAt = subRow?.ends_at || null;
 
   const derived = computeStoreDerived({
     subscriptionStatus,

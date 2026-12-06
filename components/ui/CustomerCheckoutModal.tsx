@@ -3,11 +3,69 @@
 import React, { useState } from "react";
 import { X, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PhoneInput } from "@/components/ui/PhoneInput";
+import {
+  cleanLocalPhone,
+  FALLBACK_COUNTRIES,
+  normalizePhoneNumber,
+  validateLocalPhone,
+  type CountryPhoneOption,
+} from "@/lib/phone";
 
 export interface CheckoutCustomerData {
   name: string;
-  phone: string;
+  phone: string; // normalized international digits e.g. 967777000000
+  dialCode: string;
+  localPhone: string;
   address: string;
+}
+
+interface SavedCustomerCache {
+  name?: string;
+  dialCode?: string;
+  localPhone?: string;
+  address?: string;
+}
+
+function readSavedCustomer(storeSlug?: string): SavedCustomerCache | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const keys = [
+      storeSlug ? `marketly_customer_${storeSlug}` : "",
+      "marketly_customer_last",
+      storeSlug ? `dukany_customer_${storeSlug}` : "",
+      "dukany_customer_last",
+    ].filter(Boolean);
+
+    for (const key of keys) {
+      const raw = window.localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SavedCustomerCache;
+        if (parsed && (parsed.name || parsed.localPhone)) {
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // تجاهل أخطاء التخزين المحلي
+  }
+  return null;
+}
+
+export function saveCustomerToCache(
+  data: { name: string; dialCode: string; localPhone: string; address: string },
+  storeSlug?: string
+) {
+  if (typeof window === "undefined") return;
+  try {
+    const payload = JSON.stringify(data);
+    if (storeSlug) {
+      window.localStorage.setItem(`marketly_customer_${storeSlug}`, payload);
+    }
+    window.localStorage.setItem("marketly_customer_last", payload);
+  } catch {
+    // تجاهل
+  }
 }
 
 interface CustomerCheckoutModalProps {
@@ -17,6 +75,8 @@ interface CustomerCheckoutModalProps {
   loading: boolean;
   error?: string;
   dialCode?: string;
+  countries?: CountryPhoneOption[];
+  storeSlug?: string;
   totalFormatted?: string;
 }
 
@@ -25,12 +85,20 @@ function CheckoutModalBody({
   onSubmit,
   loading,
   error,
-  dialCode,
+  dialCode = "967",
+  countries = FALLBACK_COUNTRIES,
+  storeSlug,
   totalFormatted,
 }: Omit<CustomerCheckoutModalProps, "isOpen">) {
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
+  const [saved] = useState<SavedCustomerCache | null>(() =>
+    readSavedCustomer(storeSlug)
+  );
+  const [name, setName] = useState(() => saved?.name || "");
+  const [selectedDialCode, setSelectedDialCode] = useState(
+    () => saved?.dialCode || dialCode
+  );
+  const [localPhone, setLocalPhone] = useState(() => saved?.localPhone || "");
+  const [address, setAddress] = useState(() => saved?.address || "");
   const [localError, setLocalError] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -38,21 +106,32 @@ function CheckoutModalBody({
     setLocalError("");
 
     const trimmedName = name.trim();
-    const trimmedPhone = phone.trim().replace(/\s+/g, "");
 
     if (trimmedName.length < 2) {
       setLocalError("يرجى إدخال الاسم الكامل بشكل صحيح.");
       return;
     }
 
-    if (!/^\+?\d{7,15}$/.test(trimmedPhone)) {
-      setLocalError("يرجى إدخال رقم هاتف صحيح (أرقام فقط مع رمز الدولة اختيارياً).");
+    const phoneCheck = validateLocalPhone(
+      localPhone,
+      selectedDialCode,
+      countries
+    );
+    if (!phoneCheck.valid) {
+      setLocalError(
+        phoneCheck.error || "يرجى إدخال رقم هاتف صحيح بدون مفتاح الدولة."
+      );
       return;
     }
 
+    const cleanedLocal = cleanLocalPhone(localPhone, selectedDialCode);
+    const fullPhone = normalizePhoneNumber(cleanedLocal, selectedDialCode);
+
     await onSubmit({
       name: trimmedName,
-      phone: trimmedPhone,
+      phone: fullPhone,
+      dialCode: selectedDialCode,
+      localPhone: cleanedLocal,
       address: address.trim(),
     });
   };
@@ -66,14 +145,14 @@ function CheckoutModalBody({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 relative text-right"
+        className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 relative text-right max-h-[92vh] overflow-y-auto"
         dir="rtl"
       >
         <button
           type="button"
           onClick={onClose}
           disabled={loading}
-          className="absolute top-5 left-5 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          className="absolute top-5 left-5 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
           aria-label="إغلاق"
         >
           <X size={20} />
@@ -83,6 +162,12 @@ function CheckoutModalBody({
         <p className="mt-1 text-sm text-slate-500">
           أدخل بياناتك لتسجيل الطلب وتوجيهك مباشرة إلى واتساب المتجر.
         </p>
+
+        {saved && (
+          <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
+            تم تعبئة بياناتك تلقائياً من طلبك السابق، ويمكنك تعديلها قبل الإرسال.
+          </p>
+        )}
 
         {totalFormatted && (
           <div className="mt-4 flex items-center justify-between rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">
@@ -116,18 +201,15 @@ function CheckoutModalBody({
             <label className="block text-sm font-bold text-slate-700 mb-1.5">
               رقم الهاتف / الواتساب
             </label>
-            <input
-              type="tel"
+            <PhoneInput
+              dialCode={selectedDialCode}
+              localNumber={localPhone}
+              onDialCodeChange={setSelectedDialCode}
+              onLocalNumberChange={setLocalPhone}
+              countries={countries}
               required
-              dir="ltr"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder={`+${dialCode}777000000`}
-              className="w-full border border-slate-200 bg-slate-50 rounded-xl p-3 text-sm text-left outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+              inputClassName="bg-slate-50 focus:bg-white"
             />
-            <p className="mt-1 text-xs text-slate-400">
-              تأكد من صحة الرقم ليتمكن التاجر من التواصل معك بسهولة.
-            </p>
           </div>
 
           <div>

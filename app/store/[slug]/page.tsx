@@ -16,16 +16,31 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   CustomerCheckoutModal,
+  saveCustomerToCache,
   type CheckoutCustomerData,
 } from "@/components/ui/CustomerCheckoutModal";
 import { createClient } from "@/lib/supabase/client";
-import { formatPrice } from "@/lib/currency";
+import {
+  formatCurrencyTotals,
+  formatPrice,
+  groupTotalsByCurrency,
+  isUnspecifiedCurrency,
+  resolveProductCurrency,
+  type ProductCurrencyCode,
+} from "@/lib/currency";
+import {
+  COUNTRIES_SELECT_FIELDS,
+  FALLBACK_COUNTRIES,
+  formatDisplayPhone,
+  type CountryPhoneOption,
+} from "@/lib/phone";
 import { getErrorMessage } from "@/lib/utils";
 
 type StoreProduct = {
   id: string;
   name: string;
   price: number;
+  currency: ProductCurrencyCode;
   stock: number;
   description: string | null;
   image_url: string | null;
@@ -47,6 +62,7 @@ export default function PublicStorePage() {
   const { slug } = useParams<{ slug: string }>();
 
   const [store, setStore] = useState<StoreInfo | null>(null);
+  const [countries, setCountries] = useState<CountryPhoneOption[]>(FALLBACK_COUNTRIES);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
@@ -61,13 +77,24 @@ export default function PublicStorePage() {
       try {
         const db = createClient();
 
-        const { data: storeData } = await db
-          .from("stores")
-          .select(
-            "id, name, slug, category, whatsapp, description, currency, owner_id, countries(dial_code)"
-          )
-          .eq("slug", slug)
-          .single();
+        const [{ data: storeData }, { data: countriesData }] = await Promise.all([
+          db
+            .from("stores")
+            .select(
+              "id, name, slug, category, whatsapp, description, currency, owner_id, countries(dial_code)"
+            )
+            .eq("slug", slug)
+            .single(),
+          db
+            .from("countries")
+            .select(COUNTRIES_SELECT_FIELDS)
+            .eq("is_active", true)
+            .order("sort_order", { ascending: true }),
+        ]);
+
+        if (countriesData && countriesData.length > 0) {
+          setCountries(countriesData as CountryPhoneOption[]);
+        }
 
         if (!storeData) {
           setLoading(false);
@@ -100,6 +127,7 @@ export default function PublicStorePage() {
             id: string;
             name: string;
             price: number | string;
+            currency?: string | null;
             stock?: number | null;
             description?: string | null;
             image_url?: string | null;
@@ -109,6 +137,10 @@ export default function PublicStorePage() {
               id: p.id,
               name: p.name,
               price: Number(p.price),
+              currency: resolveProductCurrency(
+                storeData.currency || "YER",
+                p.currency
+              ),
               stock: Number(p.stock ?? 0),
               description: p.description ?? null,
               image_url: p.image_url ?? null,
@@ -137,7 +169,7 @@ export default function PublicStorePage() {
     if (product.stock <= 0) return;
     setCart((prev) => {
       const current = prev[product.id] || 0;
-      const next = Math.max(0, Math.min(product.stock, current + delta));
+      const next = Math.max(0, current + delta);
       if (next === 0) {
         const copy = { ...prev };
         delete copy[product.id];
@@ -152,11 +184,20 @@ export default function PublicStorePage() {
     [cart]
   );
 
-  const cartTotal = useMemo(
-    () =>
-      products.reduce((sum, p) => sum + p.price * (cart[p.id] || 0), 0),
-    [cart, products]
-  );
+  const cartTotalsFormatted = useMemo(() => {
+    const selectedItems = products
+      .filter((p) => (cart[p.id] || 0) > 0)
+      .map((p) => ({
+        price: p.price,
+        quantity: cart[p.id],
+        currency: p.currency,
+      }));
+    const grouped = groupTotalsByCurrency(
+      selectedItems,
+      store?.currency || "YER"
+    );
+    return formatCurrencyTotals(grouped, store?.currency || "YER");
+  }, [cart, products, store?.currency]);
 
   async function handleCheckoutSubmit(customerData: CheckoutCustomerData) {
     if (!store) return;
@@ -181,49 +222,71 @@ export default function PublicStorePage() {
       const { data: orderResult, error } = await db.rpc("place_order", {
         p_store_slug: store.slug,
         p_customer_name: customerData.name,
-        p_customer_phone: customerData.phone,
+        p_customer_phone: customerData.localPhone,
         p_customer_address: customerData.address || null,
         p_items: payloadItems,
+        p_dial_code: customerData.dialCode,
       });
 
       if (error) {
         throw new Error(error.message || "تعذر إتمام الطلب، حاول مرة أخرى.");
       }
 
+      // حفظ بيانات العميل محلياً لتعبئتها تلقائياً في طلباته القادمة
+      saveCustomerToCache(
+        {
+          name: customerData.name,
+          dialCode: customerData.dialCode,
+          localPhone: customerData.localPhone,
+          address: customerData.address,
+        },
+        store.slug
+      );
+
       const verifiedItems: Array<{
         name: string;
         quantity: number;
         price: number;
+        currency?: string;
         line_total: number;
       }> = orderResult?.items || [];
 
-      const verifiedTotal = Number(orderResult?.total ?? cartTotal);
-      const currency = orderResult?.currency || store.currency;
+      const storeCurr = orderResult?.currency || store.currency;
       const orderCode = orderResult?.order_code || "";
+      const verifiedCustomerPhone = formatDisplayPhone(
+        orderResult?.customer_phone || customerData.phone
+      );
       const storeWhatsapp = String(orderResult?.store_whatsapp || store.whatsapp).replace(
         /\D/g,
         ""
       );
 
       const linesText = verifiedItems
-        .map(
-          (item) =>
-            `• ${item.name} × ${item.quantity} = ${formatPrice(
-              item.line_total ?? item.price * item.quantity,
-              currency
-            )}`
-        )
+        .map((item) => {
+          const itemCurr = resolveProductCurrency(storeCurr, item.currency);
+          return `• ${item.name} × ${item.quantity} = ${formatPrice(
+            item.line_total ?? item.price * item.quantity,
+            itemCurr
+          )}`;
+        })
         .join("\n");
+
+      const totalDisplay = isUnspecifiedCurrency(storeCurr)
+        ? formatCurrencyTotals(
+            groupTotalsByCurrency(verifiedItems, "UNSPECIFIED"),
+            "YER"
+          )
+        : formatPrice(Number(orderResult?.total ?? 0), storeCurr);
 
       const whatsappText = [
         `مرحباً، أريد تأكيد طلبي ${orderCode} من متجر ${store.name}:`,
         linesText,
         "",
-        `الإجمالي: ${formatPrice(verifiedTotal, currency)}`,
+        `الإجمالي: ${totalDisplay}`,
         "",
         "بيانات العميل:",
         `الاسم: ${customerData.name}`,
-        `رقم الهاتف: ${customerData.phone}`,
+        `رقم الهاتف: ${verifiedCustomerPhone}`,
         customerData.address ? `العنوان: ${customerData.address}` : "",
       ]
         .filter(Boolean)
@@ -261,7 +324,7 @@ export default function PublicStorePage() {
         <Store size={48} className="text-slate-300" />
         <h1 className="text-2xl font-black text-slate-800">المتجر غير موجود</h1>
         <p className="text-sm text-slate-500">
-          تأكد من صحة الرابط أو تصفّح المتاجر المتاحة على دكاني.
+          تأكد من صحة الرابط أو تصفّح المتاجر المتاحة على ماركتلي.
         </p>
         <Button asChild>
           <Link href="/stores">تصفح المتاجر</Link>
@@ -387,13 +450,8 @@ export default function PublicStorePage() {
                   <div className="mt-4 flex items-center justify-between border-t border-slate-50 pt-3">
                     <div>
                       <b className="text-base font-black text-emerald-600">
-                        {formatPrice(p.price, store.currency)}
+                        {formatPrice(p.price, p.currency)}
                       </b>
-                      {!isOutOfStock && p.stock <= 5 && (
-                        <p className="text-[11px] font-bold text-amber-600">
-                          متبقي {p.stock} فقط
-                        </p>
-                      )}
                     </div>
 
                     {isOutOfStock ? (
@@ -414,9 +472,8 @@ export default function PublicStorePage() {
                         </span>
                         <button
                           type="button"
-                          disabled={inCart >= p.stock}
                           onClick={() => changeQty(p, 1)}
-                          className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                          className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
                         >
                           <Plus size={14} />
                         </button>
@@ -451,7 +508,7 @@ export default function PublicStorePage() {
               عرض السلة ({cartCount})
             </span>
             <span className="font-black text-emerald-400">
-              {formatPrice(cartTotal, store.currency)}
+              {cartTotalsFormatted}
             </span>
           </button>
         </div>
@@ -496,7 +553,7 @@ export default function PublicStorePage() {
                         <div className="min-w-0 flex-1">
                           <b className="block truncate text-sm">{p.name}</b>
                           <p className="mt-1 text-xs font-bold text-emerald-600">
-                            {formatPrice(p.price, store.currency)} × {cart[p.id]}
+                            {formatPrice(p.price, p.currency)} × {cart[p.id]}
                           </p>
                         </div>
                         <div className="flex items-center gap-2 rounded-xl bg-slate-100 p-1">
@@ -510,9 +567,8 @@ export default function PublicStorePage() {
                           <b className="min-w-5 text-center text-sm">{cart[p.id]}</b>
                           <button
                             type="button"
-                            disabled={(cart[p.id] || 0) >= p.stock}
                             onClick={() => changeQty(p, 1)}
-                            className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                            className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
                           >
                             <Plus size={14} />
                           </button>
@@ -525,7 +581,7 @@ export default function PublicStorePage() {
                   <div className="mb-4 flex justify-between text-base font-black">
                     <span>الإجمالي</span>
                     <span className="text-emerald-600">
-                      {formatPrice(cartTotal, store.currency)}
+                      {cartTotalsFormatted}
                     </span>
                   </div>
                   <Button
@@ -552,7 +608,9 @@ export default function PublicStorePage() {
         loading={isSubmitting}
         error={checkoutError}
         dialCode={store.dial_code}
-        totalFormatted={formatPrice(cartTotal, store.currency)}
+        countries={countries}
+        storeSlug={store.slug}
+        totalFormatted={cartTotalsFormatted}
       />
     </main>
   );

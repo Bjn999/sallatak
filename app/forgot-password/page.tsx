@@ -46,7 +46,7 @@ export default function ForgotPassword() {
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white">
             <Store size={20} />
           </span>
-          دكاني
+          ماركتلي
         </div>
         
         <h1 className="mt-8 text-2xl font-black">نسيت كلمة المرور؟</h1>

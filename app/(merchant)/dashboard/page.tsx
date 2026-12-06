@@ -15,13 +15,21 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useMerchantStore } from "@/components/dashboard/store-context";
-import { formatPrice } from "@/lib/currency";
+import {
+  formatCurrencyTotals,
+  formatOrderTotal,
+  formatPrice,
+  isUnspecifiedCurrency,
+  resolveProductCurrency,
+  type PricedLineItem,
+  type ProductCurrencyCode,
+} from "@/lib/currency";
 
 type RecentOrder = {
   id: string;
   code: string;
   customerName: string;
-  total: number;
+  totalDisplay: string;
   status: string;
   createdAt: string;
 };
@@ -35,7 +43,7 @@ const STATUS_META: Record<string, { label: string; badge: string }> = {
 
 export default function DashboardOverviewPage() {
   const { store } = useMerchantStore();
-  const [totalSales, setTotalSales] = useState<number>(0);
+  const [totalSalesDisplay, setTotalSalesDisplay] = useState<string>("0");
   const [newOrders, setNewOrders] = useState<number>(0);
   const [totalProducts, setTotalProducts] = useState<number>(0);
   const [lowStock, setLowStock] = useState<number>(0);
@@ -59,7 +67,7 @@ export default function DashboardOverviewPage() {
         ] = await Promise.all([
           db
             .from("orders")
-            .select("total")
+            .select("total, items, order_returns(total, items)")
             .eq("store_id", storeId)
             .eq("status", "completed"),
           db
@@ -82,16 +90,59 @@ export default function DashboardOverviewPage() {
             .eq("store_id", storeId),
           db
             .from("orders")
-            .select("id, total, status, created_at, customers(name)")
+            .select("id, total, items, status, created_at, customers(name)")
             .eq("store_id", storeId)
             .order("created_at", { ascending: false })
             .limit(5),
         ]);
 
-        const salesSum = (
-          (completedRes.data || []) as Array<{ total?: number | string | null }>
-        ).reduce((sum, o) => sum + Number(o.total || 0), 0);
-        setTotalSales(salesSum);
+        const completedRows = (completedRes.data || []) as Array<{
+          total?: number | string | null;
+          items?: unknown;
+          order_returns?: Array<{ total?: number | string | null; items?: unknown }> | null;
+        }>;
+
+        if (isUnspecifiedCurrency(store.currency)) {
+          const netMap: Partial<Record<ProductCurrencyCode, number>> = {};
+          for (const ord of completedRows) {
+            if (Array.isArray(ord.items)) {
+              for (const item of ord.items as PricedLineItem[]) {
+                const curr = resolveProductCurrency("UNSPECIFIED", item.currency);
+                const line =
+                  item.line_total !== undefined && item.line_total !== null
+                    ? Number(item.line_total)
+                    : Number(item.price ?? 0) * Number(item.quantity ?? 0);
+                netMap[curr] = (netMap[curr] || 0) + line;
+              }
+            }
+            for (const ret of ord.order_returns || []) {
+              if (Array.isArray(ret.items)) {
+                for (const item of ret.items as PricedLineItem[]) {
+                  const curr = resolveProductCurrency("UNSPECIFIED", item.currency);
+                  const line =
+                    item.line_total !== undefined && item.line_total !== null
+                      ? Number(item.line_total)
+                      : Number(item.price ?? 0) * Number(item.quantity ?? 0);
+                  netMap[curr] = Math.max(0, (netMap[curr] || 0) - line);
+                }
+              }
+            }
+          }
+          const totals = (["YER", "SAR", "USD"] as ProductCurrencyCode[])
+            .filter((c) => (netMap[c] || 0) > 0)
+            .map((c) => ({ currency: c, amount: netMap[c] || 0 }));
+          setTotalSalesDisplay(formatCurrencyTotals(totals, "YER", " · "));
+        } else {
+          const salesSum = completedRows.reduce((sum, o) => {
+            const retSum = (o.order_returns || []).reduce(
+              (rAcc, r) => rAcc + Number(r.total || 0),
+              0
+            );
+            return sum + Math.max(0, Number(o.total || 0) - retSum);
+          }, 0);
+          setTotalSalesDisplay(formatPrice(salesSum, store.currency));
+        }
+
         setNewOrders(newOrdersRes.count || 0);
         setTotalProducts(productsCountRes.count || 0);
         setLowStock(lowStockRes.count || 0);
@@ -100,6 +151,7 @@ export default function DashboardOverviewPage() {
         type RawRecentOrder = {
           id: string;
           total?: number | string | null;
+          items?: unknown;
           status?: string | null;
           created_at: string;
           customers?: { name?: string | null } | Array<{ name?: string | null }> | null;
@@ -114,7 +166,7 @@ export default function DashboardOverviewPage() {
               id: o.id,
               code: "#" + String(o.id).replace(/-/g, "").slice(0, 6).toUpperCase(),
               customerName: customer?.name || "عميل",
-              total: Number(o.total || 0),
+              totalDisplay: formatOrderTotal(o, store.currency),
               status: o.status || "new",
               createdAt: o.created_at,
             };
@@ -128,14 +180,14 @@ export default function DashboardOverviewPage() {
     }
 
     loadStats();
-  }, [store.id]);
+  }, [store.id, store.currency]);
 
   const stats = [
     {
-      label: "إجمالي المبيعات",
-      value: formatPrice(totalSales, store.currency),
+      label: "صافي المبيعات",
+      value: totalSalesDisplay,
       Icon: TrendingUp,
-      sub: "من الطلبات المكتملة",
+      sub: "الطلبات المكتملة بعد المرتجعات",
     },
     {
       label: "طلبات جديدة",
@@ -236,9 +288,7 @@ export default function DashboardOverviewPage() {
                   <span className="flex-1 truncate font-bold text-slate-800">
                     {o.customerName}
                   </span>
-                  <b className="text-slate-900">
-                    {formatPrice(o.total, store.currency)}
-                  </b>
+                  <b className="text-slate-900">{o.totalDisplay}</b>
                   <span
                     className={`rounded-full px-2.5 py-1 text-xs font-bold ${meta.badge}`}
                   >

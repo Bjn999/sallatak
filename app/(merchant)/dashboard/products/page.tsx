@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
@@ -9,16 +9,25 @@ import ProductFormModal, {
   type ProductFormData,
 } from "@/components/products/ProductModal";
 import ConfirmationModal from "@/components/ui/confirmation";
+import { Toast, type ToastMessage } from "@/components/ui/toast";
+import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 import { Button } from "@/components/ui/button";
 import { Eye, Lock, Package, Plus, Search, Trash2, Edit3 } from "lucide-react";
 import { useMerchantStore } from "@/components/dashboard/store-context";
-import { formatPrice, getCurrencySymbol } from "@/lib/currency";
+import {
+  formatPrice,
+  getCurrencySymbol,
+  isUnspecifiedCurrency,
+  resolveProductCurrency,
+  type ProductCurrencyCode,
+} from "@/lib/currency";
 import { getErrorMessage } from "@/lib/utils";
 
 type RawProductRow = {
   id: string;
   name: string;
   price: number | string | null;
+  currency?: string | null;
   stock: number | null;
   description: string | null;
   image_url: string | null;
@@ -33,7 +42,7 @@ async function queryStoreProducts(storeId: string) {
   const supabase = createClient();
   const { data, error } = await supabase
     .from("products")
-    .select("id, name, price, stock, description, image_url, created_at")
+    .select("id, name, price, currency, stock, description, image_url, created_at")
     .eq("store_id", storeId)
     .order("created_at", { ascending: false });
 
@@ -45,6 +54,7 @@ async function queryStoreProducts(storeId: string) {
     id: p.id,
     name: p.name,
     price: Number(p.price ?? 0),
+    currency: resolveProductCurrency("UNSPECIFIED", p.currency),
     stock: Number(p.stock ?? 0),
     description: p.description || "",
     image_url: p.image_url || "",
@@ -55,21 +65,42 @@ async function queryStoreProducts(storeId: string) {
 }
 
 export default function ProductsPage() {
-  const { store } = useMerchantStore();
+  const router = useRouter();
+  const { user, store } = useMerchantStore();
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
+  const [modalError, setModalError] = useState("");
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   // المودالات
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [isReadOnlyModal, setIsReadOnlyModal] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isRenewalDialogOpen, setIsRenewalDialogOpen] = useState(false);
+  const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
 
   const [selectedProduct, setSelectedProduct] = useState<ProductRow | null>(null);
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+
+  const showToast = useCallback(
+    (
+      text: string,
+      variant: ToastMessage["variant"] = "info",
+      action?: { label: string; onClick: () => void }
+    ) => {
+      setToast({
+        id: Date.now(),
+        text,
+        variant,
+        actionLabel: action?.label,
+        onAction: action?.onClick,
+      });
+    },
+    []
+  );
 
   const reloadProducts = useCallback(async () => {
     setLoading(true);
@@ -118,7 +149,28 @@ export default function ProductsPage() {
       setIsRenewalDialogOpen(true);
       return;
     }
+
+    if (atProductLimit) {
+      showToast(
+        store.planCode === "free"
+          ? `وصلت إلى الحد الأقصى لعدد المنتجات في الباقة المجانية (${store.effectiveProductLimit} منتجات). قم بالترقية للباقة السنوية لرفع الحد إلى 50 منتجاً.`
+          : `وصلت إلى الحد الأقصى لعدد المنتجات (${store.effectiveProductLimit} منتج). يمكنك زيادة حصة المنتجات من الإعدادات.`,
+        "warning",
+        store.planCode === "free"
+          ? {
+              label: "ترقية الباقة الآن ←",
+              onClick: () => setIsUpgradeModalOpen(true),
+            }
+          : {
+              label: "زيادة حصة المنتجات ←",
+              onClick: () => router.push("/dashboard/settings?tab=subscription"),
+            }
+      );
+      return;
+    }
+
     setErrorMsg("");
+    setModalError("");
     setSelectedProduct(null);
     setIsReadOnlyModal(false);
     setIsProductModalOpen(true);
@@ -130,12 +182,14 @@ export default function ProductsPage() {
       return;
     }
     setErrorMsg("");
+    setModalError("");
     setSelectedProduct(product);
     setIsReadOnlyModal(false);
     setIsProductModalOpen(true);
   };
 
   const handleOpenViewReadOnly = (product: ProductRow) => {
+    setModalError("");
     setSelectedProduct(product);
     setIsReadOnlyModal(true);
     setIsProductModalOpen(true);
@@ -157,17 +211,38 @@ export default function ProductsPage() {
       return;
     }
 
+    const cleanName = data.name.trim();
+    const normalized = cleanName.toLowerCase();
+
+    // منع تكرار اسم المنتج داخل نفس المتجر
+    const hasDuplicate = products.some(
+      (p) => p.id !== data.id && p.name.trim().toLowerCase() === normalized
+    );
+    if (hasDuplicate) {
+      setModalError(
+        "يوجد منتج بنفس الاسم بالفعل في متجرك. يرجى استخدام اسم مميز لكل منتج (مثلاً بإضافة اللون أو المقاس)."
+      );
+      return;
+    }
+
     setSaving(true);
-    setErrorMsg("");
+    setModalError("");
     const supabase = createClient();
+
+    const effectiveCurrency: ProductCurrencyCode = isUnspecifiedCurrency(
+      store.currency
+    )
+      ? data.currency
+      : resolveProductCurrency(store.currency, data.currency);
 
     try {
       if (data.id) {
         const { error } = await supabase
           .from("products")
           .update({
-            name: data.name.trim(),
+            name: cleanName,
             price: data.price,
+            currency: effectiveCurrency,
             stock: data.stock,
             description: data.description.trim() || null,
             image_url: data.image_url.trim() || null,
@@ -176,12 +251,16 @@ export default function ProductsPage() {
           .eq("store_id", store.id);
 
         if (error) throw error;
+        setIsProductModalOpen(false);
+        await reloadProducts();
+        showToast("تم حفظ تعديلات المنتج بنجاح.", "success");
       } else {
         const { error } = await supabase.from("products").insert([
           {
             store_id: store.id,
-            name: data.name.trim(),
+            name: cleanName,
             price: data.price,
+            currency: effectiveCurrency,
             stock: data.stock,
             description: data.description.trim() || null,
             image_url: data.image_url.trim() || null,
@@ -189,12 +268,23 @@ export default function ProductsPage() {
         ]);
 
         if (error) throw error;
+        setIsProductModalOpen(false);
+        await reloadProducts();
+        showToast("تمت إضافة المنتج بنجاح.", "success");
       }
-
-      setIsProductModalOpen(false);
-      await reloadProducts();
     } catch (e: unknown) {
-      setErrorMsg(getErrorMessage(e, "تعذر حفظ المنتج."));
+      const pgCode =
+        typeof e === "object" && e !== null && "code" in e
+          ? (e as { code?: string }).code
+          : undefined;
+
+      if (pgCode === "23505") {
+        setModalError(
+          "يوجد منتج بنفس الاسم بالفعل في متجرك. يرجى اختيار اسم آخر."
+        );
+      } else {
+        setModalError(getErrorMessage(e, "تعذر حفظ المنتج."));
+      }
     } finally {
       setSaving(false);
     }
@@ -216,9 +306,10 @@ export default function ProductsPage() {
       .eq("store_id", store.id);
 
     if (error) {
-      setErrorMsg(error.message);
+      showToast(error.message, "error");
     } else {
       await reloadProducts();
+      showToast("تم حذف المنتج بنجاح.", "success");
     }
 
     setIsDeleteModalOpen(false);
@@ -230,6 +321,8 @@ export default function ProductsPage() {
 
   return (
     <AppShell active="/dashboard/products">
+      <Toast toast={toast} onClose={() => setToast(null)} />
+
       <div className="p-5 pb-24 md:p-9">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -241,10 +334,18 @@ export default function ProductsPage() {
 
           <Button
             onClick={handleOpenAddModal}
-            variant={store.isExpired ? "outline" : "default"}
-            className={store.isExpired ? "border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100" : ""}
+            variant={store.isExpired || atProductLimit ? "outline" : "default"}
+            className={
+              store.isExpired || atProductLimit
+                ? "border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100"
+                : ""
+            }
           >
-            {store.isExpired ? <Lock size={16} /> : <Plus size={18} />}
+            {store.isExpired || atProductLimit ? (
+              <Lock size={16} />
+            ) : (
+              <Plus size={18} />
+            )}
             إضافة منتج
           </Button>
         </div>
@@ -254,15 +355,26 @@ export default function ProductsPage() {
             <span>
               وصلت إلى الحد الأقصى المسموح به ({store.effectiveProductLimit} منتج).{" "}
               {store.planCode === "free"
-                ? "اشترك في الباقة السنوية (30 ر.س) لرفع الحد إلى 50 منتجاً."
-                : "يمكنك زيادة 10 منتجات إضافية بـ 5 ر.س من إعدادات المتجر."}
+                ? "اشترك في الباقة السنوية (30 ر.س أو ما يعادله بالعملة المحلية) لرفع الحد إلى 50 منتجاً."
+                : "يمكنك زيادة 10 منتجات إضافية بـ 5 ر.س (أو ما يعادله بالعملة المحلية) من إعدادات المتجر."}
             </span>
-            <Link
-              href={store.planCode === "free" ? "/pricing" : "/dashboard/settings"}
-              className="rounded-xl bg-amber-600 px-3.5 py-2 text-xs text-white hover:bg-amber-700"
-            >
-              {store.planCode === "free" ? "الترقية الآن" : "زيادة حصة المنتجات"}
-            </Link>
+            {store.planCode === "free" ? (
+              <button
+                type="button"
+                onClick={() => setIsUpgradeModalOpen(true)}
+                className="rounded-xl bg-amber-600 px-3.5 py-2 text-xs text-white hover:bg-amber-700 cursor-pointer"
+              >
+                الترقية الآن
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => router.push("/dashboard/settings?tab=subscription")}
+                className="rounded-xl bg-amber-600 px-3.5 py-2 text-xs text-white hover:bg-amber-700 cursor-pointer"
+              >
+                زيادة حصة المنتجات
+              </button>
+            )}
           </div>
         )}
 
@@ -350,7 +462,10 @@ export default function ProductsPage() {
                         {p.name}
                       </h2>
                       <p className="mt-1 text-base font-black text-emerald-600">
-                        {formatPrice(p.price, store.currency)}
+                        {formatPrice(
+                          p.price,
+                          resolveProductCurrency(store.currency, p.currency)
+                        )}
                       </p>
                     </div>
                   </div>
@@ -423,12 +538,18 @@ export default function ProductsPage() {
 
         <ProductFormModal
           isOpen={isProductModalOpen}
-          onClose={() => setIsProductModalOpen(false)}
+          onClose={() => {
+            setIsProductModalOpen(false);
+            setModalError("");
+          }}
           onSubmit={handleSaveProduct}
           initialData={selectedProduct}
           isLoading={saving}
           readOnly={isReadOnlyModal}
           currencySymbol={getCurrencySymbol(store.currency)}
+          allowCurrencySelect={isUnspecifiedCurrency(store.currency)}
+          defaultCurrency={resolveProductCurrency(store.currency)}
+          error={modalError}
         />
 
         <ConfirmationModal
@@ -468,13 +589,34 @@ export default function ProductsPage() {
                 >
                   لاحقاً
                 </Button>
-                <Button asChild>
-                  <Link href="/pricing">تجديد الاشتراك الآن</Link>
+                <Button
+                  onClick={() => {
+                    setIsRenewalDialogOpen(false);
+                    setIsUpgradeModalOpen(true);
+                  }}
+                >
+                  تجديد الاشتراك الآن
                 </Button>
               </div>
             </div>
           </div>
         )}
+
+        <UpgradePlanModal
+          isOpen={isUpgradeModalOpen}
+          onClose={() => setIsUpgradeModalOpen(false)}
+          userId={user.id}
+          storeId={store.id}
+          isRenewal={store.isExpired}
+          defaultSenderName={user.fullName}
+          defaultSenderPhone={store.whatsapp}
+          onSuccess={() => {
+            showToast(
+              "تم إرسال سند الإيداع للمراجعة. يمكنك متابعة حالته من إعدادات المتجر.",
+              "success"
+            );
+          }}
+        />
       </div>
     </AppShell>
   );

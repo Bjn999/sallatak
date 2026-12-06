@@ -8,19 +8,22 @@ import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/client";
+import { getErrorMessage } from "@/lib/utils";
 import {
   ArrowLeft,
   BarChart3,
+  Boxes,
   CheckCircle2,
   ClipboardList,
-  MessageCircle,
+  Coins,
+  Mail,
   Package,
-  ShieldCheck,
+  Send,
   ShoppingBag,
+  Sparkles,
   Star,
   Store,
-  Sparkles,
-  Zap
+  Users,
 } from "lucide-react";
 
 type FeaturedStore = {
@@ -28,6 +31,13 @@ type FeaturedStore = {
   category: string;
   slug: string;
 };
+
+const CONTACT_SUBJECTS = [
+  "استفسار عام",
+  "دعم فني",
+  "اقتراح أو ملاحظة",
+  "طلب اشتراك أو شراكة",
+];
 
 export default function Home() {
   const router = useRouter();
@@ -51,8 +61,24 @@ export default function Home() {
   return <Landing enter={handleLandingAction} isLoggedIn={!!user} />;
 }
 
-function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => void; isLoggedIn: boolean }) {
+function Landing({
+  enter,
+  isLoggedIn,
+}: {
+  enter: (mode?: "login" | "signup") => void;
+  isLoggedIn: boolean;
+}) {
   const [featuredStores, setFeaturedStores] = useState<FeaturedStore[]>([]);
+
+  // حالة نموذج التواصل
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [contactSubject, setContactSubject] = useState(CONTACT_SUBJECTS[0]);
+  const [contactMessage, setContactMessage] = useState("");
+  const [contactLoading, setContactLoading] = useState(false);
+  const [contactError, setContactError] = useState("");
+  const [contactSuccess, setContactSuccess] = useState(false);
 
   useEffect(() => {
     async function loadFeaturedStores() {
@@ -62,43 +88,125 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
         .select("name, category, slug")
         .not("slug", "is", null)
         .limit(20);
-      
+
       if (data && data.length > 0) {
         const shuffled = [...data].sort(() => 0.5 - Math.random());
         setFeaturedStores(shuffled.slice(0, 3));
       } else {
-        setFeaturedStores([
-          // { name: "متجر وردة", category: "أزياء وملابس", slug: "warda" },
-          // { name: "بيت الحلوى", category: "أطعمة ومشروبات", slug: "sweet-home" },
-          // { name: "لمعة", category: "تجميل وعناية", slug: "lama" }
-        ]);
+        setFeaturedStores([]);
       }
     }
     loadFeaturedStores();
   }, []);
 
+  async function handleContactSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setContactError("");
+    setContactSuccess(false);
+
+    if (contactName.trim().length < 2) {
+      setContactError("يرجى إدخال اسمك الكامل.");
+      return;
+    }
+
+    if (!contactPhone.trim() && !contactEmail.trim()) {
+      setContactError(
+        "يرجى إدخال رقم الهاتف أو البريد الإلكتروني لنتمكن من الرد عليك."
+      );
+      return;
+    }
+
+    if (contactMessage.trim().length < 5) {
+      setContactError("يرجى كتابة رسالتك أو ملاحظتك بشكل واضح.");
+      return;
+    }
+
+    setContactLoading(true);
+    try {
+      const db = createClient();
+      const { error } = await db.rpc("submit_contact_message", {
+        p_name: contactName.trim(),
+        p_email: contactEmail.trim() || null,
+        p_phone: contactPhone.trim() || null,
+        p_subject: contactSubject,
+        p_message: contactMessage.trim(),
+      });
+
+      if (error) throw error;
+
+      setContactSuccess(true);
+      setContactName("");
+      setContactPhone("");
+      setContactEmail("");
+      setContactSubject(CONTACT_SUBJECTS[0]);
+      setContactMessage("");
+    } catch (err: unknown) {
+      setContactError(
+        getErrorMessage(err, "تعذر إرسال رسالتك حالياً. يرجى المحاولة لاحقاً.")
+      );
+    } finally {
+      setContactLoading(false);
+    }
+  }
+
   const features: Array<[LucideIcon, string, string]> = [
-    [Package, "كتالوج مرتب وجذاب", "أضف منتجاتك وصورها وأسعارها في دقائق، وشارك رابطاً واحداً مع عملائك."],
-    [MessageCircle, "طلبات من واتساب", "يحصل العميل على رسالة طلب جاهزة في واتساب، دون الحاجة لتطبيقات معقدة."],
-    [ClipboardList, "إدارة كل الطلبات", "تابع حالات الطلبات من جديد إلى مكتمل، ولا تفقد أي محادثة بعد اليوم."],
-    [BarChart3, "أرقام تساعدك تنمو", "شاهد مبيعاتك ومنتجاتك الأكثر طلباً بوضوح، في لوحة واحدة."],
-    [Zap, "خفيف وسريع", "تجربة مصممة للتاجر المشغول؛ بلا خطوات زائدة ولا إعدادات مربكة."],
-    [ShieldCheck, "مخصص لتجارتك", "اختر مجال متجرك عند البداية ليجهّز دكاني التجربة المناسبة لك."]
+    [
+      Package,
+      "كتالوج منتجات احترافي",
+      "أضف منتجاتك بصورها وأسعارها ووصفها في دقائق، وشارك رابط متجرك المباشر مع عملائك.",
+    ],
+    [
+      Boxes,
+      "إدارة ذكية للمخزون",
+      "خصم تلقائي عند تجهيز الطلبات، إرجاع فوري عند الإلغاء، ووسم تلقائي للمنتجات المنتهية.",
+    ],
+    [
+      ClipboardList,
+      "تحكم كامل بالطلبات والمرتجعات",
+      "تابع كل طلب على حدة، عدّل الأصناف والكميات بمرونة، وسجّل المرتجعات الجزئية أو الكلية بدقة.",
+    ],
+    [
+      Users,
+      "سجل منظم لعملائك",
+      "تعرّف على عملائك تلقائياً مع كل طلب، وتابع عدد طلبات كل عميل وإجمالي مشترياته.",
+    ],
+    [
+      BarChart3,
+      "أرقام تساعدك على النمو",
+      "شاهد صافي مبيعاتك والطلبات الجديدة وحالة المخزون بوضوح في لوحة تحكم واحدة.",
+    ],
+    [
+      Coins,
+      "مرونة تعدد العملات",
+      "سعّر متجرك بعملة واحدة أو حدّد عملة مستقلة لكل منتج (ر.ي، ر.س، دولار) بكل سلاسة.",
+    ],
   ];
 
   return (
-    <main className="min-h-screen overflow-hidden bg-[#fcfdfc] text-slate-900" dir="rtl">
+    <main
+      className="min-h-screen overflow-hidden bg-[#fcfdfc] text-slate-900"
+      dir="rtl"
+    >
       <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 md:px-8">
         <div className="flex items-center gap-2.5 text-xl font-black">
           <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200">
             <Store size={21} />
           </div>
-          دكاني
+          ماركتلي
         </div>
         <nav className="hidden items-center gap-7 text-sm font-bold text-slate-500 md:flex">
-          <a href="#features" className="hover:text-emerald-600">المميزات</a>
-          <a href="#how" className="hover:text-emerald-600">كيف يعمل</a>
-          <a href="#about" className="hover:text-emerald-600">عن دكاني</a>
+          <a href="#features" className="hover:text-emerald-600">
+            المميزات
+          </a>
+          <a href="#how" className="hover:text-emerald-600">
+            كيف يعمل
+          </a>
+          <a href="#pricing" className="hover:text-emerald-600">
+            الباقات
+          </a>
+          <a href="#contact" className="hover:text-emerald-600">
+            تواصل معنا
+          </a>
         </nav>
         {isLoggedIn ? (
           <Button variant="outline" asChild>
@@ -112,21 +220,22 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
       </header>
 
       <section className="relative mx-auto max-w-7xl px-5 pb-22 pt-14 md:px-8 md:pb-32 md:pt-24">
-        {/* <div className="absolute right-[8%] top-5 -z-0 h-72 w-72 rounded-full bg-emerald-100/70 blur-3xl" />
-        <div className="absolute bottom-5 left-[8%] -z-0 h-56 w-56 rounded-full bg-amber-100/50 blur-3xl" /> */}
         <div className="absolute right-[8%] top-5 z-0 h-72 w-72 rounded-full bg-emerald-100/70 blur-3xl" />
         <div className="absolute bottom-5 left-[8%] z-0 h-56 w-56 rounded-full bg-amber-100/50 blur-3xl" />
-        
+
         <div className="relative grid items-center gap-14 lg:grid-cols-[1.05fr_.95fr]">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
-              <Sparkles size={14} /> تجارتك تبدأ من واتساب
+              <Sparkles size={14} /> منصتك المتكاملة للتجارة الإلكترونية
             </div>
             <h1 className="mt-6 max-w-2xl text-4xl font-black leading-[1.23] tracking-tight md:text-6xl">
-              حوّل واتساب إلى <span className="text-emerald-600">متجر متكامل</span> في دقائق.
+              أنشئ <span className="text-emerald-600">متجرك الإلكتروني</span>{" "}
+              المتكامل في دقائق.
             </h1>
             <p className="mt-6 max-w-xl text-base leading-8 text-slate-500 md:text-lg">
-              دكاني يساعدك على عرض منتجاتك، استقبال طلباتك، وإدارة تجارتك — كل ذلك بتجربة بسيطة أنت وعملاؤك تحبونها.
+              ماركتلي يمنحك واجهة متجر احترافية، إدارة ذكية للمنتجات والمخزون،
+              ومتابعة دقيقة للطلبات والعملاء — كل ذلك بتجربة بسيطة وسريعة لك
+              ولعملائك.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               {isLoggedIn ? (
@@ -144,7 +253,7 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
                     onClick={() => enter("login")}
                     className="rounded-xl px-5 text-sm font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
                   >
-                    شاهد لوحة التحكم
+                    تسجيل الدخول
                   </button>
                 </>
               )}
@@ -156,7 +265,7 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 size={16} className="text-emerald-500" />
-                إعداد خلال دقائق
+                إعداد متجرك خلال دقائق
               </span>
             </div>
           </div>
@@ -164,12 +273,11 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
           <div className="relative mx-auto w-full max-w-lg">
             <div className="absolute -right-8 top-16 rounded-2xl bg-white p-3 shadow-xl shadow-slate-200/80">
               <p className="text-[10px] text-slate-400">طلبات اليوم</p>
-              <p className="mt-1 text-lg font-black">+ ٨ طلبات</p>
+              <p className="mt-1 text-lg font-black">+ ١٢ طلب</p>
               <div className="mt-1 h-1.5 w-20 rounded bg-emerald-100">
                 <div className="h-full w-3/4 rounded bg-emerald-500" />
               </div>
             </div>
-            {/* <div className="rounded-[2rem] border-[7px] border-slate-900 bg-white p-3 shadow-2xl shadow-slate-300"> */}
             <div className="rounded-4xl border-[7px] border-slate-900 bg-white p-3 shadow-2xl shadow-slate-300">
               <div className="flex items-center justify-between border-b border-slate-100 px-2 pb-3">
                 <span className="font-black">متجر وردة</span>
@@ -177,31 +285,38 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
               </div>
               <div className="mt-4 rounded-2xl bg-rose-50 p-5">
                 <span className="text-4xl">🌷</span>
-                <h3 className="mt-2 text-xl font-black">تشكيلة الربيع</h3>
-                <p className="mt-1 text-xs text-slate-500">تفاصيل صغيرة تصنع فرقاً كبيراً</p>
+                <h3 className="mt-2 text-xl font-black">تشكيلة الموسم</h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  منتجات مختارة بعناية وتوصيل سريع
+                </p>
               </div>
               <div className="mt-4 grid grid-cols-2 gap-3">
                 {[
                   ["عباية حرير", "٢٣٠ ر.س", "🧥"],
-                  ["حقيبة أنيقة", "١٥٠ ر.س", "👜"]
-                ].map(x => (
-                  <div key={x[0]} className="rounded-xl border border-slate-100 p-3">
+                  ["حقيبة أنيقة", "١٥٠ ر.س", "👜"],
+                ].map((x) => (
+                  <div
+                    key={x[0]}
+                    className="rounded-xl border border-slate-100 p-3"
+                  >
                     <span className="text-2xl">{x[2]}</span>
                     <p className="mt-2 text-xs font-bold">{x[0]}</p>
-                    <p className="mt-1 text-xs font-black text-emerald-600">{x[1]}</p>
+                    <p className="mt-1 text-xs font-black text-emerald-600">
+                      {x[1]}
+                    </p>
                   </div>
                 ))}
               </div>
-              <button className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white">
-                <MessageCircle size={17} /> اطلب عبر واتساب
-              </button>
+              <div className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white">
+                <ShoppingBag size={17} /> إتمام الطلب الآن
+              </div>
             </div>
             <div className="absolute -bottom-5 -left-7 flex items-center gap-2 rounded-2xl bg-white p-3 shadow-xl shadow-slate-200/80">
               <div className="grid h-9 w-9 place-items-center rounded-full bg-amber-100 text-amber-600">
                 <Star size={17} fill="currentColor" />
               </div>
               <div>
-                <p className="text-xs font-black">كل ما تحتاجه</p>
+                <p className="text-xs font-black">إدارة شاملة</p>
                 <p className="text-[10px] text-slate-400">في مكان واحد</p>
               </div>
             </div>
@@ -212,10 +327,15 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
       <section id="features" className="border-y border-slate-100 bg-white py-20">
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="max-w-2xl">
-            <span className="text-sm font-bold text-emerald-600">مصمم لتجار واتساب</span>
-            <h2 className="mt-3 text-3xl font-black md:text-4xl">أدوات بسيطة، ونتائج كبيرة.</h2>
+            <span className="text-sm font-bold text-emerald-600">
+              مصمم لنمو تجارتك
+            </span>
+            <h2 className="mt-3 text-3xl font-black md:text-4xl">
+              أدوات متجر احترافية، ببساطة متناهية.
+            </h2>
             <p className="mt-4 leading-7 text-slate-500">
-              لا تحتاج إلى خبرة تقنية أو موقع معقد. دكاني يرتب عملك اليومي ليمنحك وقتاً أكبر لما يهم.
+              لا تحتاج إلى خبرة تقنية أو برمجة معقدة. ماركتلي يرتّب منتجاتك
+              ومخزونك وطلباتك وعملاءك لتتفرغ لتنمية مبيعاتك.
             </p>
           </div>
           <div className="mt-11 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -239,23 +359,37 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
         <div className="rounded-3xl bg-slate-900 px-6 py-12 text-white md:px-12">
           <div className="grid gap-10 lg:grid-cols-[.8fr_1.2fr]">
             <div>
-              <span className="text-sm font-bold text-emerald-400">ابدأ بثلاث خطوات</span>
-              <h2 className="mt-3 text-3xl font-black leading-tight">متجرك جاهز قبل أن تبرد قهوتك.</h2>
-              <p className="mt-4 leading-7 text-slate-300">كل ما تحتاجه هو اسم متجرك ورقم واتسابك.</p>
+              <span className="text-sm font-bold text-emerald-400">
+                ابدأ بثلاث خطوات
+              </span>
+              <h2 className="mt-3 text-3xl font-black leading-tight">
+                متجرك جاهز للانطلاق خلال دقائق.
+              </h2>
+              <p className="mt-4 leading-7 text-slate-300">
+                سجّل بيانات متجرك، أضف منتجاتك، وابدأ باستقبال الطلبات وإدارتها
+                فوراً.
+              </p>
               <Button className="mt-7" onClick={() => enter("signup")}>
                 أنشئ متجرك الآن <ArrowLeft size={17} />
               </Button>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               {[
-                ["١", "اختر مجالك", "نخصص البداية بما يناسب تجارتك"],
-                ["٢", "أضف منتجاتك", "أدخل الصور والسعر والتفاصيل"],
-                ["٣", "شارك الرابط", "واترك الطلبات تصل إليك"]
-              ].map(x => (
-                <div key={x[0]} className="rounded-2xl border border-white/10 bg-white/5 p-5">
-                  <span className="text-3xl font-black text-emerald-400">{x[0]}</span>
+                ["١", "جهّز متجرك", "أدخل اسم المتجر ومجاله والعملة المناسبة"],
+                ["٢", "أضف منتجاتك", "أدخل الصور والسعر والكمية المتوفرة"],
+                ["٣", "شارك الرابط", "استقبل طلبات عملائك وأدرها من لوحة واحدة"],
+              ].map((x) => (
+                <div
+                  key={x[0]}
+                  className="rounded-2xl border border-white/10 bg-white/5 p-5"
+                >
+                  <span className="text-3xl font-black text-emerald-400">
+                    {x[0]}
+                  </span>
                   <h3 className="mt-8 font-black">{x[1]}</h3>
-                  <p className="mt-2 text-xs leading-5 text-slate-300">{x[2]}</p>
+                  <p className="mt-2 text-xs leading-5 text-slate-300">
+                    {x[2]}
+                  </p>
                 </div>
               ))}
             </div>
@@ -263,34 +397,94 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
         </div>
       </section>
 
-      <section className="bg-slate-50 py-18">
+      <section id="pricing" className="bg-slate-50 py-20">
         <div className="mx-auto max-w-5xl px-5 text-center md:px-8">
-          <span className="text-sm font-bold text-emerald-600">باقات بسيطة وواضحة</span>
-          <h2 className="mt-2 text-3xl font-black">ابدأ مجاناً، واشترك سنوياً بسعر رمزي</h2>
-          <div className="mx-auto mt-9 grid max-w-3xl gap-5 md:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-right">
-              <h3 className="text-lg font-black">الباقة المجانية</h3>
+          <span className="text-sm font-bold text-emerald-600">
+            باقات بسيطة وواضحة
+          </span>
+          <h2 className="mt-2 text-3xl font-black">
+            ابدأ مجاناً، واشترك سنوياً بسعر رمزي
+          </h2>
+          <p className="mt-3 text-sm text-slate-500">
+            يمكنك الترقية في أي وقت مباشرة من إعدادات متجرك.
+          </p>
+          <div className="mx-auto mt-10 grid max-w-3xl gap-5 md:grid-cols-2">
+            <div className="rounded-3xl border border-slate-200 bg-white p-7 text-right shadow-xs">
+              <h3 className="text-xl font-black">الباقة المجانية</h3>
               <p className="mt-4 text-3xl font-black text-emerald-600">مجاناً</p>
-              <p className="mt-3 text-sm text-slate-500">
-                حتى ١٠ منتجات مع رابط متجر مباشر وطلبات عبر واتساب.
+              <p className="mt-1 text-xs font-bold text-slate-400">
+                للبداية وتجربة متجرك
               </p>
+              <ul className="mt-6 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-600">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2
+                    size={16}
+                    className="shrink-0 text-emerald-500"
+                  />
+                  <span>حتى 10 منتجات فقط</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2
+                    size={16}
+                    className="shrink-0 text-emerald-500"
+                  />
+                  <span>رابط متجر مباشر ومجاني</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2
+                    size={16}
+                    className="shrink-0 text-emerald-500"
+                  />
+                  <span>إدارة الطلبات والمخزون وسجل العملاء</span>
+                </li>
+              </ul>
             </div>
-            <div className="rounded-2xl border border-emerald-400 bg-white p-6 text-right ring-1 ring-emerald-300">
-              <h3 className="text-lg font-black">الباقة المدفوعة (سنوية)</h3>
+
+            <div className="rounded-3xl border-2 border-emerald-500 bg-white p-7 text-right shadow-sm ring-1 ring-emerald-200">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xl font-black">الباقة المدفوعة (سنوية)</h3>
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                  الأكثر مرونة
+                </span>
+              </div>
               <p className="mt-4 text-3xl font-black text-emerald-600">
-                ٣٠ ر.س
-                <small className="text-xs text-slate-400"> / سنوياً</small>
+                30 ر.س
+                <small className="mr-1 text-xs text-slate-400">/ سنوياً</small>
               </p>
               <p className="mt-1 text-xs font-bold text-slate-500">
                 أو ما يعادله بالعملة المحلية
               </p>
-              <p className="mt-3 text-sm text-slate-500">
-                حتى ٥٠ منتجاً أساسياً، مع إمكانية إضافة ١٠ منتجات إضافية بـ ٥ ر.س (أو ما يعادله بالعملة المحلية).
-              </p>
+              <ul className="mt-6 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-600">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2
+                    size={16}
+                    className="shrink-0 text-emerald-500"
+                  />
+                  <span>حتى 50 منتجاً أساسياً</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2
+                    size={16}
+                    className="shrink-0 text-emerald-500"
+                  />
+                  <span>
+                    إمكانية زيادة 10 منتجات إضافية بـ 5 ر.س (أو ما يعادله بالعملة
+                    المحلية)
+                  </span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2
+                    size={16}
+                    className="shrink-0 text-emerald-500"
+                  />
+                  <span>إدارة كاملة للمخزون والطلبات والمرتجعات والعملاء</span>
+                </li>
+              </ul>
             </div>
           </div>
-          <Button className="mt-7" size="lg" onClick={() => enter("signup")}>
-            اشترك وابدأ مجاناً <ArrowLeft size={17} />
+          <Button className="mt-8" size="lg" onClick={() => enter("signup")}>
+            {isLoggedIn ? "الذهاب إلى لوحة التحكم" : "اشترك وابدأ مجاناً"}{" "}
+            <ArrowLeft size={17} />
           </Button>
         </div>
       </section>
@@ -299,36 +493,192 @@ function Landing({ enter, isLoggedIn }: { enter: (mode?: "login" | "signup") => 
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="flex items-end justify-between">
             <div>
-              <span className="text-sm font-bold text-emerald-600">اكتشف دكاني</span>
+              <span className="text-sm font-bold text-emerald-600">
+                اكتشف ماركتلي
+              </span>
               <h2 className="mt-2 text-3xl font-black">أشهر المتاجر</h2>
             </div>
-            <a href="/stores" className="text-sm font-bold text-emerald-700">عرض كل المتاجر ←</a>
+            <Link
+              href="/stores"
+              className="text-sm font-bold text-emerald-700 hover:underline"
+            >
+              عرض كل المتاجر ←
+            </Link>
           </div>
           <div className="mt-7 grid gap-4 sm:grid-cols-3">
-            {featuredStores && featuredStores.length > 0 ? featuredStores.map((x, i) => (
-              <Link href={`/store/${x.slug}`} key={x.slug} className="rounded-2xl bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                <span className="text-4xl">{["🌷", "🍰", "✨"][i % 3]}</span>
-                <h3 className="mt-4 font-black">{x.name}</h3>
-                <p className="mt-1 text-xs text-slate-500">{x.category}</p>
-              </Link>
-            )) : 
-            (
-              <div className="col-span-12">
-                <p>لا توجد متاجر</p>
+            {featuredStores && featuredStores.length > 0 ? (
+              featuredStores.map((x, i) => (
+                <Link
+                  href={`/store/${x.slug}`}
+                  key={x.slug}
+                  className="rounded-2xl bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                >
+                  <span className="text-4xl">{["🌷", "🍰", "✨"][i % 3]}</span>
+                  <h3 className="mt-4 font-black">{x.name}</h3>
+                  <p className="mt-1 text-xs text-slate-500">{x.category}</p>
+                </Link>
+              ))
+            ) : (
+              <div className="col-span-full text-sm text-slate-500">
+                لا توجد متاجر حالياً.
               </div>
             )}
           </div>
         </div>
       </section>
 
-      <footer id="about" className="border-t border-slate-100 bg-white py-8">
+      {/* قسم تواصل معنا */}
+      <section id="contact" className="border-t border-slate-100 bg-white py-20">
+        <div className="mx-auto max-w-5xl px-5 md:px-8">
+          <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                <Mail size={14} /> تواصل معنا
+              </span>
+              <h2 className="mt-4 text-3xl font-black text-slate-900">
+                عندك سؤال، ملاحظة، أو اقتراح؟
+              </h2>
+              <p className="mt-3 text-sm leading-7 text-slate-500">
+                يسعدنا سماع رأيك ومساعدتك في أي وقت. اكتب بياناتك وملاحظتك وسيتواصل
+                معك فريق ماركتلي في أقرب فرصة.
+              </p>
+
+              <div className="mt-7 space-y-3 text-sm text-slate-600">
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 size={17} className="shrink-0 text-emerald-600" />
+                  <span>دعم فني سريع لأصحاب المتاجر</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 size={17} className="shrink-0 text-emerald-600" />
+                  <span>نرحب بمقترحات التطوير والملاحظات</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 size={17} className="shrink-0 text-emerald-600" />
+                  <span>إجابة شاملة لاستفسارات الباقات والاشتراكات</span>
+                </div>
+              </div>
+            </div>
+
+            <Card className="p-6 md:p-7">
+              {contactSuccess ? (
+                <div className="py-8 text-center">
+                  <CheckCircle2
+                    size={44}
+                    className="mx-auto text-emerald-600"
+                  />
+                  <h3 className="mt-4 text-xl font-black text-slate-900">
+                    تم استلام رسالتك بنجاح
+                  </h3>
+                  <p className="mt-2 text-sm text-slate-500">
+                    شكراً لتواصلك مع ماركتلي. سنراجع رسالتك ونرد عليك قريباً.
+                  </p>
+                  <Button
+                    variant="outline"
+                    className="mt-6"
+                    onClick={() => setContactSuccess(false)}
+                  >
+                    إرسال رسالة أخرى
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={handleContactSubmit} className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      الاسم الكامل
+                      <input
+                        type="text"
+                        required
+                        value={contactName}
+                        onChange={(e) => setContactName(e.target.value)}
+                        placeholder="أدخل اسمك"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </label>
+
+                    <label className="block text-xs font-bold text-slate-700">
+                      رقم الهاتف
+                      <input
+                        type="tel"
+                        dir="ltr"
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                        placeholder="777000000"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-left text-sm outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      البريد الإلكتروني (اختياري)
+                      <input
+                        type="email"
+                        dir="ltr"
+                        value={contactEmail}
+                        onChange={(e) => setContactEmail(e.target.value)}
+                        placeholder="name@example.com"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-left text-sm outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </label>
+
+                    <label className="block text-xs font-bold text-slate-700">
+                      نوع الرسالة
+                      <select
+                        value={contactSubject}
+                        onChange={(e) => setContactSubject(e.target.value)}
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                      >
+                        {CONTACT_SUBJECTS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="block text-xs font-bold text-slate-700">
+                    الرسالة أو الملاحظة
+                    <textarea
+                      required
+                      rows={4}
+                      value={contactMessage}
+                      onChange={(e) => setContactMessage(e.target.value)}
+                      placeholder="اكتب استفسارك أو ملاحظتك هنا..."
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </label>
+
+                  {contactError && (
+                    <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-600">
+                      {contactError}
+                    </p>
+                  )}
+
+                  <Button
+                    type="submit"
+                    size="lg"
+                    disabled={contactLoading}
+                    className="w-full"
+                  >
+                    <Send size={16} />
+                    {contactLoading ? "جارٍ الإرسال..." : "إرسال الرسالة"}
+                  </Button>
+                </form>
+              )}
+            </Card>
+          </div>
+        </div>
+      </section>
+
+      <footer id="about" className="border-t border-slate-100 bg-slate-50 py-8">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-5 text-xs text-slate-400 md:flex-row md:px-8">
           <div className="flex items-center gap-2 font-black text-slate-700">
             <Store size={17} className="text-emerald-600" />
-            دكاني
+            ماركتلي
           </div>
-          <p>صُنع بحب للتجار الذين يبدأون من واتساب.</p>
-          <p>© ٢٠٢٦ دكاني</p>
+          <p>ماركتلي — منصتك المتكاملة لبناء وإدارة متجرك الإلكتروني.</p>
+          <p>© ٢٠٢٦ ماركتلي</p>
         </div>
       </footer>
     </main>

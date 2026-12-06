@@ -1,27 +1,39 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation";
+import { Toast, type ToastMessage } from "@/components/ui/toast";
 import {
-  CheckCircle2,
-  ClipboardList,
-  MapPin,
-  MessageCircle,
-  PackageCheck,
-  XCircle,
-} from "lucide-react";
+  ORDER_STATUS_META,
+  OrderDetailsModal,
+  type CatalogProductOption,
+  type OrderItem,
+  type OrderRecord,
+  type OrderReturnRecord,
+} from "@/components/orders/OrderDetailsModal";
+import { ClipboardList, Eye } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useMerchantStore } from "@/components/dashboard/store-context";
-import { formatPrice } from "@/lib/currency";
+import { formatOrderTotal, resolveProductCurrency } from "@/lib/currency";
+import { formatDisplayPhone } from "@/lib/phone";
 import { getErrorMessage } from "@/lib/utils";
+
+type RawOrderReturn = {
+  id: string;
+  items: unknown;
+  total: number | string | null;
+  restocked: boolean | null;
+  reason: string | null;
+  created_at: string;
+};
 
 type RawOrderRow = {
   id: string;
   total: number | string | null;
-  status: OrderRow["status"] | null;
+  status: OrderRecord["status"] | null;
   items: unknown;
   stock_deducted: boolean | null;
   created_at: string;
@@ -29,24 +41,58 @@ type RawOrderRow = {
     | { name?: string | null; phone?: string | null; address?: string | null }
     | Array<{ name?: string | null; phone?: string | null; address?: string | null }>
     | null;
+  order_returns?: RawOrderReturn[] | null;
 };
 
-async function queryStoreOrders(storeId: string) {
-  const db = createClient();
-  const { data, error } = await db
-    .from("orders")
-    .select(
-      "id, total, status, items, stock_deducted, created_at, customers(name, phone, address)"
-    )
-    .eq("store_id", storeId)
-    .order("created_at", { ascending: false });
+type RawCatalogProduct = {
+  id: string;
+  name: string;
+  price: number | string | null;
+  currency?: string | null;
+  stock: number | null;
+};
 
-  if (error) {
-    return { rows: [] as OrderRow[], error: error.message };
+async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
+  const db = createClient();
+  const [ordersRes, productsRes] = await Promise.all([
+    db
+      .from("orders")
+      .select(
+        "id, total, status, items, stock_deducted, created_at, customers(name, phone, address), order_returns(id, items, total, restocked, reason, created_at)"
+      )
+      .eq("store_id", storeId)
+      .order("created_at", { ascending: false }),
+    db
+      .from("products")
+      .select("id, name, price, currency, stock")
+      .eq("store_id", storeId)
+      .order("name", { ascending: true }),
+  ]);
+
+  if (ordersRes.error) {
+    return {
+      rows: [] as OrderRecord[],
+      catalog: [] as CatalogProductOption[],
+      error: ordersRes.error.message,
+    };
   }
 
-  const rows = ((data || []) as RawOrderRow[]).map((o) => {
+  const rows = ((ordersRes.data || []) as RawOrderRow[]).map((o) => {
     const customer = Array.isArray(o.customers) ? o.customers[0] : o.customers;
+    const returns: OrderReturnRecord[] = (o.order_returns || [])
+      .map((r) => ({
+        id: r.id,
+        items: Array.isArray(r.items) ? (r.items as OrderItem[]) : [],
+        total: Number(r.total ?? 0),
+        restocked: Boolean(r.restocked),
+        reason: r.reason || null,
+        createdAt: r.created_at,
+      }))
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+
     return {
       id: o.id,
       code: "#" + String(o.id).replace(/-/g, "").slice(0, 6).toUpperCase(),
@@ -57,77 +103,71 @@ async function queryStoreOrders(storeId: string) {
       status: o.status || "new",
       stockDeducted: Boolean(o.stock_deducted),
       items: Array.isArray(o.items) ? (o.items as OrderItem[]) : [],
+      returns,
       createdAt: o.created_at,
     };
   });
 
-  return { rows, error: "" };
+  const catalog = ((productsRes.data || []) as RawCatalogProduct[]).map((p) => ({
+    id: p.id,
+    name: p.name,
+    price: Number(p.price ?? 0),
+    currency: resolveProductCurrency(storeCurrency, p.currency),
+    stock: Number(p.stock ?? 0),
+  }));
+
+  return { rows, catalog, error: "" };
 }
-
-type OrderItem = {
-  product_id?: string;
-  name: string;
-  price: number;
-  quantity: number;
-  line_total?: number;
-};
-
-type OrderRow = {
-  id: string;
-  code: string;
-  customerName: string;
-  customerPhone: string;
-  customerAddress: string;
-  total: number;
-  status: "new" | "processing" | "completed" | "cancelled";
-  stockDeducted: boolean;
-  items: OrderItem[];
-  createdAt: string;
-};
-
-const STATUS_META: Record<
-  OrderRow["status"],
-  { label: string; badge: string }
-> = {
-  new: { label: "جديد", badge: "bg-blue-50 text-blue-700 border-blue-100" },
-  processing: {
-    label: "قيد التجهيز",
-    badge: "bg-amber-50 text-amber-700 border-amber-100",
-  },
-  completed: {
-    label: "مكتمل",
-    badge: "bg-emerald-50 text-emerald-700 border-emerald-100",
-  },
-  cancelled: {
-    label: "ملغي",
-    badge: "bg-rose-50 text-rose-700 border-rose-100",
-  },
-};
 
 export default function OrdersPage() {
   const { store } = useMerchantStore();
-  const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<CatalogProductOption[]>(
+    []
+  );
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
-  const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null);
+  const [orderErrors, setOrderErrors] = useState<Record<string, string>>({});
+  const [cancelTarget, setCancelTarget] = useState<OrderRecord | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const refreshData = useCallback(async () => {
+    const result = await queryOrdersAndCatalog(store.id, store.currency);
+    if (result.error) {
+      setErrorMsg(result.error);
+    } else {
+      setOrders(result.rows);
+      setCatalogProducts(result.catalog);
+    }
+  }, [store.id, store.currency]);
 
   useEffect(() => {
     let active = true;
-    queryStoreOrders(store.id).then((result) => {
+    queryOrdersAndCatalog(store.id, store.currency).then((result) => {
       if (!active) return;
       if (result.error) {
         setErrorMsg(result.error);
       } else {
         setOrders(result.rows);
+        setCatalogProducts(result.catalog);
       }
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [store.id]);
+  }, [store.id, store.currency]);
+
+  const clearOrderError = (orderId: string) => {
+    setOrderErrors((prev) => {
+      const next = { ...prev };
+      delete next[orderId];
+      return next;
+    });
+  };
 
   const handleTransition = async (
     orderId: string,
@@ -135,44 +175,120 @@ export default function OrdersPage() {
   ) => {
     setBusyOrderId(orderId);
     setErrorMsg("");
+    clearOrderError(orderId);
 
     try {
       const db = createClient();
-      const { data, error } = await db.rpc("transition_order_status", {
+      const { error } = await db.rpc("transition_order_status", {
         p_order_id: orderId,
         p_new_status: newStatus,
       });
 
       if (error) throw error;
 
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                status: (data?.status || newStatus) as OrderRow["status"],
-                stockDeducted: Boolean(data?.stock_deducted ?? o.stockDeducted),
-              }
-            : o
-        )
-      );
+      await refreshData();
+      setToast({
+        id: Date.now(),
+        text:
+          newStatus === "processing"
+            ? "تم بدء تجهيز الطلب وخصم المخزون بنجاح."
+            : newStatus === "completed"
+            ? "تم إكمال وإغلاق الطلب بنجاح."
+            : "تم إلغاء الطلب بنجاح.",
+        variant: "success",
+      });
     } catch (err: unknown) {
-      setErrorMsg(getErrorMessage(err, "تعذر تحديث حالة الطلب."));
+      const msg = getErrorMessage(err, "تعذر تحديث حالة الطلب.");
+      setOrderErrors((prev) => ({ ...prev, [orderId]: msg }));
     } finally {
       setBusyOrderId(null);
       setCancelTarget(null);
     }
   };
 
-  const formatOrderDate = (iso: string) => {
+  const handleSaveOrderItems = async (
+    orderId: string,
+    items: Array<{ product_id: string; quantity: number }>
+  ): Promise<boolean> => {
+    setBusyOrderId(orderId);
+    clearOrderError(orderId);
+
+    try {
+      const db = createClient();
+      const { error } = await db.rpc("update_order_items", {
+        p_order_id: orderId,
+        p_items: items,
+      });
+
+      if (error) throw error;
+
+      await refreshData();
+      setToast({
+        id: Date.now(),
+        text: "تم تحديث أصناف الطلب وإعادة حساب الإجمالي والمخزون بنجاح.",
+        variant: "success",
+      });
+      return true;
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, "تعذر تعديل أصناف الطلب.");
+      setOrderErrors((prev) => ({ ...prev, [orderId]: msg }));
+      return false;
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleCreateOrderReturn = async (
+    orderId: string,
+    payload: {
+      items: Array<{ product_id: string; quantity: number }>;
+      restock: boolean;
+      reason: string;
+    }
+  ): Promise<boolean> => {
+    setBusyOrderId(orderId);
+    clearOrderError(orderId);
+
+    try {
+      const db = createClient();
+      const { error } = await db.rpc("create_order_return", {
+        p_order_id: orderId,
+        p_items: payload.items,
+        p_restock: payload.restock,
+        p_reason: payload.reason || null,
+      });
+
+      if (error) throw error;
+
+      await refreshData();
+      setToast({
+        id: Date.now(),
+        text: payload.restock
+          ? "تم تسجيل المرتجع وإعادة الكميات إلى المخزون بنجاح."
+          : "تم تسجيل المرتجع وتحديث صافي المبيعات بنجاح.",
+        variant: "success",
+      });
+      return true;
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, "تعذر تسجيل المرتجع.");
+      setOrderErrors((prev) => ({ ...prev, [orderId]: msg }));
+      return false;
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const formatShortDate = (iso: string) => {
     try {
       return new Intl.DateTimeFormat("ar-YE", {
-        dateStyle: "medium",
-        timeStyle: "short",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
         timeZone: store.timezone || "Asia/Aden",
       }).format(new Date(iso));
     } catch {
-      return new Date(iso).toLocaleString("ar");
+      return new Date(iso).toLocaleDateString("ar");
     }
   };
 
@@ -181,16 +297,24 @@ export default function OrdersPage() {
       ? orders
       : orders.filter((o) => o.status === filterStatus);
 
+  const selectedOrder =
+    orders.find((o) => o.id === selectedOrderId) || null;
+
   return (
     <AppShell active="/dashboard/orders">
+      <Toast toast={toast} onClose={() => setToast(null)} />
+
       <div className="p-5 pb-24 md:p-9">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-3xl font-black">الطلبات</h1>
             <p className="mt-2 text-sm text-slate-500">
-              يُخصم المخزون عند الضغط على «تجهيز الطلب»، ويُسترجع تلقائياً عند الإلغاء.
+              اضغط على «عرض التفاصيل» لمعاينة محتوى الطلب، تعديله، تجهيزه، أو تسجيل مرتجع.
             </p>
           </div>
+          <span className="text-xs font-bold text-slate-400">
+            إجمالي المعروض: {filteredOrders.length} طلب
+          </span>
         </div>
 
         {/* فلاتر الحالة */}
@@ -224,171 +348,124 @@ export default function OrdersPage() {
         )}
 
         {loading ? (
-          <div className="mt-7 space-y-3">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-36 animate-pulse rounded-2xl bg-white" />
+          <Card className="mt-6 divide-y divide-slate-100 overflow-hidden">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-16 animate-pulse bg-white" />
             ))}
-          </div>
+          </Card>
         ) : filteredOrders.length === 0 ? (
-          <Card className="mt-7 p-12 text-center text-slate-400">
+          <Card className="mt-6 p-12 text-center text-slate-400">
             <ClipboardList size={40} className="mx-auto text-slate-200" />
-            <p className="mt-3 text-sm font-bold">لا توجد طلبات في هذا التصنيف.</p>
+            <p className="mt-3 text-sm font-bold">
+              لا توجد طلبات في هذا التصنيف.
+            </p>
           </Card>
         ) : (
-          <div className="mt-6 space-y-4">
-            {filteredOrders.map((o) => {
-              const meta = STATUS_META[o.status];
-              const isBusy = busyOrderId === o.id;
-              const cleanPhone = o.customerPhone.replace(/\D/g, "");
+          <Card className="mt-6 overflow-hidden">
+            <div className="hidden grid-cols-[0.8fr_1.5fr_1fr_1fr_1fr_auto] items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-400 md:grid">
+              <span>رقم الطلب</span>
+              <span>العميل</span>
+              <span>التاريخ</span>
+              <span>الإجمالي</span>
+              <span>الحالة</span>
+              <span className="text-left">التفاصيل</span>
+            </div>
 
-              return (
-                <Card key={o.id} className="p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-black text-slate-900">
-                          طلب {o.code}
-                        </span>
-                        <span
-                          className={`rounded-full border px-3 py-0.5 text-xs font-bold ${meta.badge}`}
-                        >
-                          {meta.label}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-slate-400">
-                        {formatOrderDate(o.createdAt)}
-                      </p>
+            <div className="divide-y divide-slate-100">
+              {filteredOrders.map((o) => {
+                const meta = ORDER_STATUS_META[o.status];
+                return (
+                  <div
+                    key={o.id}
+                    className="grid grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-3.5 text-sm transition hover:bg-slate-50/60 md:grid-cols-[0.8fr_1.5fr_1fr_1fr_1fr_auto] md:px-5"
+                  >
+                    {/* رقم الطلب */}
+                    <div className="flex items-center gap-2">
+                      <span className="font-black text-slate-900">{o.code}</span>
+                      <span className="text-[11px] font-bold text-slate-400 md:hidden">
+                        ({o.items.length})
+                      </span>
                     </div>
 
-                    <div className="text-left">
-                      <p className="text-xs text-slate-400">الإجمالي</p>
-                      <p className="text-xl font-black text-emerald-600">
-                        {formatPrice(o.total, store.currency)}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* بيانات العميل + الأصناف */}
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    <div className="rounded-xl bg-slate-50 p-3.5 text-sm">
-                      <p className="text-xs font-bold text-slate-400">العميل</p>
-                      <p className="mt-1 font-black text-slate-800">
+                    {/* العميل */}
+                    <div className="min-w-0 text-left md:text-right">
+                      <p className="truncate font-bold text-slate-800">
                         {o.customerName}
                       </p>
-                      <p dir="ltr" className="mt-0.5 text-xs text-slate-500 text-right">
-                        {o.customerPhone}
+                      <p
+                        dir="ltr"
+                        className="truncate text-[11px] text-slate-400 md:text-right"
+                      >
+                        {formatDisplayPhone(o.customerPhone)}
                       </p>
-                      {o.customerAddress && (
-                        <p className="mt-2 flex items-start gap-1 text-xs text-slate-600">
-                          <MapPin size={14} className="mt-0.5 shrink-0 text-slate-400" />
-                          <span>{o.customerAddress}</span>
-                        </p>
-                      )}
                     </div>
 
-                    <div className="rounded-xl bg-slate-50 p-3.5 text-sm">
-                      <p className="text-xs font-bold text-slate-400">
-                        الأصناف المطلوبة ({o.items.length})
-                      </p>
-                      {o.items.length > 0 ? (
-                        <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
-                          {o.items.map((item, idx) => (
-                            <li
-                              key={`${o.id}-item-${idx}`}
-                              className="flex items-center justify-between gap-2"
-                            >
-                              <span className="font-bold">
-                                {item.name} × {item.quantity}
-                              </span>
-                              <span className="font-bold text-slate-500">
-                                {formatPrice(
-                                  item.line_total ?? item.price * item.quantity,
-                                  store.currency
-                                )}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="mt-2 text-xs text-slate-400">
-                          لا توجد تفاصيل أصناف مسجلة.
-                        </p>
-                      )}
+                    {/* التاريخ */}
+                    <span className="text-xs text-slate-500">
+                      {formatShortDate(o.createdAt)}
+                    </span>
+
+                    {/* الإجمالي */}
+                    <div className="text-left md:text-right">
+                      <b className="text-sm font-black text-emerald-600">
+                        {formatOrderTotal(o, store.currency)}
+                      </b>
+                      <span className="hidden text-[11px] text-slate-400 md:block">
+                        {o.items.length}{" "}
+                        {o.items.length === 1 ? "صنف" : "أصناف"}
+                      </span>
                     </div>
-                  </div>
 
-                  {/* أزرار إدارة الحالة السلسة */}
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {o.status === "new" && (
-                        <Button
-                          size="sm"
-                          disabled={isBusy}
-                          onClick={() => handleTransition(o.id, "processing")}
-                        >
-                          <PackageCheck size={16} />
-                          {isBusy ? "جارٍ التجهيز..." : "تجهيز الطلب (خصم المخزون)"}
-                        </Button>
-                      )}
-
-                      {o.status === "processing" && (
-                        <Button
-                          size="sm"
-                          disabled={isBusy}
-                          onClick={() => handleTransition(o.id, "completed")}
-                          className="bg-emerald-700 hover:bg-emerald-800"
-                        >
-                          <CheckCircle2 size={16} />
-                          {isBusy ? "جارٍ الإكمال..." : "إكمال وإغلاق الطلب"}
-                        </Button>
-                      )}
-
-                      {(o.status === "new" || o.status === "processing") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={isBusy}
-                          onClick={() => setCancelTarget(o)}
-                          className="border-rose-200 text-rose-600 hover:bg-rose-50"
-                        >
-                          <XCircle size={15} />
-                          إلغاء الطلب
-                        </Button>
-                      )}
-
-                      {o.status === "completed" && (
-                        <span className="text-xs font-bold text-emerald-700">
-                          ✓ تم إكمال وإغلاق الطلب
-                        </span>
-                      )}
-
-                      {o.status === "cancelled" && (
-                        <span className="text-xs font-bold text-rose-600">
-                          ✕ طلب ملغي (لا يمكن تعديل حالته)
+                    {/* الحالة */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-bold ${meta.badge}`}
+                      >
+                        {meta.label}
+                      </span>
+                      {o.returns.length > 0 && (
+                        <span className="inline-block rounded-full border border-purple-100 bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700">
+                          مرتجع
                         </span>
                       )}
                     </div>
 
-                    {cleanPhone && (
-                      <Button variant="outline" size="sm" asChild>
-                        <a
-                          target="_blank"
-                          rel="noreferrer"
-                          href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(
-                            `مرحباً ${o.customerName}، بخصوص طلبك ${o.code} من متجر ${store.name}`
-                          )}`}
-                        >
-                          <MessageCircle size={15} />
-                          مراسلة العميل
-                        </a>
+                    {/* زر عرض التفاصيل */}
+                    <div className="text-left">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          clearOrderError(o.id);
+                          setSelectedOrderId(o.id);
+                        }}
+                      >
+                        <Eye size={14} />
+                        عرض التفاصيل
                       </Button>
-                    )}
+                    </div>
                   </div>
-                </Card>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </Card>
         )}
+
+        <OrderDetailsModal
+          order={selectedOrder}
+          catalogProducts={catalogProducts}
+          storeName={store.name}
+          storeCurrency={store.currency}
+          storeTimezone={store.timezone}
+          isBusy={!!selectedOrder && busyOrderId === selectedOrder.id}
+          error={selectedOrder ? orderErrors[selectedOrder.id] : undefined}
+          onClose={() => setSelectedOrderId(null)}
+          onTransition={(orderId, status) => handleTransition(orderId, status)}
+          onRequestCancel={(order) => setCancelTarget(order)}
+          onSaveItems={handleSaveOrderItems}
+          onCreateReturn={handleCreateOrderReturn}
+        />
 
         <ConfirmationModal
           isOpen={!!cancelTarget}

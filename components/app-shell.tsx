@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useMerchantStore } from "@/components/dashboard/store-context";
+import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 
 const navigation = [
   ["/dashboard", "الرئيسية", BarChart3],
@@ -35,8 +36,9 @@ export function AppShell({
   active: string;
 }) {
   const router = useRouter();
-  const { store } = useMerchantStore();
+  const { user, store } = useMerchantStore();
   const [copied, setCopied] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const initials = store.name ? store.name.trim().charAt(0) : "د";
   const storePath = `/store/${store.slug}`;
@@ -65,7 +67,7 @@ export function AppShell({
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-600 text-white">
             <Store size={19} />
           </span>
-          <span>دكاني</span>
+          <span>ماركتلي</span>
         </Link>
 
         <div className="flex items-center gap-2 sm:gap-3 text-sm font-bold text-slate-600">
@@ -123,12 +125,13 @@ export function AppShell({
               <AlertTriangle size={16} className="shrink-0 text-amber-600" />
               انتهت صلاحية اشتراكك السنوي. تم تقييد إضافة وتعديل وحذف المنتجات وإخفاء المنتجات ما بعد الـ 50 منتجاً الأساسية حتى يتم التجديد.
             </span>
-            <Link
-              href="/pricing"
-              className="rounded-lg bg-amber-600 px-3 py-1.5 text-white hover:bg-amber-700 transition"
+            <button
+              type="button"
+              onClick={() => setUpgradeOpen(true)}
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-white hover:bg-amber-700 transition cursor-pointer"
             >
               تجديد الاشتراك الآن
-            </Link>
+            </button>
           </div>
         </div>
       )}
@@ -158,7 +161,7 @@ export function AppShell({
               الحد الحالي: <b>{store.effectiveProductLimit} منتج</b>
             </p>
             <Link
-              href="/dashboard/settings"
+              href="/dashboard/settings?tab=subscription"
               className="mt-3 inline-block font-bold text-emerald-600 hover:underline"
             >
               إدارة الاشتراك ←
@@ -183,6 +186,15 @@ export function AppShell({
           </Link>
         ))}
       </nav>
+      <UpgradePlanModal
+        isOpen={upgradeOpen}
+        onClose={() => setUpgradeOpen(false)}
+        userId={user.id}
+        storeId={store.id}
+        isRenewal={store.isExpired}
+        defaultSenderName={user.fullName}
+        defaultSenderPhone={store.whatsapp}
+      />
     </main>
   );
 }

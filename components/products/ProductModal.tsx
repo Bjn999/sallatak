@@ -2,11 +2,17 @@
 
 import React, { useState } from "react";
 import { Lock } from "lucide-react";
+import {
+  DEFAULT_CURRENCY,
+  PRODUCT_CURRENCIES,
+  type ProductCurrencyCode,
+} from "@/lib/currency";
 
 export interface ProductFormData {
   id: string;
   name: string;
   price: number;
+  currency: ProductCurrencyCode;
   stock: number;
   description: string;
   image_url: string;
@@ -21,6 +27,9 @@ interface ProductFormModalProps {
   isLoading?: boolean;
   readOnly?: boolean;
   currencySymbol?: string;
+  allowCurrencySelect?: boolean;
+  defaultCurrency?: ProductCurrencyCode;
+  error?: string;
 }
 
 function ProductFormBody({
@@ -30,32 +39,56 @@ function ProductFormBody({
   isLoading = false,
   readOnly = false,
   currencySymbol = "ر.ي",
+  allowCurrencySelect = false,
+  defaultCurrency = DEFAULT_CURRENCY,
+  error,
 }: Omit<ProductFormModalProps, "isOpen">) {
-  const [formData, setFormData] = useState<ProductFormData>(() =>
-    initialData
-      ? {
-          id: initialData.id || "",
-          name: initialData.name || "",
-          price: Number(initialData.price ?? 0),
-          stock: Number(initialData.stock ?? 0),
-          description: initialData.description || "",
-          image_url: initialData.image_url || "",
-        }
-      : {
-          id: "",
-          name: "",
-          price: 0,
-          stock: 0,
-          description: "",
-          image_url: "",
-        }
+  const [name, setName] = useState(() => initialData?.name || "");
+  const [priceStr, setPriceStr] = useState(() =>
+    initialData ? String(initialData.price ?? "") : "100"
   );
+  const [currency, setCurrency] = useState<ProductCurrencyCode>(
+    () => initialData?.currency || defaultCurrency
+  );
+  const [stockStr, setStockStr] = useState(() =>
+    initialData ? String(initialData.stock ?? "") : "10"
+  );
+  const [description, setDescription] = useState(
+    () => initialData?.description || ""
+  );
+  const [imageUrl, setImageUrl] = useState(() => initialData?.image_url || "");
+  const [localError, setLocalError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
-    onSubmit(formData);
+    setLocalError("");
+
+    const parsedPrice = priceStr.trim() === "" ? NaN : Number(priceStr);
+    const parsedStock = stockStr.trim() === "" ? NaN : parseInt(stockStr, 10);
+
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setLocalError("يرجى إدخال سعر صحيح للمنتج.");
+      return;
+    }
+
+    if (!Number.isFinite(parsedStock) || parsedStock < 0) {
+      setLocalError("يرجى إدخال كمية مخزون صحيحة.");
+      return;
+    }
+
+    onSubmit({
+      id: initialData?.id || "",
+      name,
+      price: parsedPrice,
+      currency: allowCurrencySelect ? currency : defaultCurrency,
+      stock: parsedStock,
+      description,
+      image_url: imageUrl,
+    });
   };
+
+  const displayError = localError || error;
 
   return (
     <div
@@ -93,6 +126,12 @@ function ProductFormBody({
           </div>
         )}
 
+        {displayError && !readOnly && (
+          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
+            {displayError}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1">
@@ -102,37 +141,56 @@ function ProductFormBody({
               type="text"
               required
               disabled={readOnly}
-              value={formData.name}
-              onChange={(e) =>
-                setFormData({ ...formData, name: e.target.value })
-              }
+              value={name}
+              onChange={(e) => setName(e.target.value)}
               className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
               placeholder="أدخل اسم المنتج"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div
+            className={
+              allowCurrencySelect
+                ? "grid grid-cols-1 gap-4 sm:grid-cols-2"
+                : "grid grid-cols-2 gap-4"
+            }
+          >
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-1">
-                السعر ({currencySymbol})
+                {allowCurrencySelect ? "السعر والعملة" : `السعر (${currencySymbol})`}
               </label>
-              <input
-                type="number"
-                required
-                min="0"
-                step="0.01"
-                disabled={readOnly}
-                value={formData.price}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    price: parseFloat(e.target.value) || 0,
-                  })
-                }
-                className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-                placeholder="0.00"
-              />
+              <div className={allowCurrencySelect ? "flex gap-2" : ""}>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  step="0.01"
+                  disabled={readOnly}
+                  value={priceStr}
+                  onChange={(e) => setPriceStr(e.target.value)}
+                  className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
+                  placeholder="100"
+                />
+                {allowCurrencySelect && (
+                  <select
+                    aria-label="عملة المنتج"
+                    disabled={readOnly}
+                    value={currency}
+                    onChange={(e) =>
+                      setCurrency(e.target.value as ProductCurrencyCode)
+                    }
+                    className="w-28 shrink-0 border border-slate-200 bg-white rounded-xl px-2 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
+                  >
+                    {PRODUCT_CURRENCIES.map((cur) => (
+                      <option key={cur.code} value={cur.code}>
+                        {cur.symbol} ({cur.code})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
+
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-1">
                 الكمية المتوفرة (المخزون)
@@ -141,16 +199,12 @@ function ProductFormBody({
                 type="number"
                 required
                 min="0"
+                step="1"
                 disabled={readOnly}
-                value={formData.stock}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    stock: parseInt(e.target.value, 10) || 0,
-                  })
-                }
+                value={stockStr}
+                onChange={(e) => setStockStr(e.target.value)}
                 className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-                placeholder="0"
+                placeholder="10"
               />
             </div>
           </div>
@@ -163,10 +217,8 @@ function ProductFormBody({
               type="url"
               dir="ltr"
               disabled={readOnly}
-              value={formData.image_url}
-              onChange={(e) =>
-                setFormData({ ...formData, image_url: e.target.value })
-              }
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
               className="w-full border border-slate-200 rounded-xl p-2.5 text-sm text-left focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
               placeholder="https://example.com/image.jpg"
             />
@@ -179,10 +231,8 @@ function ProductFormBody({
             <textarea
               rows={3}
               disabled={readOnly}
-              value={formData.description}
-              onChange={(e) =>
-                setFormData({ ...formData, description: e.target.value })
-              }
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
               className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
               placeholder="تفاصيل المنتج..."
             />

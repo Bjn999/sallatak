@@ -3,37 +3,13 @@
 import React, { createContext, useCallback, useContext, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { CurrencyCode } from "@/lib/currency";
+import {
+  computeStoreDerived,
+  type MerchantStore,
+  type MerchantUser,
+} from "@/lib/store-utils";
 
-export interface MerchantStore {
-  id: string;
-  name: string;
-  slug: string;
-  category: string;
-  whatsapp: string;
-  description: string;
-  countryCode: string;
-  countryName: string;
-  dialCode: string;
-  timezone: string;
-  currency: CurrencyCode;
-  subscriptionStatus: string;
-  subscriptionExpiresAt: string | null;
-  extraProductSlots: number;
-  planCode: string;
-  planName: string;
-  baseMaxProducts: number;
-  allowsExtraSlots: boolean;
-  extraSlotSize: number;
-  extraSlotPriceSar: number;
-  isExpired: boolean;
-  effectiveProductLimit: number;
-}
-
-export interface MerchantUser {
-  id: string;
-  email: string;
-  fullName: string;
-}
+export type { MerchantStore, MerchantUser };
 
 export interface MerchantContextValue {
   user: MerchantUser;
@@ -42,29 +18,6 @@ export interface MerchantContextValue {
 }
 
 const StoreContext = createContext<MerchantContextValue | null>(null);
-
-export function computeStoreDerived(raw: {
-  subscriptionStatus: string;
-  subscriptionExpiresAt: string | null;
-  extraProductSlots: number;
-  planCode: string;
-  baseMaxProducts: number;
-  allowsExtraSlots: boolean;
-}) {
-  const isExpired =
-    raw.subscriptionStatus === "expired" ||
-    (raw.planCode !== "free" &&
-      raw.subscriptionExpiresAt !== null &&
-      new Date(raw.subscriptionExpiresAt).getTime() <= Date.now());
-
-  const effectiveProductLimit = isExpired
-    ? 50
-    : raw.allowsExtraSlots && raw.subscriptionStatus === "active"
-    ? raw.baseMaxProducts + raw.extraProductSlots
-    : raw.baseMaxProducts;
-
-  return { isExpired, effectiveProductLimit };
-}
 
 type CountryJoin = {
   name_ar?: string | null;
@@ -79,6 +32,11 @@ type PlanJoin = {
   allows_extra_slots?: boolean | null;
   extra_slot_size?: number | null;
   extra_slot_price_sar?: number | null;
+};
+
+type AddonJoin = {
+  slots_added?: number | null;
+  status?: string | null;
 };
 
 export function StoreProvider({
@@ -109,7 +67,7 @@ export function StoreProvider({
       db
         .from("stores")
         .select(
-          "id, name, slug, category, whatsapp, description, country_code, currency, subscription_status, subscription_expires_at, extra_product_slots, countries(name_ar, dial_code, timezone), plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar)"
+          "id, name, slug, category, whatsapp, description, country_code, currency, countries(name_ar, dial_code, timezone)"
         )
         .eq("owner_id", authUser.id)
         .maybeSingle(),
@@ -122,21 +80,44 @@ export function StoreProvider({
     });
 
     if (storeRow) {
+      const { data: subRow } = await db
+        .from("store_subscriptions")
+        .select(
+          "id, status, starts_at, ends_at, plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar), store_product_addons(slots_added, status)"
+        )
+        .eq("store_id", storeRow.id)
+        .eq("is_current", true)
+        .maybeSingle();
+
       const country = (
         Array.isArray(storeRow.countries)
           ? storeRow.countries[0]
           : storeRow.countries
       ) as CountryJoin | null;
+
       const plan = (
-        Array.isArray(storeRow.plans) ? storeRow.plans[0] : storeRow.plans
+        subRow
+          ? Array.isArray(subRow.plans)
+            ? subRow.plans[0]
+            : subRow.plans
+          : null
       ) as PlanJoin | null;
+
+      const addons = (
+        subRow && Array.isArray(subRow.store_product_addons)
+          ? subRow.store_product_addons
+          : []
+      ) as AddonJoin[];
+
+      const extraProductSlots = addons
+        .filter((a) => a.status === "active")
+        .reduce((sum, a) => sum + Number(a.slots_added ?? 0), 0);
 
       const planCode = plan?.code || "free";
       const baseMaxProducts = Number(plan?.max_products ?? 10);
       const allowsExtraSlots = Boolean(plan?.allows_extra_slots ?? false);
-      const extraProductSlots = Number(storeRow.extra_product_slots ?? 0);
-      const subscriptionStatus = storeRow.subscription_status || "active";
-      const subscriptionExpiresAt = storeRow.subscription_expires_at || null;
+      const subscriptionStatus = subRow?.status || "active";
+      const subscriptionExpiresAt = subRow?.ends_at || null;
 
       const derived = computeStoreDerived({
         subscriptionStatus,

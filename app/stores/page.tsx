@@ -33,14 +33,14 @@ export default function Stores() {
 
     return <main className="min-h-screen bg-slate-50" dir="rtl">
         <header className="mx-auto flex max-w-6xl items-center justify-between p-5">
-            <Link href="/" className="flex items-center gap-2 text-xl font-black text-emerald-600"><Store />دكاني</Link>
+            <Link href="/" className="flex items-center gap-2 text-xl font-black text-emerald-600"><Store />ماركتلي</Link>
             <Link href="/register" className="text-sm font-bold text-slate-600">أنشئ متجرك</Link>
         </header>
         
         <section className="mx-auto max-w-6xl px-5 py-12">
             <span className="text-sm font-bold text-emerald-600">اكتشف المتاجر</span>
-            <h1 className="mt-3 text-4xl font-black">كل المتاجر على دكاني</h1>
-            <p className="mt-3 text-slate-500">تسوّق من المتاجر المحلية واطلب مباشرة عبر واتساب.</p>
+            <h1 className="mt-3 text-4xl font-black">كل المتاجر على ماركتلي</h1>
+            <p className="mt-3 text-slate-500">تسوّق من المتاجر المحلية واطلب منتجاتك بكل سهولة وسرعة.</p>
             
             {loading ? (
                 <div className="mt-10 text-center text-slate-500">جاري التحميل...</div>

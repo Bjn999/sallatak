@@ -1,0 +1,1087 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  Calendar,
+  CheckCircle2,
+  Edit3,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Package,
+  PackageCheck,
+  Phone,
+  Plus,
+  Receipt,
+  RotateCcw,
+  Save,
+  Trash2,
+  User,
+  X,
+  XCircle,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  formatCurrencyTotals,
+  formatOrderTotal,
+  formatPrice,
+  groupTotalsByCurrency,
+  isUnspecifiedCurrency,
+  resolveProductCurrency,
+  type PricedLineItem,
+  type ProductCurrencyCode,
+} from "@/lib/currency";
+import { formatDisplayPhone } from "@/lib/phone";
+
+export interface OrderItem {
+  product_id?: string;
+  id?: string;
+  name: string;
+  price: number;
+  currency?: string;
+  quantity: number;
+  line_total?: number;
+}
+
+export interface OrderReturnRecord {
+  id: string;
+  items: OrderItem[];
+  total: number;
+  restocked: boolean;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface OrderRecord {
+  id: string;
+  code: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  total: number;
+  status: "new" | "processing" | "completed" | "cancelled";
+  stockDeducted: boolean;
+  items: OrderItem[];
+  returns: OrderReturnRecord[];
+  createdAt: string;
+}
+
+export interface CatalogProductOption {
+  id: string;
+  name: string;
+  price: number;
+  currency: ProductCurrencyCode;
+  stock: number;
+}
+
+export const ORDER_STATUS_META: Record<
+  OrderRecord["status"],
+  { label: string; badge: string }
+> = {
+  new: { label: "جديد", badge: "bg-blue-50 text-blue-700 border-blue-100" },
+  processing: {
+    label: "قيد التجهيز",
+    badge: "bg-amber-50 text-amber-700 border-amber-100",
+  },
+  completed: {
+    label: "مكتمل",
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-100",
+  },
+  cancelled: {
+    label: "ملغي",
+    badge: "bg-rose-50 text-rose-700 border-rose-100",
+  },
+};
+
+function getItemProductId(item: OrderItem): string {
+  return item.product_id || item.id || "";
+}
+
+interface OrderDetailsModalProps {
+  order: OrderRecord | null;
+  catalogProducts: CatalogProductOption[];
+  storeName: string;
+  storeCurrency: string;
+  storeTimezone: string;
+  isBusy: boolean;
+  error?: string;
+  onClose: () => void;
+  onTransition: (orderId: string, newStatus: "processing" | "completed") => void;
+  onRequestCancel: (order: OrderRecord) => void;
+  onSaveItems: (
+    orderId: string,
+    items: Array<{ product_id: string; quantity: number }>
+  ) => Promise<boolean>;
+  onCreateReturn: (
+    orderId: string,
+    payload: {
+      items: Array<{ product_id: string; quantity: number }>;
+      restock: boolean;
+      reason: string;
+    }
+  ) => Promise<boolean>;
+}
+
+type ModalMode = "view" | "edit" | "return";
+
+interface DraftItem {
+  product_id: string;
+  name: string;
+  price: number;
+  currency: ProductCurrencyCode;
+  quantity: number;
+}
+
+function OrderDetailsModalBody({
+  order,
+  catalogProducts,
+  storeName,
+  storeCurrency,
+  storeTimezone,
+  isBusy,
+  error,
+  onClose,
+  onTransition,
+  onRequestCancel,
+  onSaveItems,
+  onCreateReturn,
+}: Omit<OrderDetailsModalProps, "order"> & { order: OrderRecord }) {
+  const [mode, setMode] = useState<ModalMode>("view");
+  const [localError, setLocalError] = useState("");
+
+  // حالة وضع تعديل الأصناف
+  const [draftItems, setDraftItems] = useState<DraftItem[]>([]);
+  const [addProductId, setAddProductId] = useState<string>("");
+
+  // حالة وضع الإرجاع للطلبات المكتملة
+  const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>(
+    {}
+  );
+  const [restockReturned, setRestockReturned] = useState(true);
+  const [returnReason, setReturnReason] = useState("");
+
+  const meta = ORDER_STATUS_META[order.status];
+  const cleanPhone = order.customerPhone.replace(/\D/g, "");
+  const canModify = order.status === "new" || order.status === "processing";
+
+  const returnedQtyByProduct = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const ret of order.returns) {
+      for (const item of ret.items) {
+        const pid = getItemProductId(item);
+        if (pid) {
+          map[pid] = (map[pid] || 0) + Number(item.quantity || 0);
+        }
+      }
+    }
+    return map;
+  }, [order.returns]);
+
+  const remainingReturnableItems = useMemo(() => {
+    return order.items
+      .map((item) => {
+        const pid = getItemProductId(item);
+        const alreadyReturned = pid ? returnedQtyByProduct[pid] || 0 : 0;
+        const remaining = Math.max(
+          0,
+          Number(item.quantity || 0) - alreadyReturned
+        );
+        return {
+          ...item,
+          product_id: pid,
+          alreadyReturned,
+          remaining,
+        };
+      })
+      .filter((i) => i.product_id && i.remaining > 0);
+  }, [order.items, returnedQtyByProduct]);
+
+  const canReturn =
+    order.status === "completed" && remainingReturnableItems.length > 0;
+
+  const totalUnitsCount = useMemo(
+    () => order.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
+    [order.items]
+  );
+
+  // إجمالي المرتجعات السابقة
+  const totalReturnedDisplay = useMemo(() => {
+    if (order.returns.length === 0) return null;
+
+    if (!isUnspecifiedCurrency(storeCurrency)) {
+      const sum = order.returns.reduce(
+        (acc, r) => acc + Number(r.total || 0),
+        0
+      );
+      return formatPrice(sum, storeCurrency);
+    }
+
+    const allRetItems: PricedLineItem[] = [];
+    for (const ret of order.returns) {
+      allRetItems.push(...(ret.items as PricedLineItem[]));
+    }
+    return formatCurrencyTotals(
+      groupTotalsByCurrency(allRetItems, "UNSPECIFIED"),
+      "YER"
+    );
+  }, [order.returns, storeCurrency]);
+
+  // صافي الطلب بعد الإرجاعات
+  const netOrderDisplay = useMemo(() => {
+    if (order.returns.length === 0) return null;
+
+    if (!isUnspecifiedCurrency(storeCurrency)) {
+      const returnedSum = order.returns.reduce(
+        (sum, r) => sum + Number(r.total || 0),
+        0
+      );
+      return formatPrice(Math.max(0, order.total - returnedSum), storeCurrency);
+    }
+
+    const netMap: Partial<Record<ProductCurrencyCode, number>> = {};
+    for (const item of order.items) {
+      const curr = resolveProductCurrency("UNSPECIFIED", item.currency);
+      const line =
+        item.line_total ?? Number(item.price || 0) * Number(item.quantity || 0);
+      netMap[curr] = (netMap[curr] || 0) + line;
+    }
+    for (const ret of order.returns) {
+      for (const item of ret.items) {
+        const curr = resolveProductCurrency("UNSPECIFIED", item.currency);
+        const line =
+          item.line_total ?? Number(item.price || 0) * Number(item.quantity || 0);
+        netMap[curr] = Math.max(0, (netMap[curr] || 0) - line);
+      }
+    }
+    const totals = (["YER", "SAR", "USD"] as ProductCurrencyCode[])
+      .filter((c) => (netMap[c] || 0) > 0)
+      .map((c) => ({ currency: c, amount: netMap[c] || 0 }));
+
+    return formatCurrencyTotals(totals, "YER");
+  }, [order, storeCurrency]);
+
+  const formatDate = (iso: string) => {
+    try {
+      return new Intl.DateTimeFormat("ar-YE", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: storeTimezone || "Asia/Aden",
+      }).format(new Date(iso));
+    } catch {
+      return new Date(iso).toLocaleString("ar");
+    }
+  };
+
+  const enterEditMode = () => {
+    setLocalError("");
+    setDraftItems(
+      order.items
+        .map((item) => ({
+          product_id: getItemProductId(item),
+          name: item.name,
+          price: Number(item.price || 0),
+          currency: resolveProductCurrency(storeCurrency, item.currency),
+          quantity: Number(item.quantity || 1),
+        }))
+        .filter((item) => item.product_id)
+    );
+    setAddProductId("");
+    setMode("edit");
+  };
+
+  const enterReturnMode = () => {
+    setLocalError("");
+    const init: Record<string, number> = {};
+    for (const item of remainingReturnableItems) {
+      init[item.product_id] = 0;
+    }
+    setReturnQuantities(init);
+    setRestockReturned(true);
+    setReturnReason("");
+    setMode("return");
+  };
+
+  const changeDraftQty = (productId: string, delta: number) => {
+    setLocalError("");
+    setDraftItems((prev) =>
+      prev.map((item) =>
+        item.product_id === productId
+          ? { ...item, quantity: Math.max(1, item.quantity + delta) }
+          : item
+      )
+    );
+  };
+
+  const removeDraftItem = (productId: string) => {
+    if (draftItems.length <= 1) {
+      setLocalError(
+        "لا يمكن حذف الصنف الأخير. إذا أردت إلغاء الطلب بالكامل، استخدم زر «إلغاء الطلب»."
+      );
+      return;
+    }
+    setLocalError("");
+    setDraftItems((prev) => prev.filter((item) => item.product_id !== productId));
+  };
+
+  const handleAddProductToDraft = () => {
+    if (!addProductId) return;
+    const prod = catalogProducts.find((p) => p.id === addProductId);
+    if (!prod) return;
+
+    setLocalError("");
+    setDraftItems((prev) => {
+      const existing = prev.find((i) => i.product_id === prod.id);
+      if (existing) {
+        return prev.map((i) =>
+          i.product_id === prod.id ? { ...i, quantity: i.quantity + 1 } : i
+        );
+      }
+      return [
+        ...prev,
+        {
+          product_id: prod.id,
+          name: prod.name,
+          price: prod.price,
+          currency: resolveProductCurrency(storeCurrency, prod.currency),
+          quantity: 1,
+        },
+      ];
+    });
+    setAddProductId("");
+  };
+
+  const draftTotalDisplay = useMemo(() => {
+    const grouped = groupTotalsByCurrency(
+      draftItems.map((i) => ({
+        price: i.price,
+        quantity: i.quantity,
+        currency: i.currency,
+      })),
+      storeCurrency
+    );
+    return formatCurrencyTotals(grouped, storeCurrency);
+  }, [draftItems, storeCurrency]);
+
+  const draftUnitsCount = useMemo(
+    () => draftItems.reduce((sum, item) => sum + item.quantity, 0),
+    [draftItems]
+  );
+
+  const handleConfirmSaveItems = async () => {
+    if (draftItems.length === 0) {
+      setLocalError("يجب أن يحتوي الطلب على صنف واحد على الأقل.");
+      return;
+    }
+    setLocalError("");
+    const ok = await onSaveItems(
+      order.id,
+      draftItems.map((i) => ({ product_id: i.product_id, quantity: i.quantity }))
+    );
+    if (ok) {
+      setMode("view");
+    }
+  };
+
+  const selectedReturnItems = useMemo(() => {
+    return remainingReturnableItems
+      .filter((i) => (returnQuantities[i.product_id] || 0) > 0)
+      .map((i) => ({
+        product_id: i.product_id,
+        name: i.name,
+        price: Number(i.price || 0),
+        currency: resolveProductCurrency(storeCurrency, i.currency),
+        quantity: returnQuantities[i.product_id] || 0,
+      }));
+  }, [remainingReturnableItems, returnQuantities, storeCurrency]);
+
+  const returnTotalDisplay = useMemo(() => {
+    const grouped = groupTotalsByCurrency(
+      selectedReturnItems.map((i) => ({
+        price: i.price,
+        quantity: i.quantity,
+        currency: i.currency,
+      })),
+      storeCurrency
+    );
+    return formatCurrencyTotals(grouped, storeCurrency);
+  }, [selectedReturnItems, storeCurrency]);
+
+  const handleSelectReturnAll = () => {
+    const next: Record<string, number> = {};
+    for (const item of remainingReturnableItems) {
+      next[item.product_id] = item.remaining;
+    }
+    setReturnQuantities(next);
+  };
+
+  const handleConfirmReturn = async () => {
+    if (selectedReturnItems.length === 0) {
+      setLocalError("يرجى تحديد كمية الإرجاع لصنف واحد على الأقل.");
+      return;
+    }
+    setLocalError("");
+    const ok = await onCreateReturn(order.id, {
+      items: selectedReturnItems.map((i) => ({
+        product_id: i.product_id,
+        quantity: i.quantity,
+      })),
+      restock: restockReturned,
+      reason: returnReason.trim(),
+    });
+    if (ok) {
+      setMode("view");
+    }
+  };
+
+  const displayError = localError || error;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+      <div
+        className="w-full max-w-4xl rounded-3xl bg-white shadow-2xl text-right max-h-[92vh] flex flex-col overflow-hidden"
+        dir="rtl"
+      >
+        {/* رأس المودال */}
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-xl font-black text-slate-900">
+                تفاصيل الطلب {order.code}
+              </h2>
+              <span
+                className={`rounded-full border px-3 py-0.5 text-xs font-bold ${meta.badge}`}
+              >
+                {meta.label}
+              </span>
+              {order.returns.length > 0 && (
+                <span className="rounded-full border border-purple-100 bg-purple-50 px-2.5 py-0.5 text-xs font-bold text-purple-700">
+                  {remainingReturnableItems.length === 0
+                    ? "مرتجع بالكامل"
+                    : "مرتجع جزئي"}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
+              <Calendar size={13} />
+              <span>{formatDate(order.createdAt)}</span>
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isBusy}
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+            aria-label="إغلاق"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* جسم المودال المقسّم إلى جانبين (الأيمن: العميل والمحتوى | الأيسر: الإجمالي والإجراءات) */}
+        <div className="flex-1 overflow-y-auto p-6">
+          <div className="grid gap-6 lg:grid-cols-[1.45fr_0.95fr] lg:items-start">
+            {/* الجانب الأيمن: تفاصيل العميل + محتوى الطلب */}
+            <div className="space-y-5">
+              {/* تفاصيل العميل */}
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1.5 text-sm">
+                    <p className="text-xs font-bold text-slate-400">
+                      بيانات العميل
+                    </p>
+                    <p className="flex items-center gap-2 font-black text-slate-900">
+                      <User size={15} className="text-emerald-600" />
+                      <span>{order.customerName}</span>
+                    </p>
+                    <p className="flex items-center gap-2 text-xs text-slate-600">
+                      <Phone size={14} className="text-slate-400" />
+                      <span dir="ltr">
+                        {formatDisplayPhone(order.customerPhone)}
+                      </span>
+                    </p>
+                    {order.customerAddress && (
+                      <p className="flex items-start gap-2 text-xs text-slate-600">
+                        <MapPin
+                          size={14}
+                          className="mt-0.5 shrink-0 text-slate-400"
+                        />
+                        <span>{order.customerAddress}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  {cleanPhone && (
+                    <Button variant="outline" size="sm" asChild>
+                      <a
+                        target="_blank"
+                        rel="noreferrer"
+                        href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(
+                          `مرحباً ${order.customerName}، بخصوص طلبك ${order.code} من متجر ${storeName}`
+                        )}`}
+                      >
+                        <MessageCircle size={15} />
+                        واتساب
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* محتوى الطلب — وضع العرض */}
+              {mode === "view" && (
+                <>
+                  <div className="overflow-hidden rounded-2xl border border-slate-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-3">
+                      <span className="flex items-center gap-2 text-xs font-black text-slate-700">
+                        <Package size={15} className="text-emerald-600" />
+                        محتوى الطلب ({order.items.length}{" "}
+                        {order.items.length === 1 ? "صنف" : "أصناف"})
+                      </span>
+
+                      {canModify && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={enterEditMode}
+                          className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                        >
+                          <Edit3 size={13} />
+                          تعديل الأصناف
+                        </button>
+                      )}
+                    </div>
+
+                    {order.items.length > 0 ? (
+                      <div className="divide-y divide-slate-100">
+                        {order.items.map((item, idx) => {
+                          const pid = getItemProductId(item);
+                          const returnedCount = pid
+                            ? returnedQtyByProduct[pid] || 0
+                            : 0;
+                          const itemCurrency = resolveProductCurrency(
+                            storeCurrency,
+                            item.currency
+                          );
+                          const lineTotal =
+                            item.line_total ??
+                            Number(item.price) * Number(item.quantity);
+
+                          return (
+                            <div
+                              key={`${order.id}-item-${idx}`}
+                              className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-bold text-slate-800">
+                                    {item.name}
+                                  </p>
+                                  {returnedCount > 0 && (
+                                    <span className="rounded-full bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-700">
+                                      أُرجع {returnedCount}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-xs text-slate-400">
+                                  {formatPrice(item.price, itemCurrency)} ×{" "}
+                                  {item.quantity}
+                                </p>
+                              </div>
+                              <b className="shrink-0 text-sm text-slate-900">
+                                {formatPrice(lineTotal, itemCurrency)}
+                              </b>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="p-6 text-center text-xs text-slate-400">
+                        لا توجد أصناف مسجلة في هذا الطلب.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* سجل المرتجعات */}
+                  {order.returns.length > 0 && (
+                    <div className="overflow-hidden rounded-2xl border border-purple-100 bg-purple-50/30">
+                      <div className="border-b border-purple-100 px-4 py-2.5 text-xs font-black text-purple-800">
+                        سجل المرتجعات ({order.returns.length})
+                      </div>
+                      <div className="divide-y divide-purple-100/70">
+                        {order.returns.map((ret) => {
+                          const retDisplay = isUnspecifiedCurrency(storeCurrency)
+                            ? formatCurrencyTotals(
+                                groupTotalsByCurrency(
+                                  ret.items as PricedLineItem[],
+                                  "UNSPECIFIED"
+                                ),
+                                "YER"
+                              )
+                            : formatPrice(ret.total, storeCurrency);
+
+                          return (
+                            <div
+                              key={ret.id}
+                              className="px-4 py-3 text-xs space-y-1"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-bold text-slate-700">
+                                  {formatDate(ret.createdAt)} ·{" "}
+                                  {ret.restocked
+                                    ? "أُعيد للمخزون"
+                                    : "تالف (لم يُعد للمخزون)"}
+                                </span>
+                                <b className="text-purple-700">- {retDisplay}</b>
+                              </div>
+                              <p className="text-slate-600">
+                                {ret.items
+                                  .map((i) => `${i.name} × ${i.quantity}`)
+                                  .join(" ، ")}
+                              </p>
+                              {ret.reason && (
+                                <p className="text-slate-500">
+                                  السبب: {ret.reason}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* محتوى الطلب — وضع التعديل */}
+              {mode === "edit" && (
+                <div className="overflow-hidden rounded-2xl border-2 border-blue-200 bg-white">
+                  <div className="border-b border-blue-100 bg-blue-50/70 px-4 py-3">
+                    <p className="text-sm font-black text-blue-900">
+                      تعديل أصناف الطلب {order.code}
+                    </p>
+                    <p className="mt-0.5 text-xs text-blue-700">
+                      {order.status === "processing"
+                        ? "الطلب قيد التجهيز: سيتم خصم الزيادة من المخزون أو إرجاع النقصان للمخزون تلقائياً عند الحفظ."
+                        : "الطلب جديد: يمكنك إضافة أو تعديل أو حذف الأصناف وإعادة حساب الإجمالي قبل التجهيز."}
+                    </p>
+                  </div>
+
+                  <div className="divide-y divide-slate-100">
+                    {draftItems.map((item) => (
+                      <div
+                        key={item.product_id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-slate-800">{item.name}</p>
+                          <p className="text-xs text-slate-400">
+                            {formatPrice(item.price, item.currency)} للقطعة
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 rounded-xl bg-slate-100 p-1">
+                            <button
+                              type="button"
+                              onClick={() => changeDraftQty(item.product_id, -1)}
+                              className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <b className="min-w-6 text-center text-sm">
+                              {item.quantity}
+                            </b>
+                            <button
+                              type="button"
+                              onClick={() => changeDraftQty(item.product_id, 1)}
+                              className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => removeDraftItem(item.product_id)}
+                            className="rounded-lg bg-rose-50 p-2 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title="حذف الصنف"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="border-t border-slate-100 bg-slate-50 p-4">
+                    <p className="mb-2 text-xs font-bold text-slate-600">
+                      إضافة منتج من الكتالوج
+                    </p>
+                    <div className="flex gap-2">
+                      <select
+                        value={addProductId}
+                        onChange={(e) => setAddProductId(e.target.value)}
+                        className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold outline-emerald-500"
+                      >
+                        <option value="">اختر منتجاً لإضافته...</option>
+                        {catalogProducts.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} —{" "}
+                            {formatPrice(
+                              p.price,
+                              resolveProductCurrency(storeCurrency, p.currency)
+                            )}{" "}
+                            (المخزون: {p.stock})
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!addProductId}
+                        onClick={handleAddProductToDraft}
+                      >
+                        <Plus size={15} /> إضافة
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* محتوى الطلب — وضع الإرجاع */}
+              {mode === "return" && (
+                <div className="overflow-hidden rounded-2xl border-2 border-purple-200 bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-100 bg-purple-50/70 px-4 py-3">
+                    <div>
+                      <p className="text-sm font-black text-purple-900">
+                        تسجيل إرجاع أصناف — طلب {order.code}
+                      </p>
+                      <p className="mt-0.5 text-xs text-purple-700">
+                        حدد الكميات المُرجَعة من كل صنف لتحديث المخزون وصافي المبيعات.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSelectReturnAll}
+                      className="rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-700 cursor-pointer"
+                    >
+                      تحديد الكل
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-slate-100">
+                    {remainingReturnableItems.map((item) => {
+                      const qty = returnQuantities[item.product_id] || 0;
+                      const itemCurrency = resolveProductCurrency(
+                        storeCurrency,
+                        item.currency
+                      );
+                      return (
+                        <div
+                          key={item.product_id}
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-slate-800">
+                              {item.name}
+                            </p>
+                            <p className="text-xs text-slate-400">
+                              {formatPrice(item.price, itemCurrency)} · قابل
+                              للإرجاع: <b>{item.remaining}</b>
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 rounded-xl bg-slate-100 p-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReturnQuantities((prev) => ({
+                                  ...prev,
+                                  [item.product_id]: Math.max(0, qty - 1),
+                                }))
+                              }
+                              className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <b className="min-w-6 text-center text-sm">{qty}</b>
+                            <button
+                              type="button"
+                              disabled={qty >= item.remaining}
+                              onClick={() =>
+                                setReturnQuantities((prev) => ({
+                                  ...prev,
+                                  [item.product_id]: Math.min(
+                                    item.remaining,
+                                    qty + 1
+                                  ),
+                                }))
+                              }
+                              className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-3 border-t border-slate-100 bg-slate-50 p-4 text-xs">
+                    <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={restockReturned}
+                        onChange={(e) => setRestockReturned(e.target.checked)}
+                        className="h-4 w-4 accent-emerald-600"
+                      />
+                      <span>
+                        إعادة الكميات المُرجَعة إلى المخزون تلقائياً (أزل التحديد إذا كان المنتج تالفاً)
+                      </span>
+                    </label>
+
+                    <label className="block font-bold text-slate-700">
+                      سبب الإرجاع (اختياري)
+                      <input
+                        type="text"
+                        value={returnReason}
+                        onChange={(e) => setReturnReason(e.target.value)}
+                        placeholder="مثال: مقاس غير مناسب، استبدال، منتج تالف..."
+                        className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal outline-emerald-500"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* الجانب الأيسر: ملخص الإجمالي والإجراءات */}
+            <aside className="space-y-4 lg:sticky lg:top-0">
+              <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-5">
+                <div className="flex items-center gap-2 border-b border-slate-200/70 pb-3">
+                  <Receipt size={17} className="text-emerald-600" />
+                  <h3 className="text-sm font-black text-slate-900">
+                    ملخص الإجمالي
+                  </h3>
+                </div>
+
+                <div className="mt-4 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>عدد الأصناف</span>
+                    <b className="text-slate-900">
+                      {mode === "edit" ? draftItems.length : order.items.length}
+                    </b>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>إجمالي القطع</span>
+                    <b className="text-slate-900">
+                      {mode === "edit" ? draftUnitsCount : totalUnitsCount} قطعة
+                    </b>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>حالة المخزون</span>
+                    <b className="text-slate-800">
+                      {order.stockDeducted
+                        ? "مخصوم"
+                        : order.status === "new"
+                        ? "لم يُخصم بعد"
+                        : "مسترجع / غير مخصوم"}
+                    </b>
+                  </div>
+                </div>
+
+                {/* بطاقة المبلغ الإجمالي */}
+                <div className="mt-4 space-y-2 rounded-2xl border border-emerald-100 bg-white p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-500">
+                      {mode === "edit"
+                        ? "الإجمالي بعد التعديل"
+                        : netOrderDisplay
+                        ? "الإجمالي الأصلي"
+                        : "الإجمالي النهائي"}
+                    </span>
+                    <span
+                      className={`text-xl font-black ${
+                        mode === "edit" ? "text-blue-700" : "text-emerald-700"
+                      }`}
+                    >
+                      {mode === "edit"
+                        ? draftTotalDisplay
+                        : formatOrderTotal(order, storeCurrency)}
+                    </span>
+                  </div>
+
+                  {mode === "view" && totalReturnedDisplay && (
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
+                      <span className="font-bold text-purple-700">
+                        إجمالي المرتجعات
+                      </span>
+                      <b className="text-purple-700">
+                        - {totalReturnedDisplay}
+                      </b>
+                    </div>
+                  )}
+
+                  {mode === "view" && netOrderDisplay && (
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-sm">
+                      <span className="font-black text-slate-800">
+                        الصافي النهائي
+                      </span>
+                      <b className="text-lg font-black text-purple-800">
+                        {netOrderDisplay}
+                      </b>
+                    </div>
+                  )}
+
+                  {mode === "return" && (
+                    <div className="flex items-center justify-between border-t border-purple-100 pt-2 text-sm">
+                      <span className="font-black text-purple-900">
+                        قيمة المرتجع المحدد
+                      </span>
+                      <b className="text-lg font-black text-purple-700">
+                        {returnTotalDisplay}
+                      </b>
+                    </div>
+                  )}
+                </div>
+
+                {displayError && (
+                  <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold leading-5 text-rose-700">
+                    {displayError}
+                  </div>
+                )}
+
+                {/* أزرار التحكم بالحالة */}
+                <div className="mt-5 space-y-2.5 border-t border-slate-200/70 pt-4">
+                  {mode === "edit" ? (
+                    <>
+                      <Button
+                        disabled={isBusy}
+                        onClick={handleConfirmSaveItems}
+                        className="w-full bg-blue-600 hover:bg-blue-700"
+                      >
+                        <Save size={16} />
+                        {isBusy ? "جارٍ الحفظ..." : "حفظ تعديلات الطلب"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setLocalError("");
+                          setMode("view");
+                        }}
+                        className="w-full"
+                      >
+                        إلغاء التعديل
+                      </Button>
+                    </>
+                  ) : mode === "return" ? (
+                    <>
+                      <Button
+                        disabled={isBusy || selectedReturnItems.length === 0}
+                        onClick={handleConfirmReturn}
+                        className="w-full bg-purple-600 hover:bg-purple-700"
+                      >
+                        <RotateCcw size={16} />
+                        {isBusy ? "جارٍ تسجيل الإرجاع..." : "تأكيد الإرجاع"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setLocalError("");
+                          setMode("view");
+                        }}
+                        className="w-full"
+                      >
+                        رجوع
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      {order.status === "new" && (
+                        <Button
+                          disabled={isBusy}
+                          onClick={() => onTransition(order.id, "processing")}
+                          className="w-full"
+                        >
+                          <PackageCheck size={16} />
+                          {isBusy
+                            ? "جارٍ التجهيز..."
+                            : "تجهيز الطلب (خصم المخزون)"}
+                        </Button>
+                      )}
+
+                      {order.status === "processing" && (
+                        <Button
+                          disabled={isBusy}
+                          onClick={() => onTransition(order.id, "completed")}
+                          className="w-full bg-emerald-700 hover:bg-emerald-800"
+                        >
+                          <CheckCircle2 size={16} />
+                          {isBusy ? "جارٍ الإكمال..." : "إكمال وإغلاق الطلب"}
+                        </Button>
+                      )}
+
+                      {canModify && (
+                        <Button
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() => onRequestCancel(order)}
+                          className="w-full border-rose-200 text-rose-600 hover:bg-rose-50"
+                        >
+                          <XCircle size={16} />
+                          إلغاء الطلب
+                        </Button>
+                      )}
+
+                      {canReturn && (
+                        <Button
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={enterReturnMode}
+                          className="w-full border-purple-200 text-purple-700 hover:bg-purple-50"
+                        >
+                          <RotateCcw size={15} />
+                          إرجاع أصناف
+                        </Button>
+                      )}
+
+                      {order.status === "completed" && !canReturn && (
+                        <p className="rounded-xl bg-purple-50 p-2.5 text-center text-xs font-bold text-purple-700">
+                          ✓ تم إرجاع كامل أصناف هذا الطلب.
+                        </p>
+                      )}
+
+                      {order.status === "cancelled" && (
+                        <p className="rounded-xl bg-rose-50 p-2.5 text-center text-xs font-bold text-rose-600">
+                          ✕ الطلب ملغي — لا يمكن إعادة فتحه أو تعديله.
+                        </p>
+                      )}
+
+                      <Button
+                        variant="ghost"
+                        onClick={onClose}
+                        disabled={isBusy}
+                        className="w-full"
+                      >
+                        إغلاق النافذة
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function OrderDetailsModal({ order, ...rest }: OrderDetailsModalProps) {
+  if (!order) return null;
+  return <OrderDetailsModalBody key={order.id} order={order} {...rest} />;
+}
