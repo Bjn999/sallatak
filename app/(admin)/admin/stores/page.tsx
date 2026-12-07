@@ -16,6 +16,10 @@ import {
   type AdminStoreRow,
 } from "@/components/admin/StoreManageModal";
 import { Card } from "@/components/ui/card";
+import {
+  TablePagination,
+  paginateItems,
+} from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -59,6 +63,8 @@ export default function AdminStoresPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StoreFilter>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,6 +133,11 @@ export default function AdminStoresPage() {
       );
     });
   }, [stores, filter, search]);
+
+  const { paginatedItems: paginatedStores, safePage } = useMemo(
+    () => paginateItems(filteredStores, page, pageSize),
+    [filteredStores, page, pageSize]
+  );
 
   const selectedStore = useMemo(
     () => stores.find((s) => s.id === selectedStoreId) ?? null,
@@ -212,6 +223,7 @@ export default function AdminStoresPage() {
               </p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-right text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-bold text-slate-500">
@@ -225,7 +237,7 @@ export default function AdminStoresPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredStores.map((s) => (
+                  {paginatedStores.map((s) => (
                     <tr
                       key={s.id}
                       className="hover:bg-slate-50/70 transition-colors"
@@ -320,6 +332,14 @@ export default function AdminStoresPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              totalItems={filteredStores.length}
+              page={safePage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+            </>
           )}
         </Card>
       </div>

@@ -121,7 +121,7 @@ export function AppShell({
 
       {store.status !== "active" && (
         <div className="border-b border-rose-200 bg-rose-50 px-5 py-3 text-xs font-bold text-rose-900 md:px-9">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 leading-5">
               <Ban size={16} className="shrink-0 text-rose-600" />
               <span>
@@ -143,7 +143,7 @@ export function AppShell({
 
       {store.isExpired && (
         <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-xs font-bold text-amber-900 md:px-9">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2">
               <AlertTriangle size={16} className="shrink-0 text-amber-600" />
               انتهت صلاحية اشتراكك السنوي. تم تقييد إضافة وتعديل وحذف المنتجات وإخفاء المنتجات ما بعد الـ 50 منتجاً الأساسية حتى يتم التجديد.
@@ -159,8 +159,8 @@ export function AppShell({
         </div>
       )}
 
-      <div className="mx-auto flex max-w-7xl">
-        <aside className="hidden min-h-[calc(100vh-64px)] w-60 shrink-0 flex-col justify-between border-l border-slate-100 bg-white p-4 lg:flex">
+      <div className="flex min-h-[calc(100vh-64px)] w-full">
+        <aside className="hidden sticky top-16 h-[calc(100vh-64px)] w-64 shrink-0 flex-col justify-between overflow-y-auto border-l border-slate-100 bg-white p-4 lg:flex">
           <div>
             <nav className="space-y-1">
               {navigation.map(([href, label, Icon]) => (

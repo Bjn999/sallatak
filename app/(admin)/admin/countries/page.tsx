@@ -14,6 +14,10 @@ import {
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  TablePagination,
+  paginateItems,
+} from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -392,6 +396,8 @@ export default function AdminCountriesPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<CountryFilter>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [modalState, setModalState] = useState<{
     open: boolean;
     country: AdminCountryRow | null;
@@ -474,6 +480,11 @@ export default function AdminCountriesPage() {
       );
     });
   }, [countries, filter, search]);
+
+  const { paginatedItems: paginatedCountries, safePage } = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
 
   return (
     <AdminShell active="/admin/countries">
@@ -565,6 +576,7 @@ export default function AdminCountriesPage() {
               <p className="text-sm font-bold">لا توجد دول مطابقة للبحث.</p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-right text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-bold text-slate-500">
@@ -578,7 +590,7 @@ export default function AdminCountriesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((c) => (
+                  {paginatedCountries.map((c) => (
                     <tr
                       key={c.code}
                       className="hover:bg-slate-50/70 transition-colors"
@@ -663,6 +675,14 @@ export default function AdminCountriesPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              totalItems={filtered.length}
+              page={safePage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+            </>
           )}
         </Card>
       </div>

@@ -15,6 +15,10 @@ import { AdminShell } from "@/components/admin/admin-shell";
 import { useAdmin } from "@/components/admin/admin-context";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  TablePagination,
+  paginateItems,
+} from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -98,6 +102,8 @@ export default function AdminMessagesPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<MessageFilter>("new");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState<MessageStatus | null>(
     null
@@ -182,6 +188,11 @@ export default function AdminMessagesPage() {
     return messages.filter((m) => m.status === filter);
   }, [messages, filter]);
 
+  const { paginatedItems: paginatedMessages, safePage } = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
+
   const selectedMessage = useMemo(
     () => messages.find((m) => m.id === selectedId) ?? null,
     [messages, selectedId]
@@ -252,6 +263,7 @@ export default function AdminMessagesPage() {
               </p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-right text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-bold text-slate-500">
@@ -265,7 +277,7 @@ export default function AdminMessagesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((msg) => (
+                  {paginatedMessages.map((msg) => (
                     <tr
                       key={msg.id}
                       className="hover:bg-slate-50/70 transition-colors"
@@ -303,6 +315,14 @@ export default function AdminMessagesPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              totalItems={filtered.length}
+              page={safePage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+            </>
           )}
         </Card>
       </div>

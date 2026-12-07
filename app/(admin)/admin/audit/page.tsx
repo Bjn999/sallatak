@@ -5,6 +5,10 @@ import { Eye, History, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  TablePagination,
+  paginateItems,
+} from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -172,6 +176,8 @@ export default function AdminAuditPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [category, setCategory] = useState<AuditCategory>("all");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedLog, setSelectedLog] = useState<AuditLogRow | null>(null);
 
   useEffect(() => {
@@ -220,6 +226,11 @@ export default function AdminAuditPage() {
       );
     });
   }, [logs, category, search]);
+
+  const { paginatedItems: paginatedLogs, safePage } = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
 
   return (
     <AdminShell active="/admin/audit">
@@ -299,6 +310,7 @@ export default function AdminAuditPage() {
               </p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-right text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-bold text-slate-500">
@@ -312,7 +324,7 @@ export default function AdminAuditPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((log) => {
+                  {paginatedLogs.map((log) => {
                     const meta = ACTION_META[log.action] || {
                       label: log.action,
                       tone: "bg-slate-100 text-slate-700",
@@ -368,6 +380,14 @@ export default function AdminAuditPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              totalItems={filtered.length}
+              page={safePage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+            </>
           )}
         </Card>
       </div>

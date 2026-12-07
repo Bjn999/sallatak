@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Edit3,
   Landmark,
@@ -16,6 +16,10 @@ import {
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  TablePagination,
+  paginateItems,
+} from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -349,6 +353,8 @@ export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [modalState, setModalState] = useState<{
     open: boolean;
@@ -485,6 +491,11 @@ export default function AdminSettingsPage() {
     }
   }
 
+  const { paginatedItems: paginatedAccounts, safePage } = useMemo(
+    () => paginateItems(accounts, page, pageSize),
+    [accounts, page, pageSize]
+  );
+
   return (
     <AdminShell active="/admin/settings">
       <div className="mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-8">
@@ -560,6 +571,7 @@ export default function AdminSettingsPage() {
                   </p>
                 </div>
               ) : (
+                <>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[780px] text-right text-sm">
                     <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-bold text-slate-500">
@@ -573,7 +585,7 @@ export default function AdminSettingsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {accounts.map((acc) => {
+                      {paginatedAccounts.map((acc) => {
                         const Icon =
                           acc.account_type === "wallet" ? Wallet : Landmark;
                         return (
@@ -670,6 +682,14 @@ export default function AdminSettingsPage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  totalItems={accounts.length}
+                  page={safePage}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                />
+                </>
               )}
             </Card>
           </div>

@@ -245,8 +245,8 @@ export function AdminShell({
         </div>
       </header>
 
-      <div className="flex min-h-[calc(100vh-64px)]">
-        <aside className="hidden w-64 shrink-0 flex-col justify-between bg-slate-900 p-4 text-slate-200 lg:flex">
+      <div className="flex min-h-[calc(100vh-64px)] w-full">
+        <aside className="hidden sticky top-16 h-[calc(100vh-64px)] w-64 shrink-0 flex-col justify-between overflow-y-auto bg-slate-900 p-4 text-slate-200 lg:flex">
           {renderSidebarLinks()}
 
           <div className="mt-6">

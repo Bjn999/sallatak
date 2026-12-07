@@ -15,6 +15,10 @@ import {
   type AdminDepositItem,
 } from "@/components/admin/DepositReviewModal";
 import { Card } from "@/components/ui/card";
+import {
+  TablePagination,
+  paginateItems,
+} from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -94,6 +98,8 @@ export default function AdminDepositsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedDeposit, setSelectedDeposit] =
     useState<AdminDepositItem | null>(null);
 
@@ -145,6 +151,11 @@ export default function AdminDepositsPage() {
       return true;
     });
   }, [deposits, statusFilter, typeFilter]);
+
+  const { paginatedItems: paginatedDeposits, safePage } = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
 
   function handleActionSuccess(message: string) {
     setSelectedDeposit(null);
@@ -239,6 +250,7 @@ export default function AdminDepositsPage() {
               </p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-right text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-bold text-slate-500">
@@ -253,7 +265,7 @@ export default function AdminDepositsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((dep) => (
+                  {paginatedDeposits.map((dep) => (
                     <tr
                       key={dep.id}
                       className="hover:bg-slate-50/70 transition-colors"
@@ -322,6 +334,14 @@ export default function AdminDepositsPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              totalItems={filtered.length}
+              page={safePage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+            </>
           )}
         </Card>
       </div>

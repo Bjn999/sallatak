@@ -15,6 +15,10 @@ import {
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  TablePagination,
+  paginateItems,
+} from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -269,6 +273,8 @@ export default function AdminSubscriptionsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<SubFilter>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [editingRow, setEditingRow] = useState<SubscriptionReportRow | null>(
     null
   );
@@ -358,6 +364,11 @@ export default function AdminSubscriptionsPage() {
       );
     });
   }, [rows, filter, search]);
+
+  const { paginatedItems: paginatedRows, safePage } = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
 
   return (
     <AdminShell active="/admin/subscriptions">
@@ -491,6 +502,7 @@ export default function AdminSubscriptionsPage() {
               لا توجد اشتراكات مطابقة للتصنيف المحدد.
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-right text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-bold text-slate-500">
@@ -503,7 +515,7 @@ export default function AdminSubscriptionsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((row) => {
+                  {paginatedRows.map((row) => {
                     const waUrl = buildReminderWhatsappUrl(row);
                     const isExpiringSoon =
                       row.plan_code !== "free" &&
@@ -617,6 +629,14 @@ export default function AdminSubscriptionsPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              totalItems={filtered.length}
+              page={safePage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+            </>
           )}
         </Card>
       </div>
