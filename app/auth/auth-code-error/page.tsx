@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { AlertTriangle, Store } from "lucide-react";
+import { AlertTriangle, Home } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 
 export default function AuthCodeErrorPage() {
@@ -9,6 +10,11 @@ export default function AuthCodeErrorPage() {
       dir="rtl"
     >
       <div className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-8 text-center shadow-sm">
+        <div className="mb-5 flex justify-center">
+          <Link href="/" aria-label="سلتك - الرئيسية">
+            <BrandLogo size="sm" />
+          </Link>
+        </div>
         <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-rose-50 text-rose-600">
           <AlertTriangle size={28} />
         </div>
@@ -24,7 +30,7 @@ export default function AuthCodeErrorPage() {
           </Button>
           <Button asChild variant="outline">
             <Link href="/" className="flex items-center justify-center gap-2">
-              <Store size={16} /> الصفحة الرئيسية
+              <Home size={16} /> الصفحة الرئيسية
             </Link>
           </Button>
         </div>
