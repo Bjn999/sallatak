@@ -160,36 +160,42 @@ export function AppShell({
       )}
 
       <div className="mx-auto flex max-w-7xl">
-        <aside className="hidden min-h-[calc(100vh-64px)] w-60 shrink-0 border-l border-slate-100 bg-white p-4 lg:block">
-          <nav className="space-y-1">
-            {navigation.map(([href, label, Icon]) => (
-              <Link
-                key={href}
-                href={href}
-                className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-bold transition ${
-                  active === href
-                    ? "bg-emerald-50 text-emerald-700"
-                    : "text-slate-500 hover:bg-slate-50"
-                }`}
-              >
-                <Icon size={18} />
-                {label}
-              </Link>
-            ))}
-          </nav>
+        <aside className="hidden min-h-[calc(100vh-64px)] w-60 shrink-0 flex-col justify-between border-l border-slate-100 bg-white p-4 lg:flex">
+          <div>
+            <nav className="space-y-1">
+              {navigation.map(([href, label, Icon]) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-bold transition ${
+                    active === href
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "text-slate-500 hover:bg-slate-50"
+                  }`}
+                >
+                  <Icon size={18} />
+                  {label}
+                </Link>
+              ))}
+            </nav>
 
-          <div className="mt-8 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs">
-            <p className="font-black text-slate-800">{store.planName}</p>
-            <p className="mt-1 text-slate-500">
-              الحد الحالي: <b>{store.effectiveProductLimit} منتج</b>
-            </p>
-            <Link
-              href="/dashboard/settings?tab=subscription"
-              className="mt-3 inline-block font-bold text-emerald-600 hover:underline"
-            >
-              إدارة الاشتراك ←
-            </Link>
+            <div className="mt-8 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs">
+              <p className="font-black text-slate-800">{store.planName}</p>
+              <p className="mt-1 text-slate-500">
+                الحد الحالي: <b>{store.effectiveProductLimit} منتج</b>
+              </p>
+              <Link
+                href="/dashboard/settings?tab=subscription"
+                className="mt-3 inline-block font-bold text-emerald-600 hover:underline"
+              >
+                إدارة الاشتراك ←
+              </Link>
+            </div>
           </div>
+
+          <p className="mt-6 border-t border-slate-100 pt-3 text-center text-[11px] font-normal tracking-wide text-slate-400">
+            سلتك · الإصدار 1.0
+          </p>
         </aside>
 
         <section className="min-w-0 flex-1">{children}</section>

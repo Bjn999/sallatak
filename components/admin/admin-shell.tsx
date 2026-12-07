@@ -249,13 +249,18 @@ export function AdminShell({
         <aside className="hidden w-64 shrink-0 flex-col justify-between bg-slate-900 p-4 text-slate-200 lg:flex">
           {renderSidebarLinks()}
 
-          <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-800/60 p-4 text-xs">
-            <div className="flex items-center gap-2 font-black text-emerald-400">
-              <ShieldCheck size={16} />
-              صلاحية الإدارة العليا
+          <div className="mt-6">
+            <div className="rounded-2xl border border-slate-800 bg-slate-800/60 p-4 text-xs">
+              <div className="flex items-center gap-2 font-black text-emerald-400">
+                <ShieldCheck size={16} />
+                صلاحية الإدارة العليا
+              </div>
+              <p className="mt-2 leading-5 text-slate-400">
+                جميع إجراءات اعتماد السندات وتعديل المتاجر والباقات والحسابات تُوثَّق في سجل التدقيق.
+              </p>
             </div>
-            <p className="mt-2 leading-5 text-slate-400">
-              جميع إجراءات اعتماد السندات وتعديل المتاجر والباقات والحسابات تُوثَّق في سجل التدقيق.
+            <p className="mt-4 border-t border-slate-800/80 pt-3 text-center text-[11px] font-normal tracking-wide text-slate-400/80">
+              سلتك · الإصدار 1.0
             </p>
           </div>
         </aside>
@@ -290,6 +295,9 @@ export function AdminShell({
               </div>
               {renderSidebarLinks(() => setMobileMenuOpen(false))}
             </div>
+            <p className="mt-6 border-t border-slate-800/80 pt-3 text-center text-[11px] font-normal tracking-wide text-slate-400/80">
+              سلتك · الإصدار 1.0
+            </p>
           </aside>
         </div>
       )}
