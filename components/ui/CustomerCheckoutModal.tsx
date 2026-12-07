@@ -27,7 +27,7 @@ interface SavedCustomerCache {
   address?: string;
 }
 
-function readSavedCustomer(storeSlug?: string): SavedCustomerCache | null {
+export function readSavedCustomer(storeSlug?: string): SavedCustomerCache | null {
   if (typeof window === "undefined") return null;
   try {
     const keys = [

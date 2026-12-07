@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Minus,
   Package,
+  PackageSearch,
   Plus,
   Search,
   Share2,
@@ -34,6 +35,10 @@ import {
   ProductQuickViewModal,
   type StorefrontProduct,
 } from "@/components/store/ProductQuickViewModal";
+import {
+  OrderTrackingModal,
+  saveRecentOrderForStore,
+} from "@/components/store/OrderTrackingModal";
 import { createClient } from "@/lib/supabase/client";
 import {
   formatCurrencyTotals,
@@ -88,6 +93,12 @@ export default function PublicStorePage() {
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [quickViewProduct, setQuickViewProduct] =
     useState<StorefrontProduct | null>(null);
+  const [trackingOpen, setTrackingOpen] = useState(false);
+  const [trackingInitialCode, setTrackingInitialCode] = useState("");
+  const [lastOrderBanner, setLastOrderBanner] = useState<{
+    code: string;
+    whatsappUrl: string;
+  } | null>(null);
 
   useEffect(() => {
     async function loadStore() {
@@ -146,6 +157,16 @@ export default function PublicStorePage() {
         if ((storeData.status || "active") !== "active") {
           setProducts([]);
           return;
+        }
+
+        if (typeof window !== "undefined") {
+          const trackParam = new URLSearchParams(window.location.search).get(
+            "track"
+          );
+          if (trackParam && trackParam.trim()) {
+            setTrackingInitialCode(trackParam.trim());
+            setTrackingOpen(true);
+          }
         }
 
         const { data: list } = await db.rpc("get_public_store_products", {
@@ -351,6 +372,9 @@ export default function PublicStorePage() {
 
       const storeCurr = orderResult?.currency || store.currency;
       const orderCode = orderResult?.order_code || "";
+      if (orderCode) {
+        saveRecentOrderForStore(store.slug, orderCode);
+      }
       const verifiedCustomerPhone = formatDisplayPhone(
         orderResult?.customer_phone || customerData.phone
       );
@@ -396,6 +420,9 @@ export default function PublicStorePage() {
       setCart({});
       setCheckoutOpen(false);
       setCartOpen(false);
+      if (orderCode) {
+        setLastOrderBanner({ code: orderCode, whatsappUrl });
+      }
       toast.success(`تم تسجيل طلبك ${orderCode} بنجاح!`);
       window.open(whatsappUrl, "_blank");
     } catch (err: unknown) {
@@ -509,6 +536,19 @@ export default function PublicStorePage() {
 
             <button
               type="button"
+              onClick={() => {
+                setTrackingInitialCode("");
+                setTrackingOpen(true);
+              }}
+              className="flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100/80 transition cursor-pointer sm:px-3"
+              title="تتبع حالة طلبك"
+            >
+              <PackageSearch size={16} />
+              <span className="text-xs font-bold">تتبع طلبك</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleShareStore}
               className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer sm:w-auto sm:px-3 sm:flex sm:items-center sm:gap-1.5"
               title="مشاركة رابط المتجر"
@@ -577,6 +617,17 @@ export default function PublicStorePage() {
               )}
               <button
                 type="button"
+                onClick={() => {
+                  setTrackingInitialCode("");
+                  setTrackingOpen(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:text-sm"
+              >
+                <PackageSearch size={16} />
+                تتبع طلبك
+              </button>
+              <button
+                type="button"
                 onClick={handleShareStore}
                 className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:text-sm"
               >
@@ -637,6 +688,60 @@ export default function PublicStorePage() {
 
       {/* قسم الكتالوج والمنتجات */}
       <section className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-8 md:px-8 md:pt-10">
+        {/* شريط تأكيد آخر طلب مع زر التتبع السريع */}
+        {lastOrderBanner && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3.5 text-sm shadow-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
+                <CheckCircle2 size={18} />
+              </span>
+              <div className="min-w-0">
+                <p className="font-black text-emerald-950">
+                  تم تسجيل طلبك رقم{" "}
+                  <span dir="ltr" className="font-mono text-emerald-700">
+                    {lastOrderBanner.code}
+                  </span>{" "}
+                  بنجاح!
+                </p>
+                <p className="text-xs text-emerald-800/80">
+                  احتفظ برقم الطلب لمتابعة حالته في أي وقت من زر «تتبع طلبك».
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTrackingInitialCode(lastOrderBanner.code);
+                  setTrackingOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-black text-white hover:bg-emerald-700 transition cursor-pointer"
+              >
+                <PackageSearch size={15} />
+                تتبع حالة الطلب
+              </button>
+              <a
+                href={lastOrderBanner.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 transition"
+              >
+                <MessageCircle size={14} />
+                فتح واتساب
+              </a>
+              <button
+                type="button"
+                onClick={() => setLastOrderBanner(null)}
+                className="rounded-lg p-1.5 text-emerald-700/70 hover:bg-emerald-100 hover:text-emerald-900 cursor-pointer"
+                aria-label="إخفاء الإشعار"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* شريط البحث والفلترة والترتيب */}
         <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/70 bg-white p-3.5 shadow-xs lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1 lg:max-w-md">
@@ -1097,6 +1202,19 @@ export default function PublicStorePage() {
         countries={countries}
         storeSlug={store.slug}
         totalFormatted={cartTotalsFormatted}
+      />
+
+      {/* نافذة تتبع حالة الطلب */}
+      <OrderTrackingModal
+        isOpen={trackingOpen}
+        onClose={() => setTrackingOpen(false)}
+        storeSlug={store.slug}
+        storeName={store.name}
+        storeWhatsapp={store.whatsapp}
+        storeCurrency={store.currency}
+        dialCode={store.dial_code}
+        countries={countries}
+        initialOrderCode={trackingInitialCode}
       />
     </main>
   );
