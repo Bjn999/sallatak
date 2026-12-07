@@ -2,27 +2,26 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Store } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 
 export default function ResetPassword() {
   const router = useRouter();
+  const toast = useToast();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    setMessage("");
-    setError("");
 
     if (password !== confirmPassword) {
-      setError("كلمتا المرور غير متطابقتين.");
+      toast.warning("كلمتا المرور غير متطابقتين.");
       setLoading(false);
       return;
     }
@@ -35,14 +34,15 @@ export default function ResetPassword() {
 
       if (error) throw error;
       
-      setMessage("تم تحديث كلمة المرور بنجاح. سيتم توجيهك الآن...");
+      setDone(true);
+      toast.success("تم تحديث كلمة المرور بنجاح. سيتم توجيهك الآن...");
       
       setTimeout(() => {
         router.push("/login");
       }, 2000);
 
     } catch (e: unknown) {
-      setError(getErrorMessage(e, "حدث خطأ ما."));
+      toast.error(getErrorMessage(e, "حدث خطأ ما."));
     } finally {
       setLoading(false);
     }
@@ -55,12 +55,7 @@ export default function ResetPassword() {
       <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-teal-200/30 rounded-full blur-3xl pointer-events-none" />
 
       <form onSubmit={submit} className="w-full max-w-md rounded-3xl bg-white/70 backdrop-blur-xl p-8 shadow-2xl shadow-emerald-900/5 ring-1 ring-slate-900/5 relative z-10 transition-all duration-300 hover:shadow-emerald-900/10">
-        <div className="flex items-center gap-2 text-xl font-black">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white">
-            <Store size={20} />
-          </span>
-          ماركتلي
-        </div>
+        <BrandLogo size="md" />
         
         <h1 className="mt-8 text-2xl font-black">إعادة تعيين كلمة المرور</h1>
         <p className="mt-2 text-sm text-slate-500">
@@ -93,19 +88,7 @@ export default function ResetPassword() {
           />
         </label>
 
-        {error && (
-          <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </p>
-        )}
-
-        {message && (
-          <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">
-            {message}
-          </p>
-        )}
-
-        <Button disabled={loading || !!message} className="mt-6 w-full" size="lg">
+        <Button disabled={loading || done} className="mt-6 w-full" size="lg">
           {loading ? "جارٍ الحفظ…" : "تحديث كلمة المرور"}
         </Button>
       </form>

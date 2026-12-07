@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Ban,
   BarChart3,
   Check,
   ClipboardList,
@@ -13,9 +14,10 @@ import {
   LogOut,
   Package,
   Settings,
-  Store,
   Users,
 } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
+import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { useMerchantStore } from "@/components/dashboard/store-context";
 import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
@@ -36,6 +38,7 @@ export function AppShell({
   active: string;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const { user, store } = useMerchantStore();
   const [copied, setCopied] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
@@ -48,6 +51,7 @@ export function AppShell({
       const fullUrl = `${window.location.origin}${storePath}`;
       await navigator.clipboard.writeText(fullUrl);
       setCopied(true);
+      toast.success("تم نسخ رابط المتجر.");
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // تجاهل خطأ الحافظة
@@ -63,11 +67,8 @@ export function AppShell({
   return (
     <main className="min-h-screen bg-slate-50" dir="rtl">
       <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-100 bg-white px-4 md:px-9">
-        <Link href="/dashboard" className="flex items-center gap-2 text-xl font-black">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-600 text-white">
-            <Store size={19} />
-          </span>
-          <span>ماركتلي</span>
+        <Link href="/dashboard" aria-label="سلتك - لوحة التحكم">
+          <BrandLogo size="sm" />
         </Link>
 
         <div className="flex items-center gap-2 sm:gap-3 text-sm font-bold text-slate-600">
@@ -117,6 +118,28 @@ export function AppShell({
           </button>
         </div>
       </header>
+
+      {store.status !== "active" && (
+        <div className="border-b border-rose-200 bg-rose-50 px-5 py-3 text-xs font-bold text-rose-900 md:px-9">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2 leading-5">
+              <Ban size={16} className="shrink-0 text-rose-600" />
+              <span>
+                {store.status === "suspended"
+                  ? "تم إيقاف متجرك مؤقتاً من قِبل إدارة النظام، وصفحة المتجر مخفية حالياً عن العملاء."
+                  : "متجرك غير نشط حالياً وصفحته مخفية عن العملاء."}
+                {store.statusReason ? ` السبب: ${store.statusReason}` : ""}
+              </span>
+            </span>
+            <Link
+              href="/#contact"
+              className="rounded-lg bg-rose-600 px-3 py-1.5 text-white hover:bg-rose-700 transition"
+            >
+              تواصل مع الإدارة
+            </Link>
+          </div>
+        </div>
+      )}
 
       {store.isExpired && (
         <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-xs font-bold text-amber-900 md:px-9">

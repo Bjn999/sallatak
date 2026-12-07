@@ -7,6 +7,8 @@ import type { User } from "@supabase/supabase-js";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { BrandLogo } from "@/components/brand-logo";
+import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 import {
@@ -22,7 +24,6 @@ import {
   ShoppingBag,
   Sparkles,
   Star,
-  Store,
   Users,
 } from "lucide-react";
 
@@ -42,32 +43,63 @@ const CONTACT_SUBJECTS = [
 export default function Home() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [userRole, setUserRole] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    supabase.auth.getUser().then(async ({ data: { user } }) => {
+      if (!active) return;
       setUser(user);
+      if (user) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (active) {
+          setUserRole(profile?.role ?? "merchant");
+        }
+      }
     });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const dashboardHref = userRole === "admin" ? "/admin" : "/dashboard";
+  const dashboardLabel = userRole === "admin" ? "لوحة الإدارة" : "لوحة التحكم";
 
   const handleLandingAction = (mode: "login" | "signup" = "signup") => {
     if (user) {
-      router.push("/dashboard");
+      router.push(dashboardHref);
     } else {
       router.push(mode === "login" ? "/login" : "/register");
     }
   };
 
-  return <Landing enter={handleLandingAction} isLoggedIn={!!user} />;
+  return (
+    <Landing
+      enter={handleLandingAction}
+      isLoggedIn={!!user}
+      dashboardHref={dashboardHref}
+      dashboardLabel={dashboardLabel}
+    />
+  );
 }
 
 function Landing({
   enter,
   isLoggedIn,
+  dashboardHref,
+  dashboardLabel,
 }: {
   enter: (mode?: "login" | "signup") => void;
   isLoggedIn: boolean;
+  dashboardHref: string;
+  dashboardLabel: string;
 }) {
+  const toast = useToast();
   const [featuredStores, setFeaturedStores] = useState<FeaturedStore[]>([]);
 
   // حالة نموذج التواصل
@@ -77,7 +109,6 @@ function Landing({
   const [contactSubject, setContactSubject] = useState(CONTACT_SUBJECTS[0]);
   const [contactMessage, setContactMessage] = useState("");
   const [contactLoading, setContactLoading] = useState(false);
-  const [contactError, setContactError] = useState("");
   const [contactSuccess, setContactSuccess] = useState(false);
 
   useEffect(() => {
@@ -85,13 +116,16 @@ function Landing({
       const db = createClient();
       const { data } = await db
         .from("stores")
-        .select("name, category, slug")
+        .select("name, category, slug, is_featured")
+        .eq("status", "active")
         .not("slug", "is", null)
+        .order("is_featured", { ascending: false })
         .limit(20);
 
       if (data && data.length > 0) {
-        const shuffled = [...data].sort(() => 0.5 - Math.random());
-        setFeaturedStores(shuffled.slice(0, 3));
+        const featured = data.filter((s) => s.is_featured);
+        const pool = featured.length >= 3 ? featured : data;
+        setFeaturedStores(pool.slice(0, 3));
       } else {
         setFeaturedStores([]);
       }
@@ -101,23 +135,22 @@ function Landing({
 
   async function handleContactSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setContactError("");
     setContactSuccess(false);
 
     if (contactName.trim().length < 2) {
-      setContactError("يرجى إدخال اسمك الكامل.");
+      toast.warning("يرجى إدخال اسمك الكامل.");
       return;
     }
 
     if (!contactPhone.trim() && !contactEmail.trim()) {
-      setContactError(
+      toast.warning(
         "يرجى إدخال رقم الهاتف أو البريد الإلكتروني لنتمكن من الرد عليك."
       );
       return;
     }
 
     if (contactMessage.trim().length < 5) {
-      setContactError("يرجى كتابة رسالتك أو ملاحظتك بشكل واضح.");
+      toast.warning("يرجى كتابة رسالتك أو ملاحظتك بشكل واضح.");
       return;
     }
 
@@ -135,13 +168,14 @@ function Landing({
       if (error) throw error;
 
       setContactSuccess(true);
+      toast.success("تم إرسال رسالتك بنجاح.");
       setContactName("");
       setContactPhone("");
       setContactEmail("");
       setContactSubject(CONTACT_SUBJECTS[0]);
       setContactMessage("");
     } catch (err: unknown) {
-      setContactError(
+      toast.error(
         getErrorMessage(err, "تعذر إرسال رسالتك حالياً. يرجى المحاولة لاحقاً.")
       );
     } finally {
@@ -188,12 +222,9 @@ function Landing({
       dir="rtl"
     >
       <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 md:px-8">
-        <div className="flex items-center gap-2.5 text-xl font-black">
-          <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200">
-            <Store size={21} />
-          </div>
-          ماركتلي
-        </div>
+        <Link href="/" aria-label="سلتك - الرئيسية">
+          <BrandLogo size="md" />
+        </Link>
         <nav className="hidden items-center gap-7 text-sm font-bold text-slate-500 md:flex">
           <a href="#features" className="hover:text-emerald-600">
             المميزات
@@ -210,7 +241,7 @@ function Landing({
         </nav>
         {isLoggedIn ? (
           <Button variant="outline" asChild>
-            <Link href="/dashboard">لوحة التحكم</Link>
+            <Link href={dashboardHref}>{dashboardLabel}</Link>
           </Button>
         ) : (
           <Button variant="outline" onClick={() => enter("login")}>
@@ -233,15 +264,15 @@ function Landing({
               المتكامل في دقائق.
             </h1>
             <p className="mt-6 max-w-xl text-base leading-8 text-slate-500 md:text-lg">
-              ماركتلي يمنحك واجهة متجر احترافية، إدارة ذكية للمنتجات والمخزون،
+              سلتك تمنحك واجهة متجر احترافية، إدارة ذكية للمنتجات والمخزون،
               ومتابعة دقيقة للطلبات والعملاء — كل ذلك بتجربة بسيطة وسريعة لك
               ولعملائك.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               {isLoggedIn ? (
                 <Button size="lg" asChild>
-                  <Link href="/dashboard">
-                    لوحة التحكم <ArrowLeft size={18} />
+                  <Link href={dashboardHref}>
+                    {dashboardLabel} <ArrowLeft size={18} />
                   </Link>
                 </Button>
               ) : (
@@ -334,7 +365,7 @@ function Landing({
               أدوات متجر احترافية، ببساطة متناهية.
             </h2>
             <p className="mt-4 leading-7 text-slate-500">
-              لا تحتاج إلى خبرة تقنية أو برمجة معقدة. ماركتلي يرتّب منتجاتك
+              لا تحتاج إلى خبرة تقنية أو برمجة معقدة. سلتك ترتّب منتجاتك
               ومخزونك وطلباتك وعملاءك لتتفرغ لتنمية مبيعاتك.
             </p>
           </div>
@@ -483,7 +514,7 @@ function Landing({
             </div>
           </div>
           <Button className="mt-8" size="lg" onClick={() => enter("signup")}>
-            {isLoggedIn ? "الذهاب إلى لوحة التحكم" : "اشترك وابدأ مجاناً"}{" "}
+            {isLoggedIn ? `الذهاب إلى ${dashboardLabel}` : "اشترك وابدأ مجاناً"}{" "}
             <ArrowLeft size={17} />
           </Button>
         </div>
@@ -494,7 +525,7 @@ function Landing({
           <div className="flex items-end justify-between">
             <div>
               <span className="text-sm font-bold text-emerald-600">
-                اكتشف ماركتلي
+                اكتشف سلتك
               </span>
               <h2 className="mt-2 text-3xl font-black">أشهر المتاجر</h2>
             </div>
@@ -540,7 +571,7 @@ function Landing({
               </h2>
               <p className="mt-3 text-sm leading-7 text-slate-500">
                 يسعدنا سماع رأيك ومساعدتك في أي وقت. اكتب بياناتك وملاحظتك وسيتواصل
-                معك فريق ماركتلي في أقرب فرصة.
+                معك فريق سلتك في أقرب فرصة.
               </p>
 
               <div className="mt-7 space-y-3 text-sm text-slate-600">
@@ -570,7 +601,7 @@ function Landing({
                     تم استلام رسالتك بنجاح
                   </h3>
                   <p className="mt-2 text-sm text-slate-500">
-                    شكراً لتواصلك مع ماركتلي. سنراجع رسالتك ونرد عليك قريباً.
+                    شكراً لتواصلك مع سلتك. سنراجع رسالتك ونرد عليك قريباً.
                   </p>
                   <Button
                     variant="outline"
@@ -649,12 +680,6 @@ function Landing({
                     />
                   </label>
 
-                  {contactError && (
-                    <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-600">
-                      {contactError}
-                    </p>
-                  )}
-
                   <Button
                     type="submit"
                     size="lg"
@@ -673,12 +698,9 @@ function Landing({
 
       <footer id="about" className="border-t border-slate-100 bg-slate-50 py-8">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-5 text-xs text-slate-400 md:flex-row md:px-8">
-          <div className="flex items-center gap-2 font-black text-slate-700">
-            <Store size={17} className="text-emerald-600" />
-            ماركتلي
-          </div>
-          <p>ماركتلي — منصتك المتكاملة لبناء وإدارة متجرك الإلكتروني.</p>
-          <p>© ٢٠٢٦ ماركتلي</p>
+          <BrandLogo size="sm" />
+          <p>سلتك (Sallatak) — منصتك المتكاملة لبناء وإدارة متجرك الإلكتروني.</p>
+          <p>© ٢٠٢٦ سلتك</p>
         </div>
       </footer>
     </main>

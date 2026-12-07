@@ -12,6 +12,8 @@ export interface MerchantStore {
   dialCode: string;
   timezone: string;
   currency: CurrencyCode;
+  status: "active" | "suspended" | "inactive";
+  statusReason: string | null;
   subscriptionStatus: string;
   subscriptionExpiresAt: string | null;
   extraProductSlots: number;

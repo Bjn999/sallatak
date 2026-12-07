@@ -46,17 +46,21 @@ export default async function MerchantDashboardLayout({
   const [{ data: profile }, { data: storeRow }] = await Promise.all([
     supabase
       .from("profiles")
-      .select("full_name")
+      .select("full_name, role")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
       .from("stores")
       .select(
-        "id, name, slug, category, whatsapp, description, country_code, currency, countries(name_ar, dial_code, timezone)"
+        "id, name, slug, category, whatsapp, description, country_code, currency, status, status_reason, countries(name_ar, dial_code, timezone)"
       )
       .eq("owner_id", user.id)
       .maybeSingle(),
   ]);
+
+  if (profile?.role === "admin") {
+    redirect("/admin");
+  }
 
   if (!storeRow) {
     redirect("/onboarding");
@@ -133,6 +137,8 @@ export default async function MerchantDashboardLayout({
     dialCode: country?.dial_code || "967",
     timezone: country?.timezone || "Asia/Aden",
     currency: (storeRow.currency || "YER") as CurrencyCode,
+    status: (storeRow.status || "active") as MerchantStore["status"],
+    statusReason: storeRow.status_reason ?? null,
     subscriptionStatus,
     subscriptionExpiresAt,
     extraProductSlots,

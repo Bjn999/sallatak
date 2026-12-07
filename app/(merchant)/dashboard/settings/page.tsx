@@ -7,7 +7,7 @@ import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PhoneInput } from "@/components/ui/PhoneInput";
-import { Toast, type ToastMessage } from "@/components/ui/toast";
+import { useToast } from "@/components/ui/toast";
 import {
   UpgradePlanModal,
   type SubmittedDeposit,
@@ -55,27 +55,26 @@ type ProductAddonRow = {
   created_at: string;
 };
 
-type TabKey = "store" | "profile" | "subscription";
+type TabKey = "profile" | "store" | "subscription";
 
 function SettingsContent() {
   const searchParams = useSearchParams();
   const { user, store, refreshStore } = useMerchantStore();
+  const toast = useToast();
 
   const initialTab = (() => {
     const t = searchParams.get("tab");
     if (t === "subscription" || t === "profile" || t === "store") return t;
-    return "store";
+    return "profile";
   })();
 
   const [tab, setTab] = useState<TabKey>(initialTab);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(
     () => searchParams.get("upgrade") === "1"
   );
-  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   // بيانات الحساب
   const [fullName, setFullName] = useState(user.fullName);
-  const [profileMsg, setProfileMsg] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
 
   // بيانات المتجر
@@ -96,8 +95,6 @@ function SettingsContent() {
   );
   const [description, setDescription] = useState(store.description);
   const [currency, setCurrency] = useState<CurrencyCode>(store.currency);
-  const [storeMsg, setStoreMsg] = useState("");
-  const [storeErr, setStoreErr] = useState("");
   const [savingStore, setSavingStore] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -109,8 +106,6 @@ function SettingsContent() {
   const [slotSenderName, setSlotSenderName] = useState(user.fullName);
   const [slotSenderPhone, setSlotSenderPhone] = useState(store.whatsapp);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [slotMsg, setSlotMsg] = useState("");
-  const [slotErr, setSlotErr] = useState("");
   const [sendingSlots, setSendingSlots] = useState(false);
 
   useEffect(() => {
@@ -161,7 +156,6 @@ function SettingsContent() {
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     setSavingProfile(true);
-    setProfileMsg("");
     try {
       const db = createClient();
       const { error } = await db
@@ -170,9 +164,9 @@ function SettingsContent() {
         .eq("id", user.id);
       if (error) throw error;
       await refreshStore();
-      setProfileMsg("تم حفظ بيانات الحساب بنجاح.");
+      toast.success("تم حفظ بيانات الملف الشخصي بنجاح.");
     } catch (err: unknown) {
-      setProfileMsg(getErrorMessage(err, "تعذر الحفظ."));
+      toast.error(getErrorMessage(err, "تعذر الحفظ."));
     } finally {
       setSavingProfile(false);
     }
@@ -180,8 +174,6 @@ function SettingsContent() {
 
   async function saveStoreSettings(e: React.FormEvent) {
     e.preventDefault();
-    setStoreMsg("");
-    setStoreErr("");
 
     const phoneCheck = validateLocalPhone(
       whatsappLocal,
@@ -189,7 +181,7 @@ function SettingsContent() {
       countries
     );
     if (!phoneCheck.valid) {
-      setStoreErr(
+      toast.warning(
         phoneCheck.error || "يرجى إدخال رقم واتساب صحيح بدون مفتاح الدولة."
       );
       return;
@@ -218,9 +210,9 @@ function SettingsContent() {
 
       if (error) throw error;
       await refreshStore();
-      setStoreMsg("تم تحديث إعدادات المتجر بنجاح.");
+      toast.success("تم تحديث إعدادات المتجر بنجاح.");
     } catch (err: unknown) {
-      setStoreErr(getErrorMessage(err, "تعذر تحديث إعدادات المتجر."));
+      toast.error(getErrorMessage(err, "تعذر تحديث إعدادات المتجر."));
     } finally {
       setSavingStore(false);
     }
@@ -228,21 +220,19 @@ function SettingsContent() {
 
   async function submitExtraSlotsRequest(e: React.FormEvent) {
     e.preventDefault();
-    setSlotMsg("");
-    setSlotErr("");
 
     if (slotSenderName.trim().length < 2) {
-      setSlotErr("يرجى إدخال اسم المُودِع أو صاحب الحوالة.");
+      toast.warning("يرجى إدخال اسم المُودِع أو صاحب الحوالة.");
       return;
     }
 
     if (slotSenderPhone.trim().length < 6) {
-      setSlotErr("يرجى إدخال رقم الهاتف أو المحفظة المُحوَّل منها.");
+      toast.warning("يرجى إدخال رقم الهاتف أو المحفظة المُحوَّل منها.");
       return;
     }
 
     if (!receiptFile) {
-      setSlotErr("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
+      toast.warning("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
       return;
     }
 
@@ -289,11 +279,11 @@ function SettingsContent() {
         setDeposits((prev) => [created as DepositRow, ...prev]);
       }
       setReceiptFile(null);
-      setSlotMsg(
+      toast.success(
         `تم إرسال طلب إضافة ${requestedSlots} منتجاً إضافياً للمراجعة بنجاح.`
       );
     } catch (err: unknown) {
-      setSlotErr(getErrorMessage(err, "تعذر إرسال الطلب."));
+      toast.error(getErrorMessage(err, "تعذر إرسال الطلب."));
     } finally {
       setSendingSlots(false);
     }
@@ -305,6 +295,7 @@ function SettingsContent() {
         `${window.location.origin}/store/${store.slug}`
       );
       setCopiedLink(true);
+      toast.success("تم نسخ رابط المتجر.");
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       // تجاهل
@@ -323,20 +314,18 @@ function SettingsContent() {
 
   return (
     <AppShell active="/dashboard/settings">
-      <Toast toast={toast} onClose={() => setToast(null)} />
-
       <div className="p-5 pb-24 md:p-9">
         <h1 className="text-3xl font-black">الإعدادات</h1>
         <p className="mt-2 text-sm text-slate-500">
-          أدر بيانات متجرك، السوق المستهدف، العملة، وحسابك واشتراكك.
+          أدر ملفك الشخصي، بيانات متجرك، السوق المستهدف، العملة، واشتراكك.
         </p>
 
         <div className="mt-7 flex flex-wrap gap-2 border-b border-slate-200">
           {(
             [
-              ["store", "إعدادات المتجر", Store],
-              ["subscription", "الاشتراك وحصة المنتجات", CreditCard],
               ["profile", "الملف الشخصي", User],
+              ["store", "إعدادات المتجر", Store],
+              ["subscription", "الاشتراك", CreditCard],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -471,17 +460,6 @@ function SettingsContent() {
                     className="mt-2 w-full rounded-xl border border-slate-200 p-3 outline-emerald-500"
                   />
                 </label>
-
-                {storeErr && (
-                  <p className="md:col-span-2 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">
-                    {storeErr}
-                  </p>
-                )}
-                {storeMsg && (
-                  <p className="md:col-span-2 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">
-                    {storeMsg}
-                  </p>
-                )}
 
                 <div className="md:col-span-2">
                   <Button type="submit" disabled={savingStore}>
@@ -654,17 +632,6 @@ function SettingsContent() {
                     />
                   </label>
 
-                  {slotErr && (
-                    <p className="rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">
-                      {slotErr}
-                    </p>
-                  )}
-                  {slotMsg && (
-                    <p className="rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">
-                      {slotMsg}
-                    </p>
-                  )}
-
                   <Button
                     type="submit"
                     className="w-full"
@@ -800,11 +767,6 @@ function SettingsContent() {
               <p className="mt-2 text-xs text-slate-400">
                 لا يمكن تعديل البريد الإلكتروني من هنا.
               </p>
-              {profileMsg && (
-                <p className="mt-4 text-sm font-bold text-emerald-700">
-                  {profileMsg}
-                </p>
-              )}
               <Button type="submit" disabled={savingProfile} className="mt-6">
                 {savingProfile ? "جارٍ الحفظ..." : "حفظ التعديلات"}
               </Button>
@@ -823,11 +785,7 @@ function SettingsContent() {
         defaultSenderPhone={store.whatsapp}
         onSuccess={(created) => {
           setDeposits((prev) => [created, ...prev]);
-          setToast({
-            id: Date.now(),
-            text: "تم إرسال سند الإيداع بنجاح للمراجعة.",
-            variant: "success",
-          });
+          toast.success("تم إرسال سند الإيداع بنجاح للمراجعة.");
         }}
       />
     </AppShell>

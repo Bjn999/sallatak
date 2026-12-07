@@ -67,7 +67,7 @@ export function StoreProvider({
       db
         .from("stores")
         .select(
-          "id, name, slug, category, whatsapp, description, country_code, currency, countries(name_ar, dial_code, timezone)"
+          "id, name, slug, category, whatsapp, description, country_code, currency, status, status_reason, countries(name_ar, dial_code, timezone)"
         )
         .eq("owner_id", authUser.id)
         .maybeSingle(),
@@ -144,6 +144,8 @@ export function StoreProvider({
         dialCode: country?.dial_code || "967",
         timezone: country?.timezone || "Asia/Aden",
         currency: (storeRow.currency || "YER") as CurrencyCode,
+        status: (storeRow.status || "active") as MerchantStore["status"],
+        statusReason: storeRow.status_reason ?? null,
         subscriptionStatus,
         subscriptionExpiresAt,
         extraProductSlots,

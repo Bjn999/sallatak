@@ -1,5 +1,5 @@
 -- ============================================================================
--- Dukany Full Reference Schema (Up to Update #001)
+-- Sallatak (سلتك) Full Reference Schema
 -- For fresh installations run this file once in Supabase SQL Editor.
 -- For existing databases, run incremental files inside supabase/updates/ in order.
 -- ============================================================================
@@ -30,6 +30,7 @@ $$;
 create table public.profiles (
   id uuid primary key references auth.users on delete cascade,
   full_name text,
+  email text,
   role text not null default 'store_owner' check (role in ('store_owner', 'admin')),
   created_at timestamptz not null default now()
 );
@@ -80,6 +81,9 @@ create table public.stores (
   description text,
   country_code text not null default 'YE' references public.countries(code),
   currency text not null default 'YER' check (currency in ('YER', 'SAR', 'USD', 'UNSPECIFIED')),
+  status text not null default 'active' check (status in ('active', 'suspended', 'inactive')),
+  status_reason text,
+  suspended_at timestamptz,
   is_featured boolean not null default false,
   created_at timestamptz not null default now()
 );
@@ -188,6 +192,16 @@ create table public.contact_messages (
   created_at timestamptz not null default now()
 );
 
+create table public.admin_audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  admin_id uuid references public.profiles(id) on delete set null,
+  action text not null,
+  target_type text not null,
+  target_id uuid,
+  details jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+
 alter table public.profiles enable row level security;
 alter table public.countries enable row level security;
 alter table public.plans enable row level security;
@@ -200,6 +214,7 @@ alter table public.orders enable row level security;
 alter table public.order_returns enable row level security;
 alter table public.deposit_requests enable row level security;
 alter table public.contact_messages enable row level security;
+alter table public.admin_audit_logs enable row level security;
 
 -- Public read policies
 create policy "countries readable" on public.countries for select using (true);

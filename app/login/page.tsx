@@ -3,37 +3,83 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Store } from "lucide-react";
+import { Home } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 
 export default function Login() {
   const router = useRouter();
+  const toast = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
 
-  // Redirect to dashboard if user is already logged in
-  useEffect(() => {
+  async function resolveUserDestination(userId: string) {
     const supabase = createClient();
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", userId)
+      .maybeSingle();
+
+    if (profile?.role === "admin") {
+      return "/admin";
+    }
+
+    const { data: store } = await supabase
+      .from("stores")
+      .select("id")
+      .eq("owner_id", userId)
+      .maybeSingle();
+
+    return store ? "/dashboard" : "/onboarding";
+  }
+
+  // Redirect directly to admin/dashboard/onboarding if already logged in (zero flash)
+  useEffect(() => {
+    let active = true;
+    const supabase = createClient();
+
     supabase.auth.getUser().then(async ({ data: { user } }) => {
+      if (!active) return;
       if (user) {
-        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", user.id).maybeSingle();
-        if (store) {
-          router.replace("/dashboard");
-        } else {
-          router.replace("/onboarding");
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (!active) return;
+        if (profile?.role === "admin") {
+          router.replace("/admin");
+          return;
         }
+
+        const { data: store } = await supabase
+          .from("stores")
+          .select("id")
+          .eq("owner_id", user.id)
+          .maybeSingle();
+
+        if (!active) return;
+        router.replace(store ? "/dashboard" : "/onboarding");
+        return;
       }
+      setCheckingSession(false);
     });
+
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    setMessage("");
 
     try {
       const supabase = createClient();
@@ -44,18 +90,29 @@ export default function Login() {
       if (error) throw error;
       
       if (data.user) {
-        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", data.user.id).maybeSingle();
-        if (store) {
-          router.push("/dashboard");
-        } else {
-          router.push("/onboarding");
-        }
+        const destination = await resolveUserDestination(data.user.id);
+        router.replace(destination);
+        return;
       }
+      setLoading(false);
     } catch (e: unknown) {
-      setMessage(getErrorMessage(e));
-    } finally {
+      toast.error(getErrorMessage(e));
       setLoading(false);
     }
+  }
+
+  if (checkingSession) {
+    return (
+      <main
+        className="grid min-h-screen place-items-center bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-5"
+        dir="rtl"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
+          <p className="text-sm font-bold text-slate-500">جارٍ التحقق من الجلسة...</p>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -65,11 +122,17 @@ export default function Login() {
       <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-teal-200/30 rounded-full blur-3xl pointer-events-none" />
 
       <form onSubmit={submit} className="w-full max-w-md rounded-3xl bg-white/70 backdrop-blur-xl p-8 shadow-2xl shadow-emerald-900/5 ring-1 ring-slate-900/5 relative z-10 transition-all duration-300 hover:shadow-emerald-900/10">
-        <div className="flex items-center gap-2 text-xl font-black">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white">
-            <Store size={20} />
-          </span>
-          ماركتلي
+        <div className="flex items-center justify-between gap-3">
+          <Link href="/" className="inline-block" aria-label="سلتك - الرئيسية">
+            <BrandLogo size="md" />
+          </Link>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition"
+          >
+            <Home size={14} />
+            الرئيسية
+          </Link>
         </div>
         
         <h1 className="mt-8 text-2xl font-black">مرحباً بعودتك</h1>
@@ -104,12 +167,6 @@ export default function Login() {
             dir="ltr"
           />
         </label>
-
-        {message && (
-          <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
-            {message}
-          </p>
-        )}
 
         <Button disabled={loading} className="mt-6 w-full" size="lg">
           {loading ? "جارٍ المعالجة…" : "تسجيل الدخول"}

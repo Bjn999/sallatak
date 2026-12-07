@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Store } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { createClient } from "@/lib/supabase/client";
 
 type Shop = { id: string; name: string; slug: string; category: string; description?: string }; 
@@ -16,6 +16,7 @@ export default function Stores() {
                 const { data } = await createClient()
                     .from("stores")
                     .select("id,name,slug,category,description")
+                    .eq("status", "active")
                     .not("slug", "is", null)
                     .order("is_featured", { ascending: false });
                     
@@ -33,13 +34,13 @@ export default function Stores() {
 
     return <main className="min-h-screen bg-slate-50" dir="rtl">
         <header className="mx-auto flex max-w-6xl items-center justify-between p-5">
-            <Link href="/" className="flex items-center gap-2 text-xl font-black text-emerald-600"><Store />ماركتلي</Link>
+            <Link href="/" aria-label="سلتك - الرئيسية"><BrandLogo size="sm" /></Link>
             <Link href="/register" className="text-sm font-bold text-slate-600">أنشئ متجرك</Link>
         </header>
         
         <section className="mx-auto max-w-6xl px-5 py-12">
             <span className="text-sm font-bold text-emerald-600">اكتشف المتاجر</span>
-            <h1 className="mt-3 text-4xl font-black">كل المتاجر على ماركتلي</h1>
+            <h1 className="mt-3 text-4xl font-black">كل المتاجر على سلتك</h1>
             <p className="mt-3 text-slate-500">تسوّق من المتاجر المحلية واطلب منتجاتك بكل سهولة وسرعة.</p>
             
             {loading ? (

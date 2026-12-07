@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Check, CheckCircle2, Landmark, Sparkles, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 
@@ -39,32 +40,31 @@ function UpgradePlanModalBody({
   defaultSenderPhone = "",
   onSuccess,
 }: Omit<UpgradePlanModalProps, "isOpen">) {
+  const toast = useToast();
   const [senderName, setSenderName] = useState(defaultSenderName);
   const [senderPhone, setSenderPhone] = useState(defaultSenderPhone);
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
 
     const cleanName = senderName.trim();
     const cleanPhone = senderPhone.trim();
 
     if (cleanName.length < 2) {
-      setError("يرجى إدخال اسم المُودِع أو صاحب الحوالة.");
+      toast.warning("يرجى إدخال اسم المُودِع أو صاحب الحوالة.");
       return;
     }
 
     if (cleanPhone.length < 6) {
-      setError("يرجى إدخال رقم الهاتف أو المحفظة المُحوَّل منها.");
+      toast.warning("يرجى إدخال رقم الهاتف أو المحفظة المُحوَّل منها.");
       return;
     }
 
     if (!file) {
-      setError("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
+      toast.warning("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
       return;
     }
 
@@ -120,7 +120,7 @@ function UpgradePlanModalBody({
         onSuccess(created as SubmittedDeposit);
       }
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "حدث خطأ أثناء إرسال طلب الترقية."));
+      toast.error(getErrorMessage(err, "حدث خطأ أثناء إرسال طلب الترقية."));
     } finally {
       setSubmitting(false);
     }
@@ -277,12 +277,6 @@ function UpgradePlanModalBody({
                 />
               </label>
             </div>
-
-            {error && (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-600">
-                {error}
-              </p>
-            )}
 
             <div className="flex items-center gap-3 pt-2">
               <Button

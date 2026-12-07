@@ -5,3 +5,18 @@ html { scroll-behavior: smooth; }
 body { margin: 0; background: #f8fafc; color: #14213d; font-family: Arial, Tahoma, sans-serif; }
 button, input, select { font: inherit; }
 .grid-pattern { background-image: radial-gradient(#dbe4ed 1px, transparent 1px); background-size: 22px 22px; }
+
+@keyframes toast-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-slide-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

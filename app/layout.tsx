@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import { ToastProvider } from "@/components/ui/toast";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ماركتلي | أنشئ متجرك الإلكتروني وأدر تجارتك بسهولة",
+  title: "سلتك (Sallatak) | أنشئ متجرك الإلكتروني وأدر تجارتك بسهولة",
   description:
-    "منصة متكاملة لإنشاء المتاجر الإلكترونية وإدارة المنتجات والمخزون والطلبات والعملاء في مكان واحد.",
+    "سلتك (Sallatak) — منصة متكاملة لإنشاء المتاجر الإلكترونية وإدارة المنتجات والمخزون والطلبات والعملاء في مكان واحد.",
 };
 
 export default function RootLayout({
@@ -12,7 +13,9 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ar" dir="rtl">
-      <body>{children}</body>
+      <body>
+        <ToastProvider>{children}</ToastProvider>
+      </body>
     </html>
   );
 }

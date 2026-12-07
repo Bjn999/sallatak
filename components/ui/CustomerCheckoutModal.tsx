@@ -31,6 +31,8 @@ function readSavedCustomer(storeSlug?: string): SavedCustomerCache | null {
   if (typeof window === "undefined") return null;
   try {
     const keys = [
+      storeSlug ? `sallatak_customer_${storeSlug}` : "",
+      "sallatak_customer_last",
       storeSlug ? `marketly_customer_${storeSlug}` : "",
       "marketly_customer_last",
       storeSlug ? `dukany_customer_${storeSlug}` : "",
@@ -60,9 +62,9 @@ export function saveCustomerToCache(
   try {
     const payload = JSON.stringify(data);
     if (storeSlug) {
-      window.localStorage.setItem(`marketly_customer_${storeSlug}`, payload);
+      window.localStorage.setItem(`sallatak_customer_${storeSlug}`, payload);
     }
-    window.localStorage.setItem("marketly_customer_last", payload);
+    window.localStorage.setItem("sallatak_customer_last", payload);
   } catch {
     // تجاهل
   }

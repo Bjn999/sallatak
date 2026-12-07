@@ -3,38 +3,57 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Store } from "lucide-react";
+import { Home } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 
 export default function Register() {
   const router = useRouter();
+  const toast = useToast();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Redirect to dashboard if user is already logged in
+  // Redirect to admin/dashboard/onboarding if user is already logged in
   useEffect(() => {
+    let active = true;
     const supabase = createClient();
     supabase.auth.getUser().then(async ({ data: { user } }) => {
-      if (user) {
-        const { data: store } = await supabase.from("stores").select("id").eq("owner_id", user.id).maybeSingle();
-        if (store) {
-          router.replace("/dashboard");
-        } else {
-          router.replace("/onboarding");
-        }
+      if (!active || !user) return;
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (!active) return;
+      if (profile?.role === "admin") {
+        router.replace("/admin");
+        return;
       }
+
+      const { data: store } = await supabase
+        .from("stores")
+        .select("id")
+        .eq("owner_id", user.id)
+        .maybeSingle();
+
+      if (!active) return;
+      router.replace(store ? "/dashboard" : "/onboarding");
     });
+
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    setMessage("");
 
     try {
       const supabase = createClient();
@@ -47,9 +66,11 @@ export default function Register() {
         }
       });
       if (error) throw error;
-      setMessage("تحقق من بريدك الإلكتروني لتأكيد الحساب، ثم أكمل إنشاء المتجر.");
+      toast.success("تحقق من بريدك الإلكتروني لتأكيد الحساب، ثم أكمل إنشاء المتجر.", {
+        durationMs: 6500,
+      });
     } catch (e: unknown) {
-      setMessage(getErrorMessage(e));
+      toast.error(getErrorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -58,11 +79,17 @@ export default function Register() {
   return (
     <main className="grid min-h-screen place-items-center bg-slate-50 p-5" dir="rtl">
       <form onSubmit={submit} className="w-full max-w-md rounded-3xl border bg-white p-7 shadow-sm">
-        <div className="flex items-center gap-2 text-xl font-black">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white">
-            <Store size={20} />
-          </span>
-          ماركتلي
+        <div className="flex items-center justify-between gap-3">
+          <Link href="/" className="inline-block" aria-label="سلتك - الرئيسية">
+            <BrandLogo size="md" />
+          </Link>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition"
+          >
+            <Home size={14} />
+            الرئيسية
+          </Link>
         </div>
         
         <h1 className="mt-8 text-2xl font-black">ابدأ متجرك اليوم</h1>
@@ -102,12 +129,6 @@ export default function Register() {
             dir="ltr"
           />
         </label>
-
-        {message && (
-          <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
-            {message}
-          </p>
-        )}
 
         <Button disabled={loading} className="mt-6 w-full" size="lg">
           {loading ? "جارٍ المعالجة…" : "إنشاء الحساب"}

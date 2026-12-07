@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
+  Ban,
   LayoutDashboard,
   MessageCircle,
   Minus,
@@ -54,6 +55,7 @@ type StoreInfo = {
   whatsapp: string;
   description: string | null;
   currency: string;
+  status: string;
   owner_id: string;
   dial_code: string;
 };
@@ -81,7 +83,7 @@ export default function PublicStorePage() {
           db
             .from("stores")
             .select(
-              "id, name, slug, category, whatsapp, description, currency, owner_id, countries(dial_code)"
+              "id, name, slug, category, whatsapp, description, currency, status, owner_id, countries(dial_code)"
             )
             .eq("slug", slug)
             .single(),
@@ -113,9 +115,24 @@ export default function PublicStorePage() {
           whatsapp: storeData.whatsapp,
           description: storeData.description,
           currency: storeData.currency || "YER",
+          status: storeData.status || "active",
           owner_id: storeData.owner_id,
           dial_code: countryObj?.dial_code || "967",
         });
+
+        // التحقق الآمن عبر getUser() لإظهار زر لوحة التحكم لصاحب المتجر فقط
+        const {
+          data: { user },
+        } = await db.auth.getUser();
+        if (user && user.id === storeData.owner_id) {
+          setIsOwner(true);
+        }
+
+        // إذا كان المتجر موقوفاً أو غير نشط، لا نعرض منتجاته للزوار
+        if ((storeData.status || "active") !== "active") {
+          setProducts([]);
+          return;
+        }
 
         // استدعاء RPC العامة التي تخفي المنتجات ما بعد الـ 50 تلقائياً عند انتهاء الاشتراك
         const { data: list } = await db.rpc("get_public_store_products", {
@@ -146,14 +163,6 @@ export default function PublicStorePage() {
               image_url: p.image_url ?? null,
             }))
           );
-        }
-
-        // التحقق الآمن عبر getUser() لإظهار زر لوحة التحكم لصاحب المتجر فقط
-        const {
-          data: { user },
-        } = await db.auth.getUser();
-        if (user && user.id === storeData.owner_id) {
-          setIsOwner(true);
         }
       } catch (err) {
         console.error(err);
@@ -324,11 +333,37 @@ export default function PublicStorePage() {
         <Store size={48} className="text-slate-300" />
         <h1 className="text-2xl font-black text-slate-800">المتجر غير موجود</h1>
         <p className="text-sm text-slate-500">
-          تأكد من صحة الرابط أو تصفّح المتاجر المتاحة على ماركتلي.
+          تأكد من صحة الرابط أو تصفّح المتاجر المتاحة على سلتك.
         </p>
         <Button asChild>
           <Link href="/stores">تصفح المتاجر</Link>
         </Button>
+      </main>
+    );
+  }
+
+  if (store.status !== "active") {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center" dir="rtl">
+        <div className="grid h-16 w-16 place-items-center rounded-2xl bg-rose-50 text-rose-500">
+          <Ban size={34} />
+        </div>
+        <h1 className="text-2xl font-black text-slate-800">
+          هذا المتجر موقوف مؤقتاً
+        </h1>
+        <p className="max-w-md text-sm leading-6 text-slate-500">
+          عذراً، متجر <b>{store.name}</b> غير متاح للطلب حالياً. يمكنك تصفّح المتاجر الأخرى على سلتك.
+        </p>
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
+          <Button asChild>
+            <Link href="/stores">تصفح المتاجر</Link>
+          </Button>
+          {isOwner && (
+            <Button variant="outline" asChild>
+              <Link href="/dashboard">الذهاب للوحة التحكم</Link>
+            </Button>
+          )}
+        </div>
       </main>
     );
   }

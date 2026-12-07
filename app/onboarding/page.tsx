@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Store } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { PhoneInput } from "@/components/ui/PhoneInput";
+import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { CURRENCIES, DEFAULT_CURRENCY, type CurrencyCode } from "@/lib/currency";
 import {
@@ -28,34 +29,53 @@ const categories = [
 
 export default function Onboarding() {
   const router = useRouter();
+  const toast = useToast();
   const [name, setName] = useState("");
   const [whatsappDialCode, setWhatsappDialCode] = useState("967");
   const [whatsappLocal, setWhatsappLocal] = useState("");
   const [category, setCategory] = useState(categories[0]);
   const [countries, setCountries] = useState<CountryPhoneOption[]>(FALLBACK_COUNTRIES);
   const [currency, setCurrency] = useState<CurrencyCode>(DEFAULT_CURRENCY);
-  const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(false);
+  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
+    let active = true;
     const supabase = createClient();
 
     async function init() {
       const {
         data: { user },
       } = await supabase.auth.getUser();
+      if (!active) return;
+
       if (!user) {
         router.replace("/login");
         return;
       }
 
-      // إذا كان لديه متجر بالفعل، وجّهه مباشرة للوحة التحكم
-      const { data: existingStore } = await supabase
-        .from("stores")
-        .select("id")
-        .eq("owner_id", user.id)
-        .maybeSingle();
+      const [{ data: profile }, { data: existingStore }] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("stores")
+          .select("id")
+          .eq("owner_id", user.id)
+          .maybeSingle(),
+      ]);
 
+      if (!active) return;
+
+      // مدير النظام لا ينشئ متجراً بل يتوجه مباشرة للوحة الإدارة بدون أي وميض
+      if (profile?.role === "admin") {
+        router.replace("/admin");
+        return;
+      }
+
+      // إذا كان لديه متجر بالفعل، وجّهه مباشرة للوحة التحكم
       if (existingStore) {
         router.replace("/dashboard");
         return;
@@ -67,17 +87,23 @@ export default function Onboarding() {
         .eq("is_active", true)
         .order("sort_order", { ascending: true });
 
+      if (!active) return;
+
       if (countriesData && countriesData.length > 0) {
         setCountries(countriesData as CountryPhoneOption[]);
       }
+
+      setChecking(false);
     }
 
     init();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    setMsg("");
 
     const phoneCheck = validateLocalPhone(
       whatsappLocal,
@@ -85,7 +111,9 @@ export default function Onboarding() {
       countries
     );
     if (!phoneCheck.valid) {
-      setMsg(phoneCheck.error || "يرجى إدخال رقم واتساب صحيح بدون مفتاح الدولة.");
+      toast.warning(
+        phoneCheck.error || "يرجى إدخال رقم واتساب صحيح بدون مفتاح الدولة."
+      );
       return;
     }
 
@@ -131,10 +159,24 @@ export default function Onboarding() {
 
       throw lastError || new Error("تعذر إنشاء المتجر، حاول مرة أخرى.");
     } catch (e: unknown) {
-      setMsg(getErrorMessage(e));
+      toast.error(getErrorMessage(e));
     } finally {
       setLoading(false);
     }
+  }
+
+  if (checking) {
+    return (
+      <main
+        className="grid min-h-screen place-items-center bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-5"
+        dir="rtl"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
+          <p className="text-sm font-bold text-slate-500">جارٍ التحقق...</p>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -149,12 +191,7 @@ export default function Onboarding() {
         onSubmit={save}
         className="mx-auto mt-10 max-w-2xl rounded-3xl bg-white/80 backdrop-blur-xl p-8 shadow-2xl shadow-emerald-900/5 ring-1 ring-slate-900/5 relative z-10 md:p-10"
       >
-        <div className="flex items-center gap-2 text-xl font-black">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-white">
-            <Store size={20} />
-          </span>
-          ماركتلي
-        </div>
+        <BrandLogo size="md" />
 
         <span className="mt-8 block text-sm font-bold text-emerald-600">
           الخطوة الأخيرة
@@ -236,12 +273,6 @@ export default function Onboarding() {
             </select>
           </label>
         </div>
-
-        {msg && (
-          <p className="mt-4 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">
-            {msg}
-          </p>
-        )}
 
         <Button disabled={loading} className="mt-7 w-full" size="lg">
           {loading ? "جارٍ الإنشاء…" : "إنشاء المتجر والدخول للوحة التحكم"}
