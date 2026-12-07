@@ -4,22 +4,36 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
+  ArrowUpDown,
   Ban,
+  CheckCircle2,
+  Eye,
   LayoutDashboard,
   MessageCircle,
   Minus,
   Package,
   Plus,
+  Search,
+  Share2,
   ShoppingBag,
+  Sparkles,
   Store,
+  Trash2,
+  Zap,
   X,
 } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import {
   CustomerCheckoutModal,
   saveCustomerToCache,
   type CheckoutCustomerData,
 } from "@/components/ui/CustomerCheckoutModal";
+import {
+  ProductQuickViewModal,
+  type StorefrontProduct,
+} from "@/components/store/ProductQuickViewModal";
 import { createClient } from "@/lib/supabase/client";
 import {
   formatCurrencyTotals,
@@ -27,7 +41,6 @@ import {
   groupTotalsByCurrency,
   isUnspecifiedCurrency,
   resolveProductCurrency,
-  type ProductCurrencyCode,
 } from "@/lib/currency";
 import {
   COUNTRIES_SELECT_FIELDS,
@@ -36,16 +49,6 @@ import {
   type CountryPhoneOption,
 } from "@/lib/phone";
 import { getErrorMessage } from "@/lib/utils";
-
-type StoreProduct = {
-  id: string;
-  name: string;
-  price: number;
-  currency: ProductCurrencyCode;
-  stock: number;
-  description: string | null;
-  image_url: string | null;
-};
 
 type StoreInfo = {
   id: string;
@@ -60,12 +63,17 @@ type StoreInfo = {
   dial_code: string;
 };
 
+type AvailabilityFilter = "all" | "in_stock";
+type SortOption = "newest" | "price_asc" | "price_desc";
+
 export default function PublicStorePage() {
   const { slug } = useParams<{ slug: string }>();
+  const toast = useToast();
 
   const [store, setStore] = useState<StoreInfo | null>(null);
-  const [countries, setCountries] = useState<CountryPhoneOption[]>(FALLBACK_COUNTRIES);
-  const [products, setProducts] = useState<StoreProduct[]>([]);
+  const [countries, setCountries] =
+    useState<CountryPhoneOption[]>(FALLBACK_COUNTRIES);
+  const [products, setProducts] = useState<StorefrontProduct[]>([]);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -74,25 +82,33 @@ export default function PublicStorePage() {
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  // أدوات التصفح التفاعلية (بحث + فلتر + ترتيب + معاينة سريعة)
+  const [searchQuery, setSearchQuery] = useState("");
+  const [availability, setAvailability] = useState<AvailabilityFilter>("all");
+  const [sortBy, setSortBy] = useState<SortOption>("newest");
+  const [quickViewProduct, setQuickViewProduct] =
+    useState<StorefrontProduct | null>(null);
+
   useEffect(() => {
     async function loadStore() {
       try {
         const db = createClient();
 
-        const [{ data: storeData }, { data: countriesData }] = await Promise.all([
-          db
-            .from("stores")
-            .select(
-              "id, name, slug, category, whatsapp, description, currency, status, owner_id, countries(dial_code)"
-            )
-            .eq("slug", slug)
-            .single(),
-          db
-            .from("countries")
-            .select(COUNTRIES_SELECT_FIELDS)
-            .eq("is_active", true)
-            .order("sort_order", { ascending: true }),
-        ]);
+        const [{ data: storeData }, { data: countriesData }] =
+          await Promise.all([
+            db
+              .from("stores")
+              .select(
+                "id, name, slug, category, whatsapp, description, currency, status, owner_id, countries(dial_code)"
+              )
+              .eq("slug", slug)
+              .single(),
+            db
+              .from("countries")
+              .select(COUNTRIES_SELECT_FIELDS)
+              .eq("is_active", true)
+              .order("sort_order", { ascending: true }),
+          ]);
 
         if (countriesData && countriesData.length > 0) {
           setCountries(countriesData as CountryPhoneOption[]);
@@ -120,7 +136,6 @@ export default function PublicStorePage() {
           dial_code: countryObj?.dial_code || "967",
         });
 
-        // التحقق الآمن عبر getUser() لإظهار زر لوحة التحكم لصاحب المتجر فقط
         const {
           data: { user },
         } = await db.auth.getUser();
@@ -128,18 +143,19 @@ export default function PublicStorePage() {
           setIsOwner(true);
         }
 
-        // إذا كان المتجر موقوفاً أو غير نشط، لا نعرض منتجاته للزوار
         if ((storeData.status || "active") !== "active") {
           setProducts([]);
           return;
         }
 
-        // استدعاء RPC العامة التي تخفي المنتجات ما بعد الـ 50 تلقائياً عند انتهاء الاشتراك
         const { data: list } = await db.rpc("get_public_store_products", {
           p_store_slug: slug,
         });
 
         if (Array.isArray(list)) {
+          const nowMs = Date.now();
+          const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
           type RawPublicProduct = {
             id: string;
             name: string;
@@ -148,20 +164,31 @@ export default function PublicStorePage() {
             stock?: number | null;
             description?: string | null;
             image_url?: string | null;
+            created_at?: string | null;
           };
           setProducts(
-            (list as RawPublicProduct[]).map((p) => ({
-              id: p.id,
-              name: p.name,
-              price: Number(p.price),
-              currency: resolveProductCurrency(
-                storeData.currency || "YER",
-                p.currency
-              ),
-              stock: Number(p.stock ?? 0),
-              description: p.description ?? null,
-              image_url: p.image_url ?? null,
-            }))
+            (list as RawPublicProduct[]).map((p) => {
+              const createdMs = p.created_at
+                ? new Date(p.created_at).getTime()
+                : 0;
+              return {
+                id: p.id,
+                name: p.name,
+                price: Number(p.price),
+                currency: resolveProductCurrency(
+                  storeData.currency || "YER",
+                  p.currency
+                ),
+                stock: Number(p.stock ?? 0),
+                description: p.description ?? null,
+                image_url: p.image_url ?? null,
+                created_at: p.created_at ?? null,
+                isNew:
+                  createdMs > 0 &&
+                  !Number.isNaN(createdMs) &&
+                  nowMs - createdMs <= sevenDaysMs,
+              };
+            })
           );
         }
       } catch (err) {
@@ -174,8 +201,8 @@ export default function PublicStorePage() {
     if (slug) loadStore();
   }, [slug]);
 
-  const changeQty = (product: StoreProduct, delta: number) => {
-    if (product.stock <= 0) return;
+  const changeQty = (product: StorefrontProduct, delta: number) => {
+    if (product.stock <= 0 && delta > 0) return;
     setCart((prev) => {
       const current = prev[product.id] || 0;
       const next = Math.max(0, current + delta);
@@ -188,35 +215,98 @@ export default function PublicStorePage() {
     });
   };
 
+  const handleQuickViewAdd = (
+    product: StorefrontProduct,
+    qtyToAdd: number
+  ) => {
+    changeQty(product, qtyToAdd);
+    toast.success(`تمت إضافة "${product.name}" إلى السلة.`);
+  };
+
+  const removeFromCart = (productId: string) => {
+    setCart((prev) => {
+      const copy = { ...prev };
+      delete copy[productId];
+      return copy;
+    });
+  };
+
+  const handleShareStore = async () => {
+    if (!store) return;
+    const shareUrl = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: store.name,
+          text:
+            store.description ||
+            `تسوّق الآن من متجر ${store.name} على منصة سلتك`,
+          url: shareUrl,
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      toast.success("تم نسخ رابط المتجر للمشاركة.");
+    } catch {
+      // تجاهل إلغاء المشاركة
+    }
+  };
+
+  const inStockCount = useMemo(
+    () => products.filter((p) => p.stock > 0).length,
+    [products]
+  );
+
+  const displayedProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = products.filter((p) => {
+      if (availability === "in_stock" && p.stock <= 0) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.description || "").toLowerCase().includes(q)
+      );
+    });
+
+    if (sortBy === "price_asc") {
+      return [...list].sort((a, b) => a.price - b.price);
+    }
+    if (sortBy === "price_desc") {
+      return [...list].sort((a, b) => b.price - a.price);
+    }
+    return list;
+  }, [products, searchQuery, availability, sortBy]);
+
   const cartCount = useMemo(
     () => Object.values(cart).reduce((sum, qty) => sum + qty, 0),
     [cart]
   );
 
+  const cartItems = useMemo(
+    () => products.filter((p) => (cart[p.id] || 0) > 0),
+    [products, cart]
+  );
+
   const cartTotalsFormatted = useMemo(() => {
-    const selectedItems = products
-      .filter((p) => (cart[p.id] || 0) > 0)
-      .map((p) => ({
-        price: p.price,
-        quantity: cart[p.id],
-        currency: p.currency,
-      }));
+    const selectedItems = cartItems.map((p) => ({
+      price: p.price,
+      quantity: cart[p.id],
+      currency: p.currency,
+    }));
     const grouped = groupTotalsByCurrency(
       selectedItems,
       store?.currency || "YER"
     );
     return formatCurrencyTotals(grouped, store?.currency || "YER");
-  }, [cart, products, store?.currency]);
+  }, [cart, cartItems, store?.currency]);
 
   async function handleCheckoutSubmit(customerData: CheckoutCustomerData) {
     if (!store) return;
 
-    const payloadItems = products
-      .filter((p) => (cart[p.id] || 0) > 0)
-      .map((p) => ({
-        product_id: p.id,
-        quantity: cart[p.id],
-      }));
+    const payloadItems = cartItems.map((p) => ({
+      product_id: p.id,
+      quantity: cart[p.id],
+    }));
 
     if (payloadItems.length === 0) {
       setCheckoutError("السلة فارغة.");
@@ -241,7 +331,6 @@ export default function PublicStorePage() {
         throw new Error(error.message || "تعذر إتمام الطلب، حاول مرة أخرى.");
       }
 
-      // حفظ بيانات العميل محلياً لتعبئتها تلقائياً في طلباته القادمة
       saveCustomerToCache(
         {
           name: customerData.name,
@@ -265,10 +354,9 @@ export default function PublicStorePage() {
       const verifiedCustomerPhone = formatDisplayPhone(
         orderResult?.customer_phone || customerData.phone
       );
-      const storeWhatsapp = String(orderResult?.store_whatsapp || store.whatsapp).replace(
-        /\D/g,
-        ""
-      );
+      const storeWhatsapp = String(
+        orderResult?.store_whatsapp || store.whatsapp
+      ).replace(/\D/g, "");
 
       const linesText = verifiedItems
         .map((item) => {
@@ -308,6 +396,7 @@ export default function PublicStorePage() {
       setCart({});
       setCheckoutOpen(false);
       setCartOpen(false);
+      toast.success(`تم تسجيل طلبك ${orderCode} بنجاح!`);
       window.open(whatsappUrl, "_blank");
     } catch (err: unknown) {
       setCheckoutError(getErrorMessage(err, "حدث خطأ أثناء إرسال الطلب."));
@@ -318,10 +407,15 @@ export default function PublicStorePage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#fffdfb]" dir="rtl">
+      <div
+        className="flex min-h-screen items-center justify-center bg-[#f9fbfa]"
+        dir="rtl"
+      >
         <div className="flex flex-col items-center gap-3">
           <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
-          <p className="text-sm font-bold text-slate-500">جاري تحميل المتجر...</p>
+          <p className="text-sm font-bold text-slate-500">
+            جارٍ تجهيز المتجر...
+          </p>
         </div>
       </div>
     );
@@ -329,7 +423,10 @@ export default function PublicStorePage() {
 
   if (!store) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center" dir="rtl">
+      <main
+        className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center"
+        dir="rtl"
+      >
         <Store size={48} className="text-slate-300" />
         <h1 className="text-2xl font-black text-slate-800">المتجر غير موجود</h1>
         <p className="text-sm text-slate-500">
@@ -344,7 +441,10 @@ export default function PublicStorePage() {
 
   if (store.status !== "active") {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center" dir="rtl">
+      <main
+        className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center"
+        dir="rtl"
+      >
         <div className="grid h-16 w-16 place-items-center rounded-2xl bg-rose-50 text-rose-500">
           <Ban size={34} />
         </div>
@@ -352,7 +452,8 @@ export default function PublicStorePage() {
           هذا المتجر موقوف مؤقتاً
         </h1>
         <p className="max-w-md text-sm leading-6 text-slate-500">
-          عذراً، متجر <b>{store.name}</b> غير متاح للطلب حالياً. يمكنك تصفّح المتاجر الأخرى على سلتك.
+          عذراً، متجر <b>{store.name}</b> غير متاح للطلب حالياً. يمكنك تصفّح
+          المتاجر الأخرى على سلتك.
         </p>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
           <Button asChild>
@@ -368,179 +469,458 @@ export default function PublicStorePage() {
     );
   }
 
+  const storeInitial = store.name.trim().charAt(0) || "م";
+  const cleanStoreWhatsapp = store.whatsapp.replace(/\D/g, "");
+  const directWhatsappUrl = cleanStoreWhatsapp
+    ? `https://wa.me/${cleanStoreWhatsapp}?text=${encodeURIComponent(
+        `مرحباً ${store.name}، لدي استفسار بخصوص منتجاتكم.`
+      )}`
+    : null;
+
   return (
-    <main className="min-h-screen bg-[#fffdfb]" dir="rtl">
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-100 bg-white/95 px-5 py-4 backdrop-blur md:px-12">
-        <div className="flex items-center gap-2.5 font-black text-slate-900">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-600 text-white shadow-sm">
-            <Store size={18} />
-          </span>
-          <span>{store.name}</span>
-        </div>
+    <main className="flex min-h-screen flex-col bg-[#f8faf9]" dir="rtl">
+      {/* الشريط العلوي المثبّت */}
+      <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 md:px-8">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 text-base font-black text-white shadow-sm shadow-emerald-600/20">
+              {storeInitial}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-black text-slate-900 sm:text-base">
+                {store.name}
+              </p>
+              <p className="truncate text-[11px] font-bold text-emerald-700">
+                {store.category}
+              </p>
+            </div>
+          </div>
 
-        <div className="flex items-center gap-3">
-          {isOwner && (
-            <Link
-              href="/dashboard"
-              className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition"
-            >
-              <LayoutDashboard size={15} />
-              <span className="hidden sm:inline">لوحة التحكم</span>
-            </Link>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setCartOpen(true)}
-            className="relative flex items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-white hover:bg-slate-800 transition cursor-pointer"
-          >
-            <ShoppingBag size={18} />
-            <span className="hidden text-xs font-bold sm:inline">السلة</span>
-            {cartCount > 0 && (
-              <span className="absolute -left-2 -top-2 grid h-5 min-w-5 place-items-center rounded-full bg-emerald-500 px-1 text-[10px] font-black text-white">
-                {cartCount}
-              </span>
+          <div className="flex items-center gap-2">
+            {isOwner && (
+              <Link
+                href="/dashboard"
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition"
+              >
+                <LayoutDashboard size={15} />
+                <span className="hidden sm:inline">لوحة التحكم</span>
+              </Link>
             )}
-          </button>
+
+            <button
+              type="button"
+              onClick={handleShareStore}
+              className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer sm:w-auto sm:px-3 sm:flex sm:items-center sm:gap-1.5"
+              title="مشاركة رابط المتجر"
+            >
+              <Share2 size={16} />
+              <span className="hidden text-xs font-bold sm:inline">مشاركة</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="relative flex items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-white shadow-sm hover:bg-slate-800 transition cursor-pointer"
+            >
+              <ShoppingBag size={18} />
+              <span className="hidden text-xs font-bold sm:inline">السلة</span>
+              {cartCount > 0 && (
+                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-emerald-500 px-1.5 text-[10px] font-black text-white">
+                  {cartCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
-      <section className="mx-auto max-w-6xl px-5 py-10 md:px-10 md:py-14">
-        <div className="rounded-3xl bg-gradient-to-l from-emerald-50 via-teal-50/70 to-amber-50/40 p-8 md:p-12 border border-emerald-100/70">
-          <span className="inline-block rounded-full bg-white px-3 py-1 text-xs font-bold text-emerald-700 shadow-xs">
-            {store.category}
-          </span>
-          <h1 className="mt-4 text-3xl font-black text-slate-900 md:text-4xl">
-            {store.name}
-          </h1>
-          {store.description && (
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-600 md:text-base">
-              {store.description}
-            </p>
-          )}
-        </div>
+      {/* واجهة المتجر الترحيبية (Hero) */}
+      <section className="relative overflow-hidden bg-gradient-to-bl from-slate-900 via-emerald-950 to-teal-950 text-white">
+        {/* زخارف ضوئية ناعمة */}
+        <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-emerald-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 right-10 h-72 w-72 rounded-full bg-teal-400/15 blur-3xl" />
 
-        <div className="mt-10 flex items-end justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-black text-slate-900">منتجاتنا</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              أضف منتجاتك إلى السلة ثم أرسل طلبك مباشرة عبر واتساب.
-            </p>
+        <div className="relative mx-auto max-w-7xl px-4 pb-16 pt-10 md:px-8 md:pb-20 md:pt-14">
+          <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+            <div className="max-w-2xl">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  مفتوح للطلب الآن
+                </span>
+                <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-bold text-slate-200">
+                  {store.category}
+                </span>
+              </div>
+
+              <h1 className="mt-4 text-3xl font-black tracking-tight text-white md:text-5xl">
+                {store.name}
+              </h1>
+
+              <p className="mt-3 text-sm leading-7 text-slate-200/90 md:text-base">
+                {store.description ||
+                  "مرحباً بك في متجرنا! تصفّح أحدث المنتجات المختارة بعناية، أضف ما يعجبك إلى السلة، وأرسل طلبك بكل سهولة خلال ثوانٍ."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {directWhatsappUrl && (
+                <a
+                  href={directWhatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-950/30 hover:bg-emerald-400 transition sm:text-sm"
+                >
+                  <MessageCircle size={17} />
+                  تواصل عبر واتساب
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={handleShareStore}
+                className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:text-sm"
+              >
+                <Share2 size={16} />
+                مشاركة المتجر
+              </button>
+            </div>
           </div>
+        </div>
+      </section>
+
+      {/* شريط المزايا والثقة المتداخل مع الهيرو */}
+      <div className="relative z-10 mx-auto -mt-8 w-full max-w-7xl px-4 md:px-8">
+        <div className="grid grid-cols-3 gap-2.5 rounded-3xl border border-slate-200/80 bg-white p-3.5 shadow-lg shadow-slate-900/5 sm:gap-4 sm:p-5">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
+              <Package size={19} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black text-slate-900 sm:text-sm">
+                {inStockCount} منتج متوفر
+              </p>
+              <p className="hidden text-[11px] text-slate-400 sm:block">
+                تشكيلة محدثة وجاهزة للطلب
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-600">
+              <Zap size={19} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black text-slate-900 sm:text-sm">
+                طلب سريع وفوري
+              </p>
+              <p className="hidden text-[11px] text-slate-400 sm:block">
+                أضف للسلة وأكّد بضغطة زر
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
+              <MessageCircle size={19} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black text-slate-900 sm:text-sm">
+                تواصل مباشر
+              </p>
+              <p className="hidden text-[11px] text-slate-400 sm:block">
+                رد سريع من صاحب المتجر عبر واتساب
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* قسم الكتالوج والمنتجات */}
+      <section className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-8 md:px-8 md:pt-10">
+        {/* شريط البحث والفلترة والترتيب */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/70 bg-white p-3.5 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative flex-1 lg:max-w-md">
+            <Search
+              size={17}
+              className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ابحث عن منتج بالاسم أو الوصف..."
+              className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pr-10 pl-9 text-sm outline-none focus:border-emerald-500 focus:bg-white transition"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute left-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-600 cursor-pointer"
+                aria-label="مسح البحث"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setAvailability("all")}
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                  availability === "all"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                الكل ({products.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvailability("in_stock")}
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                  availability === "in_stock"
+                    ? "bg-white text-emerald-700 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                المتوفر فقط ({inStockCount})
+              </button>
+            </div>
+
+            <div className="relative flex items-center">
+              <ArrowUpDown
+                size={14}
+                className="pointer-events-none absolute right-3 text-slate-400"
+              />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                className="h-9 rounded-xl border border-slate-200 bg-white pr-8 pl-3 text-xs font-bold text-slate-700 outline-emerald-500 cursor-pointer"
+                aria-label="ترتيب المنتجات"
+              >
+                <option value="newest">الأحدث أولاً</option>
+                <option value="price_asc">السعر: الأقل للأعلى</option>
+                <option value="price_desc">السعر: الأعلى للأقل</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* عنوان النتائج */}
+        <div className="mt-7 flex items-center justify-between">
+          <h2 className="text-xl font-black text-slate-900 sm:text-2xl">
+            {searchQuery.trim()
+              ? `نتائج البحث عن "${searchQuery.trim()}"`
+              : "تشكيلة المنتجات"}
+          </h2>
           <span className="text-xs font-bold text-slate-400">
-            {products.length} منتج
+            عرض {displayedProducts.length} من {products.length}
           </span>
         </div>
 
-        <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {products.length > 0 ? (
-            products.map((p) => {
+        {/* شبكة المنتجات العصرية (عمودان في الجوال، 3 في التابلت، 4 في الشاشات الكبيرة) */}
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
+          {displayedProducts.length > 0 ? (
+            displayedProducts.map((p) => {
               const isOutOfStock = p.stock <= 0;
+              const isLowStock = p.stock > 0 && p.stock <= 5;
               const inCart = cart[p.id] || 0;
 
               return (
-                <div
+                <article
                   key={p.id}
-                  className={`relative overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition ${
+                  className={`group flex flex-col overflow-hidden rounded-2xl border bg-white transition-all duration-300 ${
                     isOutOfStock
-                      ? "border-slate-200/80"
-                      : "border-slate-100 hover:shadow-md"
+                      ? "border-slate-200/80 opacity-85"
+                      : "border-slate-200/70 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-xl hover:shadow-emerald-950/5"
                   }`}
                 >
-                  <div className="relative h-44 w-full overflow-hidden rounded-xl bg-slate-50">
+                  {/* منطقة الصورة القابلة للنقر للمعاينة السريعة */}
+                  <div
+                    onClick={() => setQuickViewProduct(p)}
+                    className="relative aspect-[4/3] w-full cursor-pointer overflow-hidden bg-gradient-to-br from-slate-50 to-emerald-50/40"
+                  >
                     {p.image_url ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
                         src={p.image_url}
                         alt={p.name}
-                        className={`h-full w-full object-cover ${
-                          isOutOfStock ? "opacity-50 grayscale-[40%]" : ""
+                        className={`h-full w-full object-cover transition-transform duration-500 ${
+                          isOutOfStock
+                            ? "opacity-50 grayscale-[45%]"
+                            : "group-hover:scale-105"
                         }`}
                       />
                     ) : (
-                      <div
-                        className={`grid h-full w-full place-items-center bg-emerald-50/50 text-emerald-300 ${
-                          isOutOfStock ? "opacity-50" : ""
-                        }`}
-                      >
-                        <Package size={44} />
+                      <div className="grid h-full w-full place-items-center text-emerald-300/80">
+                        <Package size={42} />
                       </div>
                     )}
 
-                    {/* ختم مائل عند نفاد المخزون */}
+                    {/* شارات أعلى اليمين */}
+                    <div className="absolute top-2.5 right-2.5 flex flex-col gap-1">
+                      {p.isNew && !isOutOfStock && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10px] font-black text-white shadow-xs">
+                          <Sparkles size={10} /> جديد
+                        </span>
+                      )}
+                      {isLowStock && (
+                        <span className="rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[10px] font-black text-white shadow-xs">
+                          باقي {p.stock}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* زر معاينة سريعة أعلى اليسار */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setQuickViewProduct(p);
+                      }}
+                      className="absolute top-2.5 left-2.5 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-slate-700 shadow-sm backdrop-blur opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-emerald-600 hover:text-white transition cursor-pointer"
+                      title="عرض تفاصيل المنتج"
+                      aria-label="عرض تفاصيل المنتج"
+                    >
+                      <Eye size={15} />
+                    </button>
+
+                    {/* ختم منتهي الكمية */}
                     {isOutOfStock && (
                       <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/15">
-                        <span className="-rotate-12 rounded-xl border-2 border-rose-600 bg-rose-600/95 px-5 py-1.5 text-sm font-black tracking-wide text-white shadow-lg">
+                        <span className="-rotate-12 rounded-xl border-2 border-rose-600 bg-rose-600/95 px-3.5 py-1 text-xs font-black text-white shadow-lg sm:text-sm">
                           منتهي الكمية
                         </span>
                       </div>
                     )}
                   </div>
 
-                  <h3 className="mt-4 font-black text-slate-900">{p.name}</h3>
-                  <p className="mt-1 line-clamp-2 min-h-[2rem] text-xs leading-5 text-slate-500">
-                    {p.description || "منتج متوفر للطلب عبر واتساب"}
-                  </p>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-50 pt-3">
+                  {/* تفاصيل البطاقة */}
+                  <div className="flex flex-1 flex-col justify-between p-3 sm:p-4">
                     <div>
-                      <b className="text-base font-black text-emerald-600">
-                        {formatPrice(p.price, p.currency)}
-                      </b>
+                      <button
+                        type="button"
+                        onClick={() => setQuickViewProduct(p)}
+                        className="text-right font-black text-slate-900 text-sm sm:text-base line-clamp-1 hover:text-emerald-700 transition cursor-pointer"
+                      >
+                        {p.name}
+                      </button>
+                      <p className="mt-1 line-clamp-2 min-h-[2rem] text-[11px] leading-4 text-slate-500 sm:text-xs sm:leading-5">
+                        {p.description || "اضغط لعرض التفاصيل والطلب السريع"}
+                      </p>
                     </div>
 
-                    {isOutOfStock ? (
-                      <Button size="sm" variant="outline" disabled>
-                        غير متوفر
-                      </Button>
-                    ) : inCart > 0 ? (
-                      <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-1">
-                        <button
-                          type="button"
-                          onClick={() => changeQty(p, -1)}
-                          className="grid h-7 w-7 place-items-center rounded-lg bg-white text-slate-700 shadow-xs hover:bg-slate-100 cursor-pointer"
-                        >
-                          <Minus size={14} />
-                        </button>
-                        <span className="min-w-5 text-center text-xs font-black text-emerald-800">
-                          {inCart}
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                      <div className="min-w-0">
+                        <b className="block truncate text-sm font-black text-emerald-700 sm:text-base">
+                          {formatPrice(p.price, p.currency)}
+                        </b>
+                      </div>
+
+                      {isOutOfStock ? (
+                        <span className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-[11px] font-bold text-slate-400">
+                          غير متوفر
                         </span>
+                      ) : inCart > 0 ? (
+                        <div className="flex items-center gap-1.5 rounded-xl bg-emerald-50 p-1 ring-1 ring-emerald-200/70">
+                          <button
+                            type="button"
+                            onClick={() => changeQty(p, -1)}
+                            className="grid h-7 w-7 place-items-center rounded-lg bg-white text-slate-700 shadow-xs hover:bg-slate-100 cursor-pointer"
+                            aria-label="إنقاص الكمية"
+                          >
+                            <Minus size={13} />
+                          </button>
+                          <span className="min-w-5 text-center text-xs font-black text-emerald-800">
+                            {inCart}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => changeQty(p, 1)}
+                            className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                            aria-label="زيادة الكمية"
+                          >
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => changeQty(p, 1)}
-                          className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-black text-white shadow-xs hover:bg-emerald-700 active:scale-95 transition cursor-pointer"
                         >
                           <Plus size={14} />
+                          <span>أضف</span>
                         </button>
-                      </div>
-                    ) : (
-                      <Button size="sm" onClick={() => changeQty(p, 1)}>
-                        <Plus size={15} /> أضف
-                      </Button>
-                    )}
+                      )}
+                    </div>
                   </div>
-                </div>
+                </article>
               );
             })
           ) : (
-            <div className="col-span-full rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center text-slate-400">
-              لا توجد منتجات معروضة حالياً في هذا المتجر.
+            <div className="col-span-full flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-slate-200 bg-white py-16 text-center">
+              <Package size={40} className="text-slate-200" />
+              <p className="text-sm font-bold text-slate-500">
+                {searchQuery.trim()
+                  ? "لم نجد منتجات مطابقة لكلمة البحث."
+                  : "لا توجد منتجات معروضة حالياً في هذا المتجر."}
+              </p>
+              {(searchQuery.trim() || availability !== "all") && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setAvailability("all");
+                  }}
+                >
+                  عرض جميع المنتجات
+                </Button>
+              )}
             </div>
           )}
         </div>
       </section>
 
-      {/* شريط سلة عائم سريع على الجوال */}
+      {/* تذييل المتجر */}
+      <footer className="border-t border-slate-200/80 bg-white py-7">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 sm:flex-row md:px-8">
+          <div className="flex items-center gap-3">
+            <span className="font-black text-slate-800">{store.name}</span>
+            <span className="text-slate-300">•</span>
+            <Link
+              href="/stores"
+              className="font-bold text-emerald-700 hover:underline"
+            >
+              تصفح المزيد من المتاجر
+            </Link>
+          </div>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-slate-400 hover:text-slate-700 transition"
+          >
+            <span>مدعوم بواسطة</span>
+            <BrandLogo size="sm" showEnglish={false} />
+          </Link>
+        </div>
+      </footer>
+
+      {/* شريط سلة عائم سريع */}
       {cartCount > 0 && !cartOpen && (
-        <div className="fixed bottom-4 left-4 right-4 z-20 mx-auto max-w-md md:left-6 md:right-auto md:w-80">
+        <div className="fixed bottom-4 left-4 right-4 z-20 mx-auto max-w-md md:left-6 md:right-auto md:w-88">
           <button
             type="button"
             onClick={() => setCartOpen(true)}
-            className="flex w-full items-center justify-between rounded-2xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-xl hover:bg-slate-800 transition cursor-pointer"
+            className="flex w-full items-center justify-between rounded-2xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-2xl shadow-slate-900/30 ring-1 ring-white/10 hover:bg-slate-800 transition cursor-pointer"
           >
-            <span className="flex items-center gap-2">
-              <ShoppingBag size={18} className="text-emerald-400" />
-              عرض السلة ({cartCount})
+            <span className="flex items-center gap-2.5">
+              <span className="grid h-7 w-7 place-items-center rounded-xl bg-emerald-500 text-xs font-black text-slate-950">
+                {cartCount}
+              </span>
+              <span>عرض سلة الطلب</span>
             </span>
             <span className="font-black text-emerald-400">
               {cartTotalsFormatted}
@@ -549,76 +929,136 @@ export default function PublicStorePage() {
         </div>
       )}
 
-      {/* درج السلة */}
+      {/* درج السلة المطوّر */}
       {cartOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-xs"
+          className="fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-xs"
           onClick={() => setCartOpen(false)}
         >
           <aside
             onClick={(e) => e.stopPropagation()}
             className="absolute left-0 top-0 flex h-full w-full max-w-md flex-col bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b p-5">
-              <h2 className="text-xl font-black">سلة الطلب</h2>
-              <button
-                type="button"
-                onClick={() => setCartOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X />
-              </button>
+            <div className="flex items-center justify-between border-b border-slate-100 p-5">
+              <div>
+                <h2 className="text-xl font-black text-slate-900">سلة الطلب</h2>
+                <p className="text-xs text-slate-400">
+                  {cartCount} {cartCount === 1 ? "قطعة" : "قطع"} في السلة
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {cartCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCart({})}
+                    className="rounded-lg px-2.5 py-1 text-xs font-bold text-rose-500 hover:bg-rose-50 transition cursor-pointer"
+                  >
+                    إفراغ
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCartOpen(false)}
+                  className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                  aria-label="إغلاق السلة"
+                >
+                  <X size={20} />
+                </button>
+              </div>
             </div>
 
             {cartCount === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-slate-400">
-                <ShoppingBag size={40} className="text-slate-200" />
-                <p className="text-sm font-bold">السلة فارغة حالياً</p>
+                <div className="grid h-16 w-16 place-items-center rounded-2xl bg-slate-50 text-slate-300">
+                  <ShoppingBag size={32} />
+                </div>
+                <p className="text-sm font-bold text-slate-600">
+                  السلة فارغة حالياً
+                </p>
+                <p className="text-xs text-slate-400">
+                  أضف منتجات من المتجر للبدء في طلبك.
+                </p>
               </div>
             ) : (
               <>
-                <div className="flex-1 space-y-4 overflow-y-auto p-5">
-                  {products
-                    .filter((p) => (cart[p.id] || 0) > 0)
-                    .map((p) => (
+                <div className="flex-1 space-y-3 overflow-y-auto p-5">
+                  {cartItems.map((p) => {
+                    const qty = cart[p.id];
+                    return (
                       <div
                         key={p.id}
-                        className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 p-3"
+                        className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50/50 p-3"
                       >
+                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-white ring-1 ring-slate-200/70">
+                          {p.image_url ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={p.image_url}
+                              alt={p.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="grid h-full w-full place-items-center text-emerald-300">
+                              <Package size={20} />
+                            </div>
+                          )}
+                        </div>
+
                         <div className="min-w-0 flex-1">
-                          <b className="block truncate text-sm">{p.name}</b>
-                          <p className="mt-1 text-xs font-bold text-emerald-600">
-                            {formatPrice(p.price, p.currency)} × {cart[p.id]}
+                          <b className="block truncate text-sm text-slate-900">
+                            {p.name}
+                          </b>
+                          <p className="mt-0.5 text-xs font-bold text-emerald-700">
+                            {formatPrice(p.price * qty, p.currency)}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {formatPrice(p.price, p.currency)} للقطعة
                           </p>
                         </div>
-                        <div className="flex items-center gap-2 rounded-xl bg-slate-100 p-1">
+
+                        <div className="flex flex-col items-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => changeQty(p, -1)}
-                            className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
+                            onClick={() => removeFromCart(p.id)}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-500 cursor-pointer"
+                            title="إزالة من السلة"
                           >
-                            <Minus size={14} />
+                            <Trash2 size={13} />
                           </button>
-                          <b className="min-w-5 text-center text-sm">{cart[p.id]}</b>
-                          <button
-                            type="button"
-                            onClick={() => changeQty(p, 1)}
-                            className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
-                          >
-                            <Plus size={14} />
-                          </button>
+                          <div className="flex items-center gap-1.5 rounded-xl bg-white p-1 ring-1 ring-slate-200/80">
+                            <button
+                              type="button"
+                              onClick={() => changeQty(p, -1)}
+                              className="grid h-6 w-6 place-items-center rounded-lg hover:bg-slate-100 cursor-pointer"
+                            >
+                              <Minus size={13} />
+                            </button>
+                            <b className="min-w-4 text-center text-xs">{qty}</b>
+                            <button
+                              type="button"
+                              onClick={() => changeQty(p, 1)}
+                              className="grid h-6 w-6 place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                            >
+                              <Plus size={13} />
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    ))}
+                    );
+                  })}
                 </div>
 
-                <div className="border-t bg-white p-5">
-                  <div className="mb-4 flex justify-between text-base font-black">
+                <div className="border-t border-slate-100 bg-white p-5">
+                  <div className="mb-1 flex items-center justify-between text-base font-black">
                     <span>الإجمالي</span>
-                    <span className="text-emerald-600">
+                    <span className="text-emerald-700">
                       {cartTotalsFormatted}
                     </span>
                   </div>
+                  <p className="mb-4 flex items-center gap-1 text-[11px] text-slate-400">
+                    <CheckCircle2 size={12} className="text-emerald-500" />
+                    سيتم تأكيد الطلب مباشرة مع {store.name} عبر واتساب
+                  </p>
                   <Button
                     className="w-full"
                     size="lg"
@@ -636,6 +1076,17 @@ export default function PublicStorePage() {
         </div>
       )}
 
+      {/* نافذة المعاينة السريعة لتفاصيل المنتج */}
+      <ProductQuickViewModal
+        product={quickViewProduct}
+        storeName={store.name}
+        storeWhatsapp={store.whatsapp}
+        inCartQty={quickViewProduct ? cart[quickViewProduct.id] || 0 : 0}
+        onClose={() => setQuickViewProduct(null)}
+        onAddQuantity={handleQuickViewAdd}
+      />
+
+      {/* نافذة إتمام الطلب */}
       <CustomerCheckoutModal
         isOpen={checkoutOpen}
         onClose={() => setCheckoutOpen(false)}
