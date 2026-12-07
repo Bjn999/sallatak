@@ -1,0 +1,796 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  Edit3,
+  Landmark,
+  Plus,
+  RefreshCw,
+  Settings,
+  ToggleLeft,
+  ToggleRight,
+  Trash2,
+  Wallet,
+  X,
+} from "lucide-react";
+import { AdminShell } from "@/components/admin/admin-shell";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useToast } from "@/components/ui/toast";
+import { createClient } from "@/lib/supabase/client";
+import { getErrorMessage } from "@/lib/utils";
+
+type PaymentAccountRow = {
+  id: string;
+  bank_name: string;
+  account_type: "bank" | "wallet";
+  account_holder: string;
+  account_number: string;
+  currency: "SAR" | "YER" | "USD";
+  notes: string | null;
+  is_active: boolean;
+  sort_order: number;
+};
+
+type GeneralSettings = {
+  support_whatsapp: string;
+  support_email: string;
+  deposit_instructions: string;
+};
+
+type SettingsTab = "payments" | "general";
+
+async function fetchSettingsData(): Promise<{
+  accounts: PaymentAccountRow[];
+  general: GeneralSettings;
+}> {
+  const db = createClient();
+  const [{ data: accData, error: accErr }, { data: settingsData }] =
+    await Promise.all([
+      db
+        .from("payment_accounts")
+        .select(
+          "id, bank_name, account_type, account_holder, account_number, currency, notes, is_active, sort_order"
+        )
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: true }),
+      db
+        .from("platform_settings")
+        .select("value")
+        .eq("key", "general")
+        .maybeSingle(),
+    ]);
+
+  if (accErr) throw accErr;
+
+  const rawGen = (settingsData?.value || {}) as Partial<GeneralSettings>;
+  const general: GeneralSettings = {
+    support_whatsapp: rawGen.support_whatsapp || "",
+    support_email: rawGen.support_email || "",
+    deposit_instructions:
+      rawGen.deposit_instructions ||
+      "يرجى التحويل إلى أحد الحسابات المعتمدة ثم رفع صورة واضحة لسند الإيداع ليتم التفعيل.",
+  };
+
+  return {
+    accounts: ((accData || []) as PaymentAccountRow[]).map((a) => ({
+      ...a,
+      is_active: Boolean(a.is_active),
+      sort_order: Number(a.sort_order ?? 0),
+    })),
+    general,
+  };
+}
+
+function PaymentAccountModalBody({
+  account,
+  onClose,
+  onSaved,
+}: {
+  account: PaymentAccountRow | null;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const isEdit = Boolean(account);
+
+  const [bankName, setBankName] = useState(account?.bank_name || "");
+  const [accountType, setAccountType] = useState<"bank" | "wallet">(
+    account?.account_type || "bank"
+  );
+  const [accountHolder, setAccountHolder] = useState(
+    account?.account_holder || ""
+  );
+  const [accountNumber, setAccountNumber] = useState(
+    account?.account_number || ""
+  );
+  const [currency, setCurrency] = useState<"SAR" | "YER" | "USD">(
+    account?.currency || "SAR"
+  );
+  const [notes, setNotes] = useState(account?.notes || "");
+  const [sortOrder, setSortOrder] = useState(String(account?.sort_order ?? 1));
+  const [isActive, setIsActive] = useState(account?.is_active ?? true);
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (bankName.trim().length < 2) {
+      toast.warning("يرجى إدخال اسم البنك أو المحفظة.");
+      return;
+    }
+    if (accountHolder.trim().length < 2) {
+      toast.warning("يرجى إدخال اسم صاحب الحساب.");
+      return;
+    }
+    if (accountNumber.trim().length < 3) {
+      toast.warning("يرجى إدخال رقم الحساب أو المحفظة.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const db = createClient();
+      const parsedSort = parseInt(sortOrder, 10);
+      const payload = {
+        bank_name: bankName.trim(),
+        account_type: accountType,
+        account_holder: accountHolder.trim(),
+        account_number: accountNumber.trim(),
+        currency,
+        notes: notes.trim() || null,
+        sort_order: Number.isFinite(parsedSort) ? parsedSort : 0,
+        is_active: isActive,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (isEdit && account) {
+        const { error } = await db
+          .from("payment_accounts")
+          .update(payload)
+          .eq("id", account.id);
+        if (error) throw error;
+
+        await db.rpc("log_admin_action", {
+          p_action: "update_payment_account",
+          p_target_type: "payment_account",
+          p_target_id: account.id,
+          p_details: {
+            bank_name: payload.bank_name,
+            account_number: payload.account_number,
+            is_active: payload.is_active,
+          },
+        });
+        toast.success(`تم تحديث حساب "${payload.bank_name}" بنجاح.`);
+      } else {
+        const { data: inserted, error } = await db
+          .from("payment_accounts")
+          .insert(payload)
+          .select("id")
+          .single();
+        if (error) throw error;
+
+        await db.rpc("log_admin_action", {
+          p_action: "create_payment_account",
+          p_target_type: "payment_account",
+          p_target_id: inserted?.id || null,
+          p_details: {
+            bank_name: payload.bank_name,
+            account_number: payload.account_number,
+          },
+        });
+        toast.success(`تمت إضافة حساب "${payload.bank_name}" بنجاح.`);
+      }
+
+      await onSaved();
+      onClose();
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر حفظ حساب الدفع."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+      dir="rtl"
+    >
+      <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+          <h2 className="text-lg font-black text-slate-900">
+            {isEdit ? "تعديل حساب الدفع" : "إضافة حساب بنكي أو محفظة"}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            aria-label="إغلاق"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 space-y-4 overflow-y-auto p-6"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-xs font-bold text-slate-700">
+              اسم البنك أو المحفظة
+              <input
+                type="text"
+                required
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="مثال: بنك الكريمي / محفظة جوالي"
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+              />
+            </label>
+
+            <label className="block text-xs font-bold text-slate-700">
+              النوع
+              <select
+                value={accountType}
+                onChange={(e) =>
+                  setAccountType(e.target.value as "bank" | "wallet")
+                }
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500"
+              >
+                <option value="bank">حساب بنكي</option>
+                <option value="wallet">محفظة إلكترونية</option>
+              </select>
+            </label>
+
+            <label className="block text-xs font-bold text-slate-700">
+              اسم صاحب الحساب
+              <input
+                type="text"
+                required
+                value={accountHolder}
+                onChange={(e) => setAccountHolder(e.target.value)}
+                placeholder="الاسم الكامل للمستفيد"
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+              />
+            </label>
+
+            <label className="block text-xs font-bold text-slate-700">
+              رقم الحساب / المحفظة
+              <input
+                type="text"
+                required
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value)}
+                placeholder="123456789"
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm outline-emerald-500 focus:bg-white"
+                dir="ltr"
+              />
+            </label>
+
+            <label className="block text-xs font-bold text-slate-700">
+              عملة الحساب
+              <select
+                value={currency}
+                onChange={(e) =>
+                  setCurrency(e.target.value as "SAR" | "YER" | "USD")
+                }
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500"
+              >
+                <option value="SAR">ريال سعودي (SAR)</option>
+                <option value="YER">ريال يمني (YER)</option>
+                <option value="USD">دولار أمريكي (USD)</option>
+              </select>
+            </label>
+
+            <label className="block text-xs font-bold text-slate-700">
+              ترتيب العرض
+              <input
+                type="number"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+                dir="ltr"
+              />
+            </label>
+
+            <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+              ملاحظات إضافية للتاجر (اختياري)
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="مثال: حساب رقم مميز أو تحويل سريع..."
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+              />
+            </label>
+          </div>
+
+          <label className="flex items-center justify-between rounded-2xl border border-slate-200 px-4 py-3 cursor-pointer">
+            <span className="text-xs font-bold text-slate-700">
+              إظهار الحساب للتجار في شاشات الترقية وشراء الحزم
+            </span>
+            <input
+              type="checkbox"
+              checked={isActive}
+              onChange={(e) => setIsActive(e.target.checked)}
+              className="h-5 w-5 accent-emerald-600 cursor-pointer"
+            />
+          </label>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={saving}
+            >
+              إلغاء
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "جارٍ الحفظ..." : isEdit ? "حفظ التعديلات" : "إضافة الحساب"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default function AdminSettingsPage() {
+  const toast = useToast();
+  const [tab, setTab] = useState<SettingsTab>("payments");
+  const [accounts, setAccounts] = useState<PaymentAccountRow[]>([]);
+  const [general, setGeneral] = useState<GeneralSettings>({
+    support_whatsapp: "",
+    support_email: "",
+    deposit_instructions: "",
+  });
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [savingGeneral, setSavingGeneral] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [modalState, setModalState] = useState<{
+    open: boolean;
+    account: PaymentAccountRow | null;
+  }>({ open: false, account: null });
+  const [deleteTarget, setDeleteTarget] = useState<PaymentAccountRow | null>(
+    null
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetchSettingsData()
+      .then((res) => {
+        if (!active) return;
+        setAccounts(res.accounts);
+        setGeneral(res.general);
+      })
+      .catch((err: unknown) => {
+        if (active) toast.error(getErrorMessage(err, "تعذر تحميل الإعدادات."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [toast]);
+
+  async function reloadData() {
+    setRefreshing(true);
+    try {
+      const res = await fetchSettingsData();
+      setAccounts(res.accounts);
+      setGeneral(res.general);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر تحديث الإعدادات."));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function handleToggleAccount(acc: PaymentAccountRow) {
+    setBusyId(acc.id);
+    try {
+      const db = createClient();
+      const nextVal = !acc.is_active;
+      const { error } = await db
+        .from("payment_accounts")
+        .update({ is_active: nextVal, updated_at: new Date().toISOString() })
+        .eq("id", acc.id);
+      if (error) throw error;
+
+      setAccounts((prev) =>
+        prev.map((a) => (a.id === acc.id ? { ...a, is_active: nextVal } : a))
+      );
+      await db.rpc("log_admin_action", {
+        p_action: "toggle_payment_account",
+        p_target_type: "payment_account",
+        p_target_id: acc.id,
+        p_details: { bank_name: acc.bank_name, is_active: nextVal },
+      });
+      toast.success(
+        nextVal
+          ? `تم تفعيل حساب "${acc.bank_name}".`
+          : `تم إخفاء حساب "${acc.bank_name}".`
+      );
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر تحديث حالة الحساب."));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setBusyId(deleteTarget.id);
+    try {
+      const db = createClient();
+      const { error } = await db
+        .from("payment_accounts")
+        .delete()
+        .eq("id", deleteTarget.id);
+      if (error) throw error;
+
+      await db.rpc("log_admin_action", {
+        p_action: "delete_payment_account",
+        p_target_type: "payment_account",
+        p_target_id: deleteTarget.id,
+        p_details: {
+          bank_name: deleteTarget.bank_name,
+          account_number: deleteTarget.account_number,
+        },
+      });
+      setAccounts((prev) => prev.filter((a) => a.id !== deleteTarget.id));
+      toast.success(`تم حذف حساب "${deleteTarget.bank_name}".`);
+      setDeleteTarget(null);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر حذف الحساب."));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSaveGeneral(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingGeneral(true);
+    try {
+      const db = createClient();
+      const payload = {
+        support_whatsapp: general.support_whatsapp.trim(),
+        support_email: general.support_email.trim(),
+        deposit_instructions: general.deposit_instructions.trim(),
+      };
+
+      const { error } = await db.from("platform_settings").upsert({
+        key: "general",
+        value: payload,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+
+      await db.rpc("log_admin_action", {
+        p_action: "update_platform_settings",
+        p_target_type: "platform_settings",
+        p_target_id: null,
+        p_details: payload,
+      });
+      toast.success("تم حفظ إعدادات المنصة بنجاح.");
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر حفظ إعدادات المنصة."));
+    } finally {
+      setSavingGeneral(false);
+    }
+  }
+
+  return (
+    <AdminShell active="/admin/settings">
+      <div className="mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-black text-slate-900">
+              إعدادات النظام وحسابات الدفع
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              إدارة الحسابات البنكية والمحافظ الظاهرة للتجار عند الترقية، بالإضافة إلى إعدادات المنصة العامة.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={reloadData}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+            تحديث
+          </button>
+        </div>
+
+        {/* التبويبات */}
+        <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-200">
+          {(
+            [
+              ["payments", "حسابات الدفع والإيداع", Landmark],
+              ["general", "الإعدادات العامة", Settings],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-bold transition cursor-pointer ${
+                tab === key
+                  ? "border-emerald-600 text-emerald-700"
+                  : "border-transparent text-slate-400 hover:text-slate-600"
+              }`}
+            >
+              <Icon size={16} />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "payments" && (
+          <div className="mt-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs font-bold text-slate-500">
+                تظهر الحسابات المفعّلة تلقائياً في نافذة الترقية وشراء الحزم الإضافية لدى جميع المتاجر.
+              </p>
+              <Button
+                size="sm"
+                onClick={() => setModalState({ open: true, account: null })}
+              >
+                <Plus size={15} />
+                إضافة حساب / محفظة
+              </Button>
+            </div>
+
+            <Card className="overflow-hidden">
+              {loading ? (
+                <div className="p-10 text-center text-sm font-bold text-slate-400">
+                  جارٍ تحميل حسابات الدفع...
+                </div>
+              ) : accounts.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-2 py-14 text-slate-400">
+                  <Landmark size={36} className="text-slate-200" />
+                  <p className="text-sm font-bold">
+                    لا توجد حسابات دفع مضافة بعد.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[780px] text-right text-sm">
+                    <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-bold text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">البنك / المحفظة</th>
+                        <th className="px-4 py-3">النوع</th>
+                        <th className="px-4 py-3">صاحب الحساب</th>
+                        <th className="px-4 py-3">رقم الحساب</th>
+                        <th className="px-4 py-3">الحالة</th>
+                        <th className="px-4 py-3 text-left">الإجراءات</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {accounts.map((acc) => {
+                        const Icon =
+                          acc.account_type === "wallet" ? Wallet : Landmark;
+                        return (
+                          <tr
+                            key={acc.id}
+                            className="hover:bg-slate-50/70 transition-colors"
+                          >
+                            <td className="px-4 py-3">
+                              <div className="flex items-center gap-2 font-black text-slate-900">
+                                <Icon size={15} className="text-emerald-600" />
+                                <span>{acc.bank_name}</span>
+                              </div>
+                              {acc.notes && (
+                                <p className="mt-0.5 text-[11px] text-slate-400">
+                                  {acc.notes}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-xs font-bold text-slate-600 whitespace-nowrap">
+                              {acc.account_type === "wallet"
+                                ? "محفظة إلكترونية"
+                                : "حساب بنكي"}
+                            </td>
+                            <td className="px-4 py-3 text-xs font-bold text-slate-800">
+                              {acc.account_holder}
+                            </td>
+                            <td className="px-4 py-3 text-xs whitespace-nowrap">
+                              <span
+                                className="font-mono font-black text-slate-900"
+                                dir="ltr"
+                              >
+                                {acc.account_number}
+                              </span>
+                              <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                                {acc.currency}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-1 text-xs font-black ${
+                                  acc.is_active
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-slate-100 text-slate-500"
+                                }`}
+                              >
+                                {acc.is_active ? "مفعّل" : "مخفي"}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-left whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busyId === acc.id}
+                                  onClick={() => handleToggleAccount(acc)}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                                >
+                                  {acc.is_active ? (
+                                    <ToggleRight
+                                      size={15}
+                                      className="text-emerald-600"
+                                    />
+                                  ) : (
+                                    <ToggleLeft
+                                      size={15}
+                                      className="text-slate-400"
+                                    />
+                                  )}
+                                  {acc.is_active ? "إخفاء" : "تفعيل"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setModalState({ open: true, account: acc })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white hover:border-slate-900 transition cursor-pointer"
+                                >
+                                  <Edit3 size={13} />
+                                  تعديل
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === acc.id}
+                                  onClick={() => setDeleteTarget(acc)}
+                                  className="rounded-xl border border-rose-100 bg-rose-50/50 p-1.5 text-rose-600 hover:bg-rose-100 transition cursor-pointer"
+                                  title="حذف الحساب"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+
+        {tab === "general" && (
+          <Card className="mt-6 max-w-2xl p-6">
+            <h2 className="text-lg font-black text-slate-900">
+              إعدادات المنصة العامة
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              بيانات الدعم الفني والتعليمات العامة لمنصة سلتك.
+            </p>
+
+            <form onSubmit={handleSaveGeneral} className="mt-5 space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  رقم واتساب الدعم الفني
+                  <input
+                    type="text"
+                    value={general.support_whatsapp}
+                    onChange={(e) =>
+                      setGeneral((prev) => ({
+                        ...prev,
+                        support_whatsapp: e.target.value,
+                      }))
+                    }
+                    placeholder="967777000000"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+                    dir="ltr"
+                  />
+                </label>
+
+                <label className="block text-xs font-bold text-slate-700">
+                  البريد الإلكتروني للدعم
+                  <input
+                    type="email"
+                    value={general.support_email}
+                    onChange={(e) =>
+                      setGeneral((prev) => ({
+                        ...prev,
+                        support_email: e.target.value,
+                      }))
+                    }
+                    placeholder="support@sallatak.com"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+                    dir="ltr"
+                  />
+                </label>
+              </div>
+
+              <label className="block text-xs font-bold text-slate-700">
+                تعليمات التحويل والإيداع الافتراضية
+                <textarea
+                  rows={3}
+                  value={general.deposit_instructions}
+                  onChange={(e) =>
+                    setGeneral((prev) => ({
+                      ...prev,
+                      deposit_instructions: e.target.value,
+                    }))
+                  }
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-emerald-500 focus:bg-white"
+                />
+              </label>
+
+              <Button type="submit" disabled={savingGeneral}>
+                {savingGeneral ? "جارٍ الحفظ..." : "حفظ الإعدادات العامة"}
+              </Button>
+            </form>
+          </Card>
+        )}
+      </div>
+
+      {modalState.open && (
+        <PaymentAccountModalBody
+          key={modalState.account?.id || "new"}
+          account={modalState.account}
+          onClose={() => setModalState({ open: false, account: null })}
+          onSaved={reloadData}
+        />
+      )}
+
+      {/* نافذة تأكيد حذف حساب الدفع */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+          dir="rtl"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-black text-slate-900">
+              حذف حساب الدفع؟
+            </h3>
+            <p className="mt-2 text-sm text-slate-600">
+              هل أنت متأكد من حذف حساب <b>{deleteTarget.bank_name}</b> (
+              <span dir="ltr" className="font-mono">
+                {deleteTarget.account_number}
+              </span>
+              )؟ يمكنك إخفاؤه بدلاً من حذفه إذا كنت تخطط لاستخدامه لاحقاً.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeleteTarget(null)}
+                disabled={busyId !== null}
+              >
+                إلغاء
+              </Button>
+              <Button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={busyId !== null}
+                className="bg-rose-600 hover:bg-rose-700"
+              >
+                {busyId ? "جارٍ الحذف..." : "تأكيد الحذف"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </AdminShell>
+  );
+}

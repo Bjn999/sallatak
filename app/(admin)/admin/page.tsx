@@ -500,10 +500,10 @@ export default function AdminOverviewPage() {
                     </h2>
                   </div>
                   <Link
-                    href="/admin/stores"
+                    href="/admin/subscriptions"
                     className="text-xs font-bold text-emerald-700 hover:underline"
                   >
-                    إدارة المتاجر ←
+                    تقارير الاشتراكات ←
                   </Link>
                 </div>
 

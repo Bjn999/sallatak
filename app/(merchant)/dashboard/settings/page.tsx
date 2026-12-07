@@ -12,6 +12,7 @@ import {
   UpgradePlanModal,
   type SubmittedDeposit,
 } from "@/components/dashboard/UpgradePlanModal";
+import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import {
   Check,
   Copy,
@@ -590,6 +591,8 @@ function SettingsContent() {
                       </p>
                     </div>
                   </div>
+
+                  <PaymentAccountsBox amountSar={bundles * store.extraSlotPriceSar} />
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-xs font-bold text-slate-700">

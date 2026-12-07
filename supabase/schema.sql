@@ -202,6 +202,26 @@ create table public.admin_audit_logs (
   created_at timestamptz not null default now()
 );
 
+create table public.payment_accounts (
+  id uuid primary key default gen_random_uuid(),
+  bank_name text not null,
+  account_type text not null default 'bank' check (account_type in ('bank', 'wallet')),
+  account_holder text not null,
+  account_number text not null,
+  currency text not null default 'SAR' check (currency in ('SAR', 'YER', 'USD')),
+  notes text,
+  is_active boolean not null default true,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.platform_settings (
+  key text primary key,
+  value jsonb not null default '{}',
+  updated_at timestamptz not null default now()
+);
+
 alter table public.profiles enable row level security;
 alter table public.countries enable row level security;
 alter table public.plans enable row level security;
@@ -215,6 +235,8 @@ alter table public.order_returns enable row level security;
 alter table public.deposit_requests enable row level security;
 alter table public.contact_messages enable row level security;
 alter table public.admin_audit_logs enable row level security;
+alter table public.payment_accounts enable row level security;
+alter table public.platform_settings enable row level security;
 
 -- Public read policies
 create policy "countries readable" on public.countries for select using (true);

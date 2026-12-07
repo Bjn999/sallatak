@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, CheckCircle2, Landmark, Sparkles, Upload, X } from "lucide-react";
+import { Check, CheckCircle2, Sparkles, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -213,21 +214,8 @@ function UpgradePlanModalBody({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            {/* بيانات الحساب البنكي للتحويل */}
-            <div className="flex items-start gap-3 rounded-2xl bg-slate-50 p-3.5 text-xs">
-              <span className="rounded-xl bg-white p-2 text-emerald-600 shadow-xs">
-                <Landmark size={18} />
-              </span>
-              <div>
-                <p className="font-black text-slate-800">بيانات الإيداع / التحويل</p>
-                <p className="mt-0.5 text-slate-600">
-                  البنك: <b>بنك اليمن الدولي</b> · رقم الحساب: <b dir="ltr">123456789</b>
-                </p>
-                <p className="mt-0.5 text-slate-500">
-                  المبلغ: <b>100 ر.س</b> (أو ما يعادله بالعملة المحلية)
-                </p>
-              </div>
-            </div>
+            {/* بيانات حسابات الدفع الديناميكية */}
+            <PaymentAccountsBox amountSar={100} />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
