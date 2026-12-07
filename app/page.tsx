@@ -448,7 +448,7 @@ function Landing({
                 </span>
               </div>
               <p className="mt-4 text-3xl font-black text-emerald-600">
-                30 ر.س
+                100 ر.س
                 <small className="mr-1 text-xs text-slate-400">/ سنوياً</small>
               </p>
               <p className="mt-1 text-xs font-bold text-slate-500">
@@ -468,7 +468,7 @@ function Landing({
                     className="shrink-0 text-emerald-500"
                   />
                   <span>
-                    إمكانية زيادة 10 منتجات إضافية بـ 5 ر.س (أو ما يعادله بالعملة
+                    إمكانية زيادة 10 منتجات إضافية بـ 5 ر.س لمرة واحدة (أو ما يعادله بالعملة
                     المحلية)
                   </span>
                 </li>

@@ -528,8 +528,8 @@ function SettingsContent() {
                   <Button onClick={() => setUpgradeModalOpen(true)}>
                     <Sparkles size={16} />
                     {store.isExpired
-                      ? "تجديد الاشتراك (30 ر.س / سنوياً)"
-                      : "ترقية للباقة السنوية (30 ر.س)"}
+                      ? "تجديد الاشتراك (100 ر.س / سنوياً)"
+                      : "ترقية للباقة السنوية (100 ر.س)"}
                   </Button>
                 )}
               </div>
@@ -553,12 +553,12 @@ function SettingsContent() {
                 </div>
                 <p className="mt-2 text-xs text-slate-500">
                   {store.planCode === "free"
-                    ? "الباقة المجانية محدودة بـ 10 منتجات فقط، ولا يمكن الزيادة إلا بالاشتراك في الباقة المدفوعة السنوية (30 ر.س أو ما يعادله بالعملة المحلية)."
+                    ? "الباقة المجانية محدودة بـ 10 منتجات فقط، ولا يمكن الزيادة إلا بالاشتراك في الباقة المدفوعة السنوية (100 ر.س أو ما يعادله بالعملة المحلية)."
                     : store.isExpired
-                    ? "انتهى اشتراكك: تبقى أول 50 منتجاً ظاهرة للعملاء فقط، وتُقيّد الإضافات وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد."
+                    ? "انتهى اشتراكك: تبقى أول 50 منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد (وتعود حزمك الإضافية تلقائياً فور التجديد)."
                     : `تشمل الباقة 50 منتجاً أساسياً${
                         store.extraProductSlots > 0
-                          ? ` + ${store.extraProductSlots} منتجاً إضافياً`
+                          ? ` + ${store.extraProductSlots} منتجاً إضافياً (دائمة ما دام اشتراكك نشطاً)`
                           : ""
                       }.`}
                 </p>
@@ -573,7 +573,7 @@ function SettingsContent() {
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
                   أضف {store.extraSlotSize} منتجات إضافية مقابل{" "}
-                  <b>{store.extraSlotPriceSar} ر.س</b> (أو ما يعادله بالعملة المحلية) لكل حزمة.
+                  <b>{store.extraSlotPriceSar} ر.س</b> لمرة واحدة (أو ما يعادله بالعملة المحلية) لكل حزمة — تبقى مفعّلة مع كل تجديد سنوي.
                 </p>
 
                 <form onSubmit={submitExtraSlotsRequest} className="mt-5 space-y-4">
@@ -701,12 +701,16 @@ function SettingsContent() {
                       </div>
                       <span
                         className={`rounded-full px-3 py-1 font-bold ${
-                          a.status === "active"
+                          a.status === "active" && store.isExpired
+                            ? "bg-amber-50 text-amber-700"
+                            : a.status === "active"
                             ? "bg-emerald-50 text-emerald-700"
                             : "bg-slate-100 text-slate-500"
                         }`}
                       >
-                        {a.status === "active"
+                        {a.status === "active" && store.isExpired
+                          ? "مجمّدة لحين التجديد"
+                          : a.status === "active"
                           ? "مفعّلة"
                           : a.status === "expired"
                           ? "منتهية"

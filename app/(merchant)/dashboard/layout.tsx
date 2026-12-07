@@ -62,15 +62,22 @@ export default async function MerchantDashboardLayout({
     redirect("/onboarding");
   }
 
-  // جلب الاشتراك الحالي وحزم المنتجات الإضافية المرتبطة به من الجدولين المستقلين
-  const { data: subRow } = await supabase
-    .from("store_subscriptions")
-    .select(
-      "id, status, starts_at, ends_at, plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar), store_product_addons(slots_added, status)"
-    )
-    .eq("store_id", storeRow.id)
-    .eq("is_current", true)
-    .maybeSingle();
+  // جلب الاشتراك الحالي وكل حزم المنتجات الإضافية المفعلة للمتجر (تُشترى لمرة واحدة وتُجمّد عند انتهاء الاشتراك)
+  const [{ data: subRow }, { data: addonsData }] = await Promise.all([
+    supabase
+      .from("store_subscriptions")
+      .select(
+        "id, status, starts_at, ends_at, plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar)"
+      )
+      .eq("store_id", storeRow.id)
+      .eq("is_current", true)
+      .maybeSingle(),
+    supabase
+      .from("store_product_addons")
+      .select("slots_added, status")
+      .eq("store_id", storeRow.id)
+      .eq("status", "active"),
+  ]);
 
   const country = (
     Array.isArray(storeRow.countries)
@@ -86,15 +93,12 @@ export default async function MerchantDashboardLayout({
       : null
   ) as PlanJoin | null;
 
-  const addons = (
-    subRow && Array.isArray(subRow.store_product_addons)
-      ? subRow.store_product_addons
-      : []
-  ) as AddonJoin[];
+  const addons = (addonsData || []) as AddonJoin[];
 
-  const extraProductSlots = addons
-    .filter((a) => a.status === "active")
-    .reduce((sum, a) => sum + Number(a.slots_added ?? 0), 0);
+  const extraProductSlots = addons.reduce(
+    (sum, a) => sum + Number(a.slots_added ?? 0),
+    0
+  );
 
   const planCode = plan?.code || "free";
   const baseMaxProducts = Number(plan?.max_products ?? 10);

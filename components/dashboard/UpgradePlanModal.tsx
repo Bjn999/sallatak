@@ -99,7 +99,7 @@ function UpgradePlanModalBody({
           plan_id: proPlan.id,
           request_type: "plan_upgrade",
           requested_extra_slots: 0,
-          amount: Number(proPlan.price_sar ?? 30),
+          amount: Number(proPlan.price_sar ?? 100),
           currency: "SAR",
           sender_name: cleanName,
           sender_phone: cleanPhone,
@@ -174,7 +174,7 @@ function UpgradePlanModalBody({
             </div>
             <div className="text-left">
               <p className="text-xl font-black text-emerald-700">
-                30 ر.س <span className="text-xs font-bold text-slate-500">/ سنوياً</span>
+                100 ر.س <span className="text-xs font-bold text-slate-500">/ سنوياً</span>
               </p>
               <p className="text-[11px] font-bold text-slate-500">
                 أو ما يعادله بالعملة المحلية
@@ -189,7 +189,7 @@ function UpgradePlanModalBody({
             </li>
             <li className="flex items-center gap-2">
               <Check size={14} className="shrink-0 text-emerald-600" />
-              <span>إمكانية زيادة 10 منتجات إضافية بـ 5 ر.س (أو ما يعادله بالعملة المحلية)</span>
+              <span>إمكانية زيادة 10 منتجات إضافية بـ 5 ر.س تُشترى لمرة واحدة (أو ما يعادله بالعملة المحلية)</span>
             </li>
             <li className="flex items-center gap-2">
               <Check size={14} className="shrink-0 text-emerald-600" />
@@ -224,7 +224,7 @@ function UpgradePlanModalBody({
                   البنك: <b>بنك اليمن الدولي</b> · رقم الحساب: <b dir="ltr">123456789</b>
                 </p>
                 <p className="mt-0.5 text-slate-500">
-                  المبلغ: <b>30 ر.س</b> (أو ما يعادله بالعملة المحلية)
+                  المبلغ: <b>100 ر.س</b> (أو ما يعادله بالعملة المحلية)
                 </p>
               </div>
             </div>

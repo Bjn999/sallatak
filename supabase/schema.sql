@@ -58,11 +58,16 @@ create table public.plans (
   billing_period text not null default 'free',
   max_products int not null default 10,
   allows_extra_slots boolean not null default false,
-  extra_slot_size int not null default 10,
-  extra_slot_price_sar numeric(10,2) not null default 5,
+  extra_slot_size int,
+  extra_slot_price_sar numeric(10,2),
   features jsonb not null default '[]',
   is_active boolean not null default true,
-  sort_order int not null default 0
+  sort_order int not null default 0,
+  check (
+    (allows_extra_slots = false and extra_slot_size is null and extra_slot_price_sar is null)
+    or
+    (allows_extra_slots = true and extra_slot_size > 0 and extra_slot_price_sar > 0)
+  )
 );
 
 create table public.stores (
@@ -164,7 +169,7 @@ create table public.deposit_requests (
 create table public.store_product_addons (
   id uuid primary key default gen_random_uuid(),
   store_id uuid not null references public.stores(id) on delete cascade,
-  subscription_id uuid not null references public.store_subscriptions(id) on delete cascade,
+  subscription_id uuid references public.store_subscriptions(id) on delete set null,
   deposit_request_id uuid references public.deposit_requests(id) on delete set null,
   slots_added int not null check (slots_added > 0),
   price_sar numeric(10,2) not null default 0 check (price_sar >= 0),
