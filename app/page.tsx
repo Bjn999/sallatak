@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { BrandLogo } from "@/components/brand-logo";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import { getStoreTheme } from "@/lib/store-theme";
 import { getErrorMessage } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -36,6 +37,8 @@ type FeaturedStore = {
   slug: string;
   city: string | null;
   description: string | null;
+  logo_url: string | null;
+  theme_color: string | null;
   cover_image_url: string | null;
   products_count: number;
 };
@@ -132,6 +135,8 @@ function Landing({
             slug: s.slug || "",
             city: s.city ?? null,
             description: s.description ?? null,
+            logo_url: s.logo_url ?? null,
+            theme_color: s.theme_color ?? null,
             cover_image_url: s.cover_image_url ?? null,
             products_count: Number(s.products_count ?? 0),
           }))
@@ -540,29 +545,57 @@ function Landing({
           isMarqueeCard: boolean
         ) => {
           const initial = st.name.trim().charAt(0) || "م";
+          const stTheme = getStoreTheme(st.theme_color);
           return (
             <Link
               href={`/store/${st.slug}`}
               key={key}
               dir="rtl"
-              className={`group/card flex flex-col overflow-hidden rounded-3xl border border-emerald-100/90 bg-white shadow-xs transition duration-300 hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg ${
+              className={`group/card flex flex-col overflow-hidden rounded-3xl border border-emerald-100/90 bg-white shadow-xs transition duration-300 hover:-translate-y-1 hover:shadow-lg ${stTheme.cardHoverBorder} ${
                 isMarqueeCard ? "w-72 shrink-0 sm:w-80" : "w-full"
               }`}
             >
-              <div className="relative h-36 w-full overflow-hidden bg-gradient-to-br from-emerald-50 via-teal-50 to-sky-50">
+              <div
+                className={`relative h-36 w-full overflow-hidden ${
+                  st.cover_image_url ? "bg-slate-900" : stTheme.heroBg
+                }`}
+              >
                 {st.cover_image_url ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={st.cover_image_url}
-                    alt={st.name}
-                    className="h-full w-full object-cover transition duration-500 group-hover/card:scale-105"
-                  />
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={st.cover_image_url}
+                      alt={st.name}
+                      className="h-full w-full object-cover transition duration-500 group-hover/card:scale-105"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/50 via-transparent to-transparent" />
+                  </>
                 ) : (
                   <div className="grid h-full w-full place-items-center">
-                    <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 text-2xl font-black text-white shadow-md shadow-emerald-600/20">
-                      {initial}
-                    </span>
+                    {st.logo_url ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={st.logo_url}
+                        alt={st.name}
+                        className="h-16 w-16 rounded-2xl object-cover bg-white/95 p-0.5 ring-2 ring-white/40 shadow-md"
+                      />
+                    ) : (
+                      <span
+                        className={`grid h-16 w-16 place-items-center rounded-2xl text-2xl font-black text-white ring-2 ring-white/25 shadow-md ${stTheme.avatarBg}`}
+                      >
+                        {initial}
+                      </span>
+                    )}
                   </div>
+                )}
+
+                {st.cover_image_url && st.logo_url && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={st.logo_url}
+                    alt={st.name}
+                    className="absolute bottom-2.5 right-3 h-11 w-11 rounded-xl object-cover bg-white/95 p-0.5 ring-2 ring-white/80 shadow-md"
+                  />
                 )}
 
                 <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-sky-600/95 px-2.5 py-1 text-[10px] font-black text-white shadow-sm backdrop-blur-xs">
@@ -579,12 +612,12 @@ function Landing({
 
               <div className="flex flex-1 flex-col justify-between p-4">
                 <div>
-                  <h3 className="truncate text-base font-black text-slate-900 group-hover/card:text-emerald-700 transition">
+                  <h3 className="truncate text-base font-black text-slate-900 transition">
                     {st.name}
                   </h3>
 
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500">
-                    <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                    <span className={`rounded-lg px-2 py-0.5 ${stTheme.avatarSoftBg}`}>
                       {st.category}
                     </span>
                     {st.city && (
@@ -602,7 +635,7 @@ function Landing({
                   )}
                 </div>
 
-                <span className="mt-3 inline-flex items-center gap-1 text-xs font-black text-emerald-700">
+                <span className={`mt-3 inline-flex items-center gap-1 text-xs font-black ${stTheme.categoryText}`}>
                   زيارة المتجر
                   <ArrowLeft size={13} />
                 </span>

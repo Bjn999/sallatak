@@ -2,7 +2,7 @@
 -- Sallatak (سلتك) — Complete Fresh-Install Database Schema (v1.0)
 -- Includes all tables, indexes, RLS policies, storage bucket & policies,
 -- security triggers, seed data, and all Public/Merchant/Admin RPC functions
--- consolidated cleanly up to Update #017.
+-- consolidated cleanly up to Update #018.
 --
 -- Usage for a brand-new Supabase project:
 --   1. Copy & run this ENTIRE file ONCE in Supabase SQL Editor.
@@ -156,6 +156,9 @@ create table if not exists public.stores (
   category text not null,
   whatsapp text not null,
   description text,
+  logo_url text,
+  cover_url text,
+  theme_color text not null default 'emerald' check (theme_color in ('emerald', 'navy', 'burgundy', 'gold', 'violet', 'slate')),
   announcement_text text,
   announcement_enabled boolean not null default false,
   working_hours text,
@@ -2104,6 +2107,8 @@ returns table (
   category text,
   city text,
   description text,
+  logo_url text,
+  theme_color text,
   cover_image_url text,
   products_count int
 )
@@ -2119,14 +2124,19 @@ as $$
     s.category,
     s.city,
     s.description,
-    (
-      select coalesce(nullif(p.images[1], ''), p.image_url)
-      from public.products p
-      where p.store_id = s.id
-        and p.is_active = true
-        and coalesce(nullif(p.images[1], ''), p.image_url) is not null
-      order by p.created_at desc
-      limit 1
+    s.logo_url,
+    coalesce(s.theme_color, 'emerald') as theme_color,
+    coalesce(
+      nullif(trim(coalesce(s.cover_url, '')), ''),
+      (
+        select coalesce(nullif(p.images[1], ''), p.image_url)
+        from public.products p
+        where p.store_id = s.id
+          and p.is_active = true
+          and coalesce(nullif(p.images[1], ''), p.image_url) is not null
+        order by p.created_at desc
+        limit 1
+      )
     ) as cover_image_url,
     (
       select count(*)::int
@@ -3015,6 +3025,55 @@ create policy "merchants delete own product images"
 on storage.objects for delete to authenticated
 using (
   bucket_id = 'product-images'
+  and (
+    (storage.foldername(name))[1] = (select auth.uid()::text)
+    or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin')
+  )
+);
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'store-assets',
+  'store-assets',
+  true,
+  1048576,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update set
+  public = true,
+  file_size_limit = 1048576,
+  allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'];
+
+drop policy if exists "public read store assets" on storage.objects;
+create policy "public read store assets"
+on storage.objects for select
+using (bucket_id = 'store-assets');
+
+drop policy if exists "merchants upload own store assets" on storage.objects;
+create policy "merchants upload own store assets"
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'store-assets'
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
+);
+
+drop policy if exists "merchants update own store assets" on storage.objects;
+create policy "merchants update own store assets"
+on storage.objects for update to authenticated
+using (
+  bucket_id = 'store-assets'
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
+)
+with check (
+  bucket_id = 'store-assets'
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
+);
+
+drop policy if exists "merchants delete own store assets" on storage.objects;
+create policy "merchants delete own store assets"
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'store-assets'
   and (
     (storage.foldername(name))[1] = (select auth.uid()::text)
     or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin')

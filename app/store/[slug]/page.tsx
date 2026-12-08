@@ -62,6 +62,7 @@ import {
 } from "@/lib/phone";
 import { normalizeProductImages } from "@/lib/upload";
 import { isStoreFeaturedActive, normalizeSocialUrl } from "@/lib/store-utils";
+import { getStoreTheme } from "@/lib/store-theme";
 import { getErrorMessage } from "@/lib/utils";
 
 function InstagramIcon({ size = 16 }: { size?: number }) {
@@ -119,6 +120,9 @@ type StoreInfo = {
   category: string;
   whatsapp: string;
   description: string | null;
+  logo_url: string | null;
+  cover_url: string | null;
+  theme_color: string | null;
   announcement_text: string | null;
   announcement_enabled: boolean;
   working_hours: string | null;
@@ -179,7 +183,7 @@ export default function PublicStorePage() {
             db
               .from("stores")
               .select(
-                "id, name, slug, category, whatsapp, description, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, is_featured, featured_until, currency, status, owner_id, countries(dial_code)"
+                "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, is_featured, featured_until, currency, status, owner_id, countries(dial_code)"
               )
               .eq("slug", slug)
               .single(),
@@ -210,6 +214,9 @@ export default function PublicStorePage() {
           category: storeData.category,
           whatsapp: storeData.whatsapp,
           description: storeData.description,
+          logo_url: storeData.logo_url ?? null,
+          cover_url: storeData.cover_url ?? null,
+          theme_color: storeData.theme_color ?? null,
           announcement_text: storeData.announcement_text ?? null,
           announcement_enabled: Boolean(storeData.announcement_enabled),
           working_hours: storeData.working_hours ?? null,
@@ -580,6 +587,7 @@ export default function PublicStorePage() {
     );
   }
 
+  const theme = getStoreTheme(store.theme_color);
   const storeInitial = store.name.trim().charAt(0) || "م";
   const cleanStoreWhatsapp = store.whatsapp.replace(/\D/g, "");
   const directWhatsappUrl = cleanStoreWhatsapp
@@ -619,9 +627,9 @@ export default function PublicStorePage() {
     <main className="flex min-h-screen flex-col bg-[#f8faf9]" dir="rtl">
       {/* شريط الإعلان العلوي الخفيف */}
       {showAnnouncement && (
-        <div className="relative bg-gradient-to-l from-emerald-600 via-teal-600 to-emerald-700 text-white">
+        <div className={`relative text-white ${theme.announcementBg}`}>
           <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-10 py-2.5 text-center text-xs font-bold sm:text-sm">
-            <Megaphone size={15} className="shrink-0 text-emerald-100" />
+            <Megaphone size={15} className="shrink-0 text-white/85" />
             <p className="leading-5">{announcementMessage}</p>
           </div>
           <button
@@ -639,9 +647,20 @@ export default function PublicStorePage() {
       <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-4 md:px-8">
           <div className="flex items-center gap-2 min-w-0 sm:gap-2.5">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-sm font-black text-white shadow-sm shadow-emerald-600/20 sm:h-10 sm:w-10 sm:rounded-2xl sm:text-base">
-              {storeInitial}
-            </span>
+            {store.logo_url ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={store.logo_url}
+                alt={store.name}
+                className="h-9 w-9 shrink-0 rounded-xl object-cover bg-white ring-1 ring-slate-200/80 shadow-xs sm:h-10 sm:w-10 sm:rounded-2xl"
+              />
+            ) : (
+              <span
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-sm font-black text-white shadow-xs sm:h-10 sm:w-10 sm:rounded-2xl sm:text-base ${theme.avatarBg}`}
+              >
+                {storeInitial}
+              </span>
+            )}
             <div className="min-w-0">
               <p className="flex items-center gap-1 text-sm font-black text-slate-900 sm:gap-1.5 sm:text-base">
                 <span className="truncate">{store.name}</span>
@@ -655,7 +674,7 @@ export default function PublicStorePage() {
                   </span>
                 )}
               </p>
-              <p className="truncate text-[10px] font-bold text-emerald-700 sm:text-[11px]">
+              <p className={`truncate text-[10px] font-bold sm:text-[11px] ${theme.categoryText}`}>
                 {store.category}
               </p>
             </div>
@@ -665,7 +684,7 @@ export default function PublicStorePage() {
             {isOwner && (
               <Link
                 href="/dashboard"
-                className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition sm:flex sm:h-10 sm:w-auto sm:items-center sm:gap-1.5 sm:px-3 sm:text-xs sm:font-bold"
+                className={`grid h-9 w-9 place-items-center rounded-xl border transition sm:flex sm:h-10 sm:w-auto sm:items-center sm:gap-1.5 sm:px-3 sm:text-xs sm:font-bold ${theme.primaryBtnSoft}`}
                 title="لوحة التحكم"
               >
                 <LayoutDashboard size={15} />
@@ -679,7 +698,7 @@ export default function PublicStorePage() {
                 setTrackingInitialCode("");
                 setTrackingOpen(true);
               }}
-              className="flex h-9 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/80 px-2 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100/80 transition cursor-pointer sm:h-10 sm:gap-1.5 sm:px-3"
+              className={`flex h-9 items-center gap-1 rounded-xl border px-2 transition cursor-pointer sm:h-10 sm:gap-1.5 sm:px-3 ${theme.primaryBtnSoft}`}
               title="تتبع حالة طلبك"
             >
               <PackageSearch size={15} />
@@ -689,7 +708,7 @@ export default function PublicStorePage() {
             <button
               type="button"
               onClick={handleShareStore}
-              className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer sm:flex sm:h-10 sm:w-auto sm:items-center sm:gap-1.5 sm:px-3"
+              className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition cursor-pointer sm:flex sm:h-10 sm:w-auto sm:items-center sm:gap-1.5 sm:px-3"
               title="مشاركة رابط المتجر"
             >
               <Share2 size={15} />
@@ -704,7 +723,9 @@ export default function PublicStorePage() {
               <ShoppingBag size={16} />
               <span className="hidden text-xs font-bold sm:inline">السلة</span>
               {cartCount > 0 && (
-                <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-emerald-500 px-1 text-[10px] font-black text-white sm:h-5 sm:min-w-5 sm:px-1.5">
+                <span
+                  className={`grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[10px] font-black sm:h-5 sm:min-w-5 sm:px-1.5 ${theme.cartBadge}`}
+                >
                   {cartCount}
                 </span>
               )}
@@ -714,50 +735,83 @@ export default function PublicStorePage() {
       </header>
 
       {/* واجهة المتجر الترحيبية (Hero) */}
-      <section className="relative overflow-hidden bg-gradient-to-bl from-slate-900 via-emerald-950 to-teal-950 text-white">
-        {/* زخارف ضوئية ناعمة */}
-        <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-emerald-500/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 right-10 h-72 w-72 rounded-full bg-teal-400/15 blur-3xl" />
+      <section
+        className={`relative overflow-hidden text-white ${
+          store.cover_url ? "bg-slate-900" : theme.heroBg
+        }`}
+      >
+        {store.cover_url ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={store.cover_url}
+              alt={`غلاف ${store.name}`}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/55 to-slate-950/35" />
+            <div className={`absolute inset-0 ${theme.heroTintOverlay}`} />
+          </>
+        ) : (
+          <>
+            {/* زخارف ضوئية ناعمة */}
+            <div
+              className={`pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full blur-3xl ${theme.heroGlowA}`}
+            />
+            <div
+              className={`pointer-events-none absolute -bottom-24 right-10 h-72 w-72 rounded-full blur-3xl ${theme.heroGlowB}`}
+            />
+          </>
+        )}
 
         <div className="relative mx-auto max-w-7xl px-4 pb-12 pt-6 sm:pb-16 sm:pt-10 md:px-8 md:pb-20 md:pt-14">
           <div className="flex flex-col gap-4 sm:gap-6 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300 sm:px-3 sm:py-1 sm:text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs sm:px-3 sm:py-1 sm:text-xs">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse sm:h-2 sm:w-2" />
                   مفتوح للطلب الآن
                 </span>
-                <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-200 sm:px-3 sm:py-1 sm:text-xs">
+                <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-100 backdrop-blur-xs sm:px-3 sm:py-1 sm:text-xs">
                   {store.category}
                 </span>
                 {isVerifiedStore && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-black text-sky-200 sm:px-3 sm:py-1 sm:text-xs">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-black text-sky-200 backdrop-blur-xs sm:px-3 sm:py-1 sm:text-xs">
                     <BadgeCheck size={13} className="text-sky-300 sm:h-3.5 sm:w-3.5" />
                     متجر موثّق
                   </span>
                 )}
               </div>
 
-              <h1 className="mt-3 text-2xl font-black tracking-tight text-white sm:mt-4 sm:text-3xl md:text-5xl">
-                {store.name}
-              </h1>
+              <div className="mt-3 flex items-center gap-3 sm:mt-4 sm:gap-4">
+                {store.logo_url && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={store.logo_url}
+                    alt={store.name}
+                    className="h-14 w-14 shrink-0 rounded-2xl object-cover bg-white/95 p-0.5 ring-2 ring-white/40 shadow-lg sm:h-16 sm:w-16"
+                  />
+                )}
+                <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl md:text-5xl">
+                  {store.name}
+                </h1>
+              </div>
 
-              <p className="mt-2 text-xs leading-6 text-slate-200/90 sm:mt-3 sm:text-sm sm:leading-7 md:text-base">
+              <p className="mt-2 text-xs leading-6 text-slate-100/90 sm:mt-3 sm:text-sm sm:leading-7 md:text-base">
                 {store.description ||
                   "مرحباً بك في متجرنا! تصفّح أحدث المنتجات المختارة بعناية، أضف ما يعجبك إلى السلة، وأرسل طلبك بكل سهولة خلال ثوانٍ."}
               </p>
 
               {(store.city?.trim() || workingHoursDisplay) && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-200/90 sm:mt-4 sm:gap-x-4 sm:text-xs">
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-100/90 sm:mt-4 sm:gap-x-4 sm:text-xs">
                   {store.city?.trim() && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 backdrop-blur-xs sm:gap-1.5 sm:px-3">
-                      <MapPin size={12} className="text-emerald-300 sm:h-[13px] sm:w-[13px]" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 backdrop-blur-xs sm:gap-1.5 sm:px-3">
+                      <MapPin size={12} className="text-white/85 sm:h-[13px] sm:w-[13px]" />
                       {store.city.trim()}
                     </span>
                   )}
                   {workingHoursDisplay && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 backdrop-blur-xs sm:gap-1.5 sm:px-3">
-                      <Clock size={12} className="text-emerald-300 sm:h-[13px] sm:w-[13px]" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 backdrop-blur-xs sm:gap-1.5 sm:px-3">
+                      <Clock size={12} className="text-white/85 sm:h-[13px] sm:w-[13px]" />
                       {workingHoursDisplay}
                     </span>
                   )}
@@ -776,7 +830,7 @@ export default function PublicStorePage() {
                   href={directWhatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-2.5 text-[11px] font-black text-slate-950 shadow-md shadow-emerald-950/25 hover:bg-emerald-400 transition sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm"
+                  className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-2.5 text-[11px] font-black shadow-md shadow-black/20 transition sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm ${theme.heroPrimaryBtn}`}
                 >
                   <MessageCircle size={14} className="shrink-0 sm:h-[17px] sm:w-[17px]" />
                   <span className="sm:hidden">واتساب</span>
@@ -789,7 +843,7 @@ export default function PublicStorePage() {
                   setTrackingInitialCode("");
                   setTrackingOpen(true);
                 }}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-2.5 text-[11px] font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-2.5 text-[11px] font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm"
               >
                 <PackageSearch size={14} className="shrink-0 sm:h-4 sm:w-4" />
                 <span>تتبع طلبك</span>
@@ -797,7 +851,7 @@ export default function PublicStorePage() {
               <button
                 type="button"
                 onClick={handleShareStore}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-2.5 text-[11px] font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-2.5 text-[11px] font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm"
               >
                 <Share2 size={14} className="shrink-0 sm:h-4 sm:w-4" />
                 <span className="sm:hidden">مشاركة</span>
@@ -812,7 +866,9 @@ export default function PublicStorePage() {
       <div className="relative z-10 mx-auto -mt-6 w-full max-w-7xl px-3 sm:-mt-8 sm:px-4 md:px-8">
         <div className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-100 rounded-2xl border border-slate-200/80 bg-white py-3 shadow-lg shadow-slate-900/5 sm:divide-x-0 sm:gap-4 sm:rounded-3xl sm:p-5">
           <div className="flex flex-col items-center gap-1.5 px-2 text-center sm:flex-row sm:items-center sm:gap-3 sm:px-0 sm:text-right">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600 sm:h-10 sm:w-10 sm:rounded-2xl">
+            <span
+              className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl sm:h-10 sm:w-10 sm:rounded-2xl ${theme.avatarSoftBg}`}
+            >
               <Package size={16} className="sm:h-[19px] sm:w-[19px]" />
             </span>
             <div className="min-w-0">
@@ -923,7 +979,7 @@ export default function PublicStorePage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث عن منتج بالاسم أو الوصف..."
-              className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pr-10 pl-9 text-sm outline-none focus:border-emerald-500 focus:bg-white transition"
+              className={`h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pr-10 pl-9 text-sm outline-none focus:bg-white transition ${theme.focusBorder}`}
             />
             {searchQuery && (
               <button
@@ -955,7 +1011,7 @@ export default function PublicStorePage() {
                 onClick={() => setAvailability("in_stock")}
                 className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
                   availability === "in_stock"
-                    ? "bg-white text-emerald-700 shadow-xs"
+                    ? `bg-white shadow-xs ${theme.categoryText}`
                     : "text-slate-500 hover:text-slate-800"
                 }`}
               >
@@ -1015,7 +1071,7 @@ export default function PublicStorePage() {
                   className={`group flex flex-col overflow-hidden rounded-2xl border bg-white transition-all duration-300 ${
                     isOutOfStock
                       ? "border-slate-200/80 opacity-85"
-                      : "border-slate-200/70 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-xl hover:shadow-emerald-950/5"
+                      : `border-slate-200/70 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-900/5 ${theme.cardHoverBorder}`
                   }`}
                 >
                   {/* منطقة الصورة القابلة للنقر للمعاينة السريعة */}
@@ -1043,7 +1099,9 @@ export default function PublicStorePage() {
                     {/* شارات أعلى اليمين */}
                     <div className="absolute top-2.5 right-2.5 flex flex-col gap-1">
                       {p.isNew && !isOutOfStock && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10px] font-black text-white shadow-xs">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow-xs ${theme.badgeNew}`}
+                        >
                           <Sparkles size={10} /> جديد
                         </span>
                       )}
@@ -1150,7 +1208,7 @@ export default function PublicStorePage() {
 
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                       <div className="min-w-0">
-                        <b className="block truncate text-sm font-black text-emerald-700 sm:text-base">
+                        <b className={`block truncate text-sm font-black sm:text-base ${theme.priceText}`}>
                           {formatPrice(p.price, p.currency)}
                         </b>
                       </div>
@@ -1160,7 +1218,7 @@ export default function PublicStorePage() {
                           غير متوفر
                         </span>
                       ) : inCart > 0 ? (
-                        <div className="flex items-center gap-1.5 rounded-xl bg-emerald-50 p-1 ring-1 ring-emerald-200/70">
+                        <div className={`flex items-center gap-1.5 rounded-xl border p-1 ${theme.cartQtyBg}`}>
                           <button
                             type="button"
                             onClick={() => changeQty(p, -1)}
@@ -1169,13 +1227,13 @@ export default function PublicStorePage() {
                           >
                             <Minus size={13} />
                           </button>
-                          <span className="min-w-5 text-center text-xs font-black text-emerald-800">
+                          <span className={`min-w-5 text-center text-xs font-black ${theme.cartQtyText}`}>
                             {inCart}
                           </span>
                           <button
                             type="button"
                             onClick={() => changeQty(p, 1)}
-                            className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                            className={`grid h-7 w-7 place-items-center rounded-lg cursor-pointer transition ${theme.primaryBtn}`}
                             aria-label="زيادة الكمية"
                           >
                             <Plus size={13} />
@@ -1185,7 +1243,7 @@ export default function PublicStorePage() {
                         <button
                           type="button"
                           onClick={() => changeQty(p, 1)}
-                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-black text-white shadow-xs hover:bg-emerald-700 active:scale-95 transition cursor-pointer"
+                          className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black shadow-xs active:scale-95 transition cursor-pointer ${theme.primaryBtn}`}
                         >
                           <Plus size={14} />
                           <span>أضف</span>
@@ -1228,14 +1286,25 @@ export default function PublicStorePage() {
             {/* الموقع وساعات العمل */}
             <div className="space-y-3">
               <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-sm font-black text-white">
-                  {storeInitial}
-                </span>
+                {store.logo_url ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={store.logo_url}
+                    alt={store.name}
+                    className="h-9 w-9 shrink-0 rounded-xl object-cover bg-white ring-1 ring-slate-200/80"
+                  />
+                ) : (
+                  <span
+                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-sm font-black text-white ${theme.avatarBg}`}
+                  >
+                    {storeInitial}
+                  </span>
+                )}
                 <div>
                   <p className="text-sm font-black text-slate-900">
                     {store.name}
                   </p>
-                  <p className="text-[11px] font-bold text-emerald-700">
+                  <p className={`text-[11px] font-bold ${theme.categoryText}`}>
                     {store.category}
                   </p>
                 </div>
@@ -1246,7 +1315,7 @@ export default function PublicStorePage() {
                   <p className="flex items-start gap-2">
                     <MapPin
                       size={15}
-                      className="mt-0.5 shrink-0 text-emerald-600"
+                      className={`mt-0.5 shrink-0 ${theme.accentIcon}`}
                     />
                     <span className="font-bold leading-5">
                       {locationDisplay}
@@ -1257,7 +1326,7 @@ export default function PublicStorePage() {
                   <p className="flex items-start gap-2">
                     <Clock
                       size={15}
-                      className="mt-0.5 shrink-0 text-emerald-600"
+                      className={`mt-0.5 shrink-0 ${theme.accentIcon}`}
                     />
                     <span className="font-bold leading-5">
                       ساعات العمل: {workingHoursDisplay}
@@ -1278,7 +1347,7 @@ export default function PublicStorePage() {
                     href={directWhatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition"
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${theme.primaryBtnSoft}`}
                   >
                     <MessageCircle size={15} />
                     <span>واتساب</span>
@@ -1351,12 +1420,14 @@ export default function PublicStorePage() {
             className="flex w-full items-center justify-between rounded-2xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-2xl shadow-slate-900/30 ring-1 ring-white/10 hover:bg-slate-800 transition cursor-pointer"
           >
             <span className="flex items-center gap-2.5">
-              <span className="grid h-7 w-7 place-items-center rounded-xl bg-emerald-500 text-xs font-black text-slate-950">
+              <span
+                className={`grid h-7 w-7 place-items-center rounded-xl text-xs font-black ${theme.cartBadge}`}
+              >
                 {cartCount}
               </span>
               <span>عرض سلة الطلب</span>
             </span>
-            <span className="font-black text-emerald-400">
+            <span className="font-black text-white">
               {cartTotalsFormatted}
             </span>
           </button>
@@ -1442,7 +1513,7 @@ export default function PublicStorePage() {
                           <b className="block truncate text-sm text-slate-900">
                             {p.name}
                           </b>
-                          <p className="mt-0.5 text-xs font-bold text-emerald-700">
+                          <p className={`mt-0.5 text-xs font-bold ${theme.priceText}`}>
                             {formatPrice(p.price * qty, p.currency)}
                           </p>
                           <p className="text-[10px] text-slate-400">
@@ -1471,7 +1542,7 @@ export default function PublicStorePage() {
                             <button
                               type="button"
                               onClick={() => changeQty(p, 1)}
-                              className="grid h-6 w-6 place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                              className={`grid h-6 w-6 place-items-center rounded-lg cursor-pointer transition ${theme.primaryBtn}`}
                             >
                               <Plus size={13} />
                             </button>
@@ -1485,24 +1556,24 @@ export default function PublicStorePage() {
                 <div className="border-t border-slate-100 bg-white p-5">
                   <div className="mb-1 flex items-center justify-between text-base font-black">
                     <span>الإجمالي</span>
-                    <span className="text-emerald-700">
+                    <span className={theme.priceText}>
                       {cartTotalsFormatted}
                     </span>
                   </div>
                   <p className="mb-4 flex items-center gap-1 text-[11px] text-slate-400">
-                    <CheckCircle2 size={12} className="text-emerald-500" />
+                    <CheckCircle2 size={12} className={theme.accentIcon} />
                     سيتم تأكيد الطلب مباشرة مع {store.name} عبر واتساب
                   </p>
-                  <Button
-                    className="w-full"
-                    size="lg"
+                  <button
+                    type="button"
                     onClick={() => {
                       setCheckoutError("");
                       setCheckoutOpen(true);
                     }}
+                    className={`flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-black shadow-sm transition cursor-pointer ${theme.primaryBtn}`}
                   >
                     <MessageCircle size={18} /> إتمام الطلب عبر واتساب
-                  </Button>
+                  </button>
                 </div>
               </>
             )}

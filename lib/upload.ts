@@ -4,6 +4,7 @@ export const MAX_PRODUCT_IMAGES = 5;
 
 export const PRODUCT_IMAGES_BUCKET = "product-images";
 export const BANK_RECEIPTS_BUCKET = "bank-receipts";
+export const STORE_ASSETS_BUCKET = "store-assets";
 
 const PRODUCT_IMAGE_MIMES = new Set([
   "image/jpeg",
@@ -128,10 +129,12 @@ async function compressImageToUnderLimit(
     maxBytes = MAX_UPLOAD_BYTES,
     maxDimension = 1400,
     preferSkipThresholdBytes = 350 * 1024,
+    preserveAlpha = false,
   }: {
     maxBytes?: number;
     maxDimension?: number;
     preferSkipThresholdBytes?: number;
+    preserveAlpha?: boolean;
   } = {}
 ): Promise<{ file: File; wasCompressed: boolean }> {
   const mime = inferMimeType(file);
@@ -183,18 +186,27 @@ async function compressImageToUnderLimit(
 
     canvas.width = width;
     canvas.height = height;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
+    if (preserveAlpha) {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+    }
     ctx.drawImage(img, 0, 0, width, height);
 
     for (const quality of qualitySteps) {
       let blob = await canvasToBlob(canvas, "image/webp", quality);
       let ext = "webp";
 
-      // Fallback to JPEG if browser didn't encode WebP
+      // Fallback if browser didn't encode WebP
       if (!blob || blob.type !== "image/webp") {
-        blob = await canvasToBlob(canvas, "image/jpeg", quality);
-        ext = "jpg";
+        if (preserveAlpha) {
+          blob = await canvasToBlob(canvas, "image/png", 1);
+          ext = "png";
+        } else {
+          blob = await canvasToBlob(canvas, "image/jpeg", quality);
+          ext = "jpg";
+        }
       }
 
       if (!blob) continue;
@@ -213,7 +225,13 @@ async function compressImageToUnderLimit(
           [blob],
           replaceExtension(file.name, ext),
           {
-            type: blob.type || (ext === "webp" ? "image/webp" : "image/jpeg"),
+            type:
+              blob.type ||
+              (ext === "webp"
+                ? "image/webp"
+                : ext === "png"
+                ? "image/png"
+                : "image/jpeg"),
             lastModified: Date.now(),
           }
         );
@@ -228,7 +246,12 @@ async function compressImageToUnderLimit(
       replaceExtension(file.name, bestExt),
       {
         type:
-          bestBlob.type || (bestExt === "webp" ? "image/webp" : "image/jpeg"),
+          bestBlob.type ||
+          (bestExt === "webp"
+            ? "image/webp"
+            : bestExt === "png"
+            ? "image/png"
+            : "image/jpeg"),
         lastModified: Date.now(),
       }
     );
@@ -298,5 +321,52 @@ export async function prepareDepositReceiptFile(
     maxBytes: MAX_UPLOAD_BYTES,
     maxDimension: 1600,
     preferSkipThresholdBytes: 500 * 1024,
+  });
+}
+
+export async function prepareStoreLogoFile(
+  file: File
+): Promise<{ file: File; wasCompressed: boolean }> {
+  const mime = inferMimeType(file);
+  if (!DEPOSIT_IMAGE_MIMES.has(mime)) {
+    throw new Error(
+      "صيغة الشعار غير مدعومة. الصيغ المسموحة: PNG، WebP، JPG."
+    );
+  }
+
+  if (file.size > MAX_RAW_IMAGE_BYTES) {
+    throw new Error(
+      `حجم صورة الشعار كبير جداً (${formatFileSize(file.size)}). يرجى اختيار صورة أصغر من 15 ميجابايت.`
+    );
+  }
+
+  return compressImageToUnderLimit(file, {
+    maxBytes: MAX_UPLOAD_BYTES,
+    maxDimension: 800,
+    preferSkipThresholdBytes: 350 * 1024,
+    preserveAlpha: true,
+  });
+}
+
+export async function prepareStoreCoverFile(
+  file: File
+): Promise<{ file: File; wasCompressed: boolean }> {
+  const mime = inferMimeType(file);
+  if (!DEPOSIT_IMAGE_MIMES.has(mime)) {
+    throw new Error(
+      "صيغة صورة الغلاف غير مدعومة. الصيغ المسموحة: JPG، PNG، WebP."
+    );
+  }
+
+  if (file.size > MAX_RAW_IMAGE_BYTES) {
+    throw new Error(
+      `حجم صورة الغلاف كبير جداً (${formatFileSize(file.size)}). يرجى اختيار صورة أصغر من 15 ميجابايت.`
+    );
+  }
+
+  return compressImageToUnderLimit(file, {
+    maxBytes: MAX_UPLOAD_BYTES,
+    maxDimension: 1800,
+    preferSkipThresholdBytes: 450 * 1024,
   });
 }

@@ -117,9 +117,18 @@ export function AppShell({
 
           <div className="hidden items-center gap-2 md:flex">
             <span className="max-w-36 truncate text-slate-700">{store.name}</span>
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-100 font-black text-emerald-700">
-              {initials}
-            </span>
+            {store.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={store.logoUrl}
+                alt={store.name}
+                className="h-9 w-9 rounded-full object-cover ring-1 ring-slate-200 bg-white"
+              />
+            ) : (
+              <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-100 font-black text-emerald-700">
+                {initials}
+              </span>
+            )}
           </div>
 
           <button

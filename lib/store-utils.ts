@@ -1,4 +1,5 @@
 import type { CurrencyCode } from "@/lib/currency";
+import type { StoreThemeKey } from "@/lib/store-theme";
 
 export interface MerchantStore {
   id: string;
@@ -7,6 +8,9 @@ export interface MerchantStore {
   category: string;
   whatsapp: string;
   description: string;
+  logoUrl: string;
+  coverUrl: string;
+  themeColor: StoreThemeKey;
   announcementText: string;
   announcementEnabled: boolean;
   workingHours: string;

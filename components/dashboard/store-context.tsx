@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { CurrencyCode } from "@/lib/currency";
+import { getStoreTheme } from "@/lib/store-theme";
 import {
   computeStoreDerived,
   isStoreFeaturedActive,
@@ -68,7 +69,7 @@ export function StoreProvider({
       db
         .from("stores")
         .select(
-          "id, name, slug, category, whatsapp, description, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, is_featured, featured_until, countries(name_ar, dial_code, timezone)"
+          "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, is_featured, featured_until, countries(name_ar, dial_code, timezone)"
         )
         .eq("owner_id", authUser.id)
         .maybeSingle(),
@@ -140,6 +141,9 @@ export function StoreProvider({
         category: storeRow.category,
         whatsapp: storeRow.whatsapp,
         description: storeRow.description || "",
+        logoUrl: storeRow.logo_url || "",
+        coverUrl: storeRow.cover_url || "",
+        themeColor: getStoreTheme(storeRow.theme_color).key,
         announcementText: storeRow.announcement_text || "",
         announcementEnabled: Boolean(storeRow.announcement_enabled),
         workingHours: storeRow.working_hours || "",

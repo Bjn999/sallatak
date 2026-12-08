@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
@@ -19,15 +19,18 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Image as ImageIcon,
   Loader2,
   Lock,
   MapPin,
   Megaphone,
   Minus,
+  Palette,
   Plus,
   Share2,
   Sparkles,
   Store,
+  Trash2,
   Upload,
   User,
 } from "lucide-react";
@@ -44,10 +47,19 @@ import {
 } from "@/lib/phone";
 import {
   BANK_RECEIPTS_BUCKET,
+  extractStoragePathFromPublicUrl,
   formatFileSize,
   MAX_UPLOAD_BYTES,
   prepareDepositReceiptFile,
+  prepareStoreCoverFile,
+  prepareStoreLogoFile,
+  STORE_ASSETS_BUCKET,
 } from "@/lib/upload";
+import {
+  getStoreTheme,
+  STORE_THEME_LIST,
+  type StoreThemeKey,
+} from "@/lib/store-theme";
 import {
   DEFAULT_FEATURED_PRICING,
   normalizeSocialUrl,
@@ -127,8 +139,28 @@ function SettingsContent() {
   const [tiktokUrl, setTiktokUrl] = useState(store.tiktokUrl);
   const [facebookUrl, setFacebookUrl] = useState(store.facebookUrl);
   const [currency, setCurrency] = useState<CurrencyCode>(store.currency);
+  const [logoUrl, setLogoUrl] = useState(store.logoUrl);
+  const [coverUrl, setCoverUrl] = useState(store.coverUrl);
+  const [themeColor, setThemeColor] = useState<StoreThemeKey>(store.themeColor);
+  const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
+  const [preparingLogo, setPreparingLogo] = useState(false);
+  const [logoNote, setLogoNote] = useState("");
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
+  const [preparingCover, setPreparingCover] = useState(false);
+  const [coverNote, setCoverNote] = useState("");
+  const logoPreviewRef = useRef<string | null>(null);
+  const coverPreviewRef = useRef<string | null>(null);
   const [savingStore, setSavingStore] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (logoPreviewRef.current) URL.revokeObjectURL(logoPreviewRef.current);
+      if (coverPreviewRef.current) URL.revokeObjectURL(coverPreviewRef.current);
+    };
+  }, []);
 
   // بيانات الاشتراك وحصص المنتجات
   const [productCount, setProductCount] = useState(0);
@@ -231,6 +263,96 @@ function SettingsContent() {
     }
   }
 
+  async function handleLogoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const raw = e.target.files?.[0];
+    e.target.value = "";
+    if (!raw) return;
+
+    setPreparingLogo(true);
+    setLogoNote("");
+    try {
+      const { file: readyFile, wasCompressed } =
+        await prepareStoreLogoFile(raw);
+      if (logoPreviewRef.current) {
+        URL.revokeObjectURL(logoPreviewRef.current);
+      }
+      const nextPreview = URL.createObjectURL(readyFile);
+      logoPreviewRef.current = nextPreview;
+      setPendingLogoFile(readyFile);
+      setLogoPreviewUrl(nextPreview);
+      if (wasCompressed) {
+        setLogoNote(
+          `تم ضغط الشعار تلقائياً إلى ${formatFileSize(readyFile.size)}.`
+        );
+      }
+    } catch (err: unknown) {
+      toast.warning(
+        getErrorMessage(
+          err,
+          "يرجى اختيار شعار بصيغة PNG أو WebP أو JPG وبحجم لا يتجاوز 1 ميجابايت."
+        )
+      );
+    } finally {
+      setPreparingLogo(false);
+    }
+  }
+
+  function handleRemoveLogo() {
+    if (logoPreviewRef.current) {
+      URL.revokeObjectURL(logoPreviewRef.current);
+      logoPreviewRef.current = null;
+    }
+    setPendingLogoFile(null);
+    setLogoPreviewUrl(null);
+    setLogoUrl("");
+    setLogoNote("");
+  }
+
+  async function handleCoverSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const raw = e.target.files?.[0];
+    e.target.value = "";
+    if (!raw) return;
+
+    setPreparingCover(true);
+    setCoverNote("");
+    try {
+      const { file: readyFile, wasCompressed } =
+        await prepareStoreCoverFile(raw);
+      if (coverPreviewRef.current) {
+        URL.revokeObjectURL(coverPreviewRef.current);
+      }
+      const nextPreview = URL.createObjectURL(readyFile);
+      coverPreviewRef.current = nextPreview;
+      setPendingCoverFile(readyFile);
+      setCoverPreviewUrl(nextPreview);
+      if (wasCompressed) {
+        setCoverNote(
+          `تم ضغط الغلاف تلقائياً إلى ${formatFileSize(readyFile.size)}.`
+        );
+      }
+    } catch (err: unknown) {
+      toast.warning(
+        getErrorMessage(
+          err,
+          "يرجى اختيار صورة غلاف بصيغة JPG أو PNG أو WebP وبحجم لا يتجاوز 1 ميجابايت."
+        )
+      );
+    } finally {
+      setPreparingCover(false);
+    }
+  }
+
+  function handleRemoveCover() {
+    if (coverPreviewRef.current) {
+      URL.revokeObjectURL(coverPreviewRef.current);
+      coverPreviewRef.current = null;
+    }
+    setPendingCoverFile(null);
+    setCoverPreviewUrl(null);
+    setCoverUrl("");
+    setCoverNote("");
+  }
+
   async function saveStoreSettings(e: React.FormEvent) {
     e.preventDefault();
 
@@ -281,9 +403,65 @@ function SettingsContent() {
       return;
     }
 
+    if (pendingLogoFile && pendingLogoFile.size > MAX_UPLOAD_BYTES) {
+      toast.warning("حجم الشعار يجب ألا يتجاوز 1 ميجابايت.");
+      return;
+    }
+    if (pendingCoverFile && pendingCoverFile.size > MAX_UPLOAD_BYTES) {
+      toast.warning("حجم صورة الغلاف يجب ألا يتجاوز 1 ميجابايت.");
+      return;
+    }
+
     setSavingStore(true);
+    const db = createClient();
+    const newlyUploadedPaths: string[] = [];
+    const prevLogoUrl = store.logoUrl;
+    const prevCoverUrl = store.coverUrl;
+
     try {
-      const db = createClient();
+      let nextLogoUrl: string | null = logoUrl.trim() || null;
+      let nextCoverUrl: string | null = coverUrl.trim() || null;
+
+      if (pendingLogoFile) {
+        const rawExt =
+          pendingLogoFile.name.split(".").pop()?.toLowerCase() || "webp";
+        const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "webp";
+        const uploadPath = `${user.id}/${store.id}/logo-${Date.now()}.${safeExt}`;
+
+        const { error: uploadErr } = await db.storage
+          .from(STORE_ASSETS_BUCKET)
+          .upload(uploadPath, pendingLogoFile, {
+            contentType: pendingLogoFile.type || undefined,
+          });
+        if (uploadErr) throw uploadErr;
+
+        newlyUploadedPaths.push(uploadPath);
+        const { data: pubData } = db.storage
+          .from(STORE_ASSETS_BUCKET)
+          .getPublicUrl(uploadPath);
+        nextLogoUrl = pubData.publicUrl;
+      }
+
+      if (pendingCoverFile) {
+        const rawExt =
+          pendingCoverFile.name.split(".").pop()?.toLowerCase() || "webp";
+        const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "webp";
+        const uploadPath = `${user.id}/${store.id}/cover-${Date.now()}.${safeExt}`;
+
+        const { error: uploadErr } = await db.storage
+          .from(STORE_ASSETS_BUCKET)
+          .upload(uploadPath, pendingCoverFile, {
+            contentType: pendingCoverFile.type || undefined,
+          });
+        if (uploadErr) throw uploadErr;
+
+        newlyUploadedPaths.push(uploadPath);
+        const { data: pubData } = db.storage
+          .from(STORE_ASSETS_BUCKET)
+          .getPublicUrl(uploadPath);
+        nextCoverUrl = pubData.publicUrl;
+      }
+
       const { error } = await db
         .from("stores")
         .update({
@@ -291,6 +469,9 @@ function SettingsContent() {
           category,
           whatsapp: normalizedWhatsapp,
           description: description.trim() || null,
+          logo_url: nextLogoUrl,
+          cover_url: nextCoverUrl,
+          theme_color: themeColor,
           announcement_enabled: announcementEnabled,
           announcement_text: cleanAnnouncement || null,
           working_hours: workingHours.trim() || null,
@@ -305,13 +486,64 @@ function SettingsContent() {
         .eq("id", store.id)
         .eq("owner_id", user.id);
 
-      if (error) throw error;
+      if (error) {
+        if (newlyUploadedPaths.length > 0) {
+          await db.storage.from(STORE_ASSETS_BUCKET).remove(newlyUploadedPaths);
+        }
+        throw error;
+      }
+
+      // حذف الصور القديمة المستبدلة أو المحذوفة لتجنب تراكم الملفات في التخزين
+      const pathsToDelete: string[] = [];
+      if (prevLogoUrl && prevLogoUrl !== nextLogoUrl) {
+        const oldLogoPath = extractStoragePathFromPublicUrl(
+          prevLogoUrl,
+          STORE_ASSETS_BUCKET
+        );
+        if (oldLogoPath && oldLogoPath.startsWith(`${user.id}/`)) {
+          pathsToDelete.push(oldLogoPath);
+        }
+      }
+      if (prevCoverUrl && prevCoverUrl !== nextCoverUrl) {
+        const oldCoverPath = extractStoragePathFromPublicUrl(
+          prevCoverUrl,
+          STORE_ASSETS_BUCKET
+        );
+        if (oldCoverPath && oldCoverPath.startsWith(`${user.id}/`)) {
+          pathsToDelete.push(oldCoverPath);
+        }
+      }
+      if (pathsToDelete.length > 0) {
+        await db.storage.from(STORE_ASSETS_BUCKET).remove(pathsToDelete);
+      }
+
+      if (logoPreviewRef.current) {
+        URL.revokeObjectURL(logoPreviewRef.current);
+        logoPreviewRef.current = null;
+      }
+      if (coverPreviewRef.current) {
+        URL.revokeObjectURL(coverPreviewRef.current);
+        coverPreviewRef.current = null;
+      }
+      setPendingLogoFile(null);
+      setLogoPreviewUrl(null);
+      setLogoNote("");
+      setLogoUrl(nextLogoUrl || "");
+
+      setPendingCoverFile(null);
+      setCoverPreviewUrl(null);
+      setCoverNote("");
+      setCoverUrl(nextCoverUrl || "");
+
       if (normInstagram) setInstagramUrl(normInstagram);
       if (normTiktok) setTiktokUrl(normTiktok);
       if (normFacebook) setFacebookUrl(normFacebook);
       await refreshStore();
-      toast.success("تم تحديث إعدادات المتجر بنجاح.");
+      toast.success("تم تحديث إعدادات وهوية المتجر بنجاح.");
     } catch (err: unknown) {
+      if (newlyUploadedPaths.length > 0) {
+        await db.storage.from(STORE_ASSETS_BUCKET).remove(newlyUploadedPaths);
+      }
       toast.error(getErrorMessage(err, "تعذر تحديث إعدادات المتجر."));
     } finally {
       setSavingStore(false);
@@ -586,6 +818,11 @@ function SettingsContent() {
       ? featuredPricing.yearly_days
       : featuredPricing.monthly_days;
 
+  const activeTheme = getStoreTheme(themeColor);
+  const activeLogoPreview = logoPreviewUrl || logoUrl;
+  const activeCoverPreview = coverPreviewUrl || coverUrl;
+  const storeInitial = (storeName.trim() || store.name || "م").charAt(0);
+
   return (
     <AppShell active="/dashboard/settings">
       <div className="p-5 pb-24 md:p-9">
@@ -735,6 +972,295 @@ function SettingsContent() {
                   />
                 </label>
 
+                {/* هوية المتجر (الشعار، الغلاف، واللون الرئيسي) */}
+                <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
+                  <div className="flex items-center gap-2 mb-4">
+                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-violet-50 text-violet-600">
+                      <Palette size={16} />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900">
+                        هوية المتجر (الشعار، الغلاف، واللون الرئيسي)
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        خصّص مظهر متجرك بشعارك الخاص وصورة غلاف ولون هوية فريد يميّز علامتك التجارية.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* معاينة مصغّرة مباشرة لواجهة المتجر */}
+                  <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                    {announcementEnabled && announcementText.trim() && (
+                      <div
+                        className={`flex items-center justify-center gap-1.5 px-3 py-1.5 text-center text-[11px] font-bold text-white ${activeTheme.announcementBg}`}
+                      >
+                        <Megaphone size={12} className="shrink-0" />
+                        <span className="truncate">{announcementText.trim()}</span>
+                      </div>
+                    )}
+
+                    <div
+                      className={`relative overflow-hidden px-4 py-5 text-white sm:px-5 ${
+                        activeCoverPreview ? "bg-slate-900" : activeTheme.heroBg
+                      }`}
+                    >
+                      {activeCoverPreview ? (
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={activeCoverPreview}
+                            alt="معاينة غلاف المتجر"
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/55 to-slate-950/35" />
+                          <div
+                            className={`absolute inset-0 ${activeTheme.heroTintOverlay}`}
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <div
+                            className={`pointer-events-none absolute -top-10 -left-10 h-32 w-32 rounded-full blur-2xl ${activeTheme.heroGlowA}`}
+                          />
+                          <div
+                            className={`pointer-events-none absolute -bottom-10 -right-10 h-32 w-32 rounded-full blur-2xl ${activeTheme.heroGlowB}`}
+                          />
+                        </>
+                      )}
+
+                      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          {activeLogoPreview ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={activeLogoPreview}
+                              alt="معاينة شعار المتجر"
+                              className="h-12 w-12 rounded-2xl object-cover bg-white/95 p-0.5 ring-2 ring-white/40 shadow-md"
+                            />
+                          ) : (
+                            <span
+                              className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-lg font-black text-white ring-2 ring-white/30 shadow-md ${activeTheme.avatarBg}`}
+                            >
+                              {storeInitial}
+                            </span>
+                          )}
+                          <div>
+                            <p className="text-sm font-black text-white leading-tight">
+                              {storeName.trim() || store.name}
+                            </p>
+                            <p className="mt-0.5 text-[11px] font-medium text-white/80">
+                              {category}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded-xl px-3 py-1.5 text-[11px] font-bold shadow-xs ${activeTheme.heroPrimaryBtn}`}
+                          >
+                            تسوّق الآن
+                          </span>
+                          <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white/90 backdrop-blur-xs">
+                            معاينة فورية
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* رفع الشعار والغلاف */}
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    {/* شعار المتجر */}
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-black text-slate-800">
+                            شعار المتجر (Logo)
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-400">
+                            مربّع مثالي (PNG شفاف أو WebP/JPG · حتى 1 م.ب)
+                          </p>
+                        </div>
+                        {activeLogoPreview && (
+                          <button
+                            type="button"
+                            onClick={handleRemoveLogo}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                            إزالة
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="mt-3 flex items-center gap-3">
+                        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white grid place-items-center">
+                          {activeLogoPreview ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={activeLogoPreview}
+                              alt="شعار المتجر"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span
+                              className={`grid h-full w-full place-items-center text-xl font-black text-white ${activeTheme.avatarBg}`}
+                            >
+                              {storeInitial}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+                            {preparingLogo ? (
+                              <>
+                                <Loader2 size={14} className="animate-spin text-emerald-600" />
+                                جارٍ تجهيز الشعار...
+                              </>
+                            ) : (
+                              <>
+                                <Upload size={14} className="text-slate-500" />
+                                {activeLogoPreview ? "تغيير الشعار" : "رفع شعار"}
+                              </>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/png,image/webp,image/jpeg"
+                              onChange={handleLogoSelect}
+                              disabled={preparingLogo || savingStore}
+                              className="hidden"
+                            />
+                          </label>
+                          {logoNote && (
+                            <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+                              {logoNote}
+                            </p>
+                          )}
+                          {pendingLogoFile && (
+                            <p className="mt-1 text-[10px] font-bold text-amber-600">
+                              سيتم اعتماد الشعار الجديد بعد الضغط على «حفظ إعدادات المتجر».
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* صورة الغلاف */}
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-black text-slate-800">
+                            صورة الغلاف (Cover Banner)
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-400">
+                            صورة عريضة (مثل 1600×500 · حتى 1 م.ب)
+                          </p>
+                        </div>
+                        {activeCoverPreview && (
+                          <button
+                            type="button"
+                            onClick={handleRemoveCover}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                            إزالة
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="mt-3 flex items-center gap-3">
+                        <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white grid place-items-center">
+                          {activeCoverPreview ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={activeCoverPreview}
+                              alt="صورة غلاف المتجر"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div
+                              className={`grid h-full w-full place-items-center text-white/80 ${activeTheme.heroBg}`}
+                            >
+                              <ImageIcon size={20} />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+                            {preparingCover ? (
+                              <>
+                                <Loader2 size={14} className="animate-spin text-emerald-600" />
+                                جارٍ تجهيز الغلاف...
+                              </>
+                            ) : (
+                              <>
+                                <Upload size={14} className="text-slate-500" />
+                                {activeCoverPreview ? "تغيير الغلاف" : "رفع غلاف"}
+                              </>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              onChange={handleCoverSelect}
+                              disabled={preparingCover || savingStore}
+                              className="hidden"
+                            />
+                          </label>
+                          {coverNote && (
+                            <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+                              {coverNote}
+                            </p>
+                          )}
+                          {pendingCoverFile && (
+                            <p className="mt-1 text-[10px] font-bold text-amber-600">
+                              سيتم اعتماد الغلاف الجديد بعد الضغط على «حفظ إعدادات المتجر».
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* اختيار اللون الرئيسي */}
+                  <div className="mt-4">
+                    <p className="text-xs font-black text-slate-800">
+                      اللون الرئيسي لهوية المتجر
+                    </p>
+                    <div className="mt-2.5 grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+                      {STORE_THEME_LIST.map((palette) => {
+                        const isSelected = themeColor === palette.key;
+                        return (
+                          <button
+                            key={palette.key}
+                            type="button"
+                            onClick={() => setThemeColor(palette.key)}
+                            className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-bold transition cursor-pointer ${
+                              isSelected
+                                ? "border-slate-900 bg-slate-50 text-slate-900 shadow-xs"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50/60"
+                            }`}
+                          >
+                            <span
+                              className={`grid h-7 w-7 place-items-center rounded-full text-white shadow-xs transition ${
+                                palette.swatch
+                              } ${
+                                isSelected
+                                  ? `ring-2 ring-offset-2 ${palette.swatchRing}`
+                                  : ""
+                              }`}
+                            >
+                              {isSelected && <Check size={14} strokeWidth={3} />}
+                            </span>
+                            <span>{palette.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
                 {/* شريط الإعلان العلوي للمتجر */}
                 <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -779,11 +1305,13 @@ function SettingsContent() {
                   </div>
 
                   {announcementEnabled && announcementText.trim() && (
-                    <div className="mt-3 overflow-hidden rounded-xl border border-emerald-200/80">
+                    <div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
                       <p className="bg-slate-50 px-3 py-1 text-[10px] font-bold text-slate-400">
                         معاينة الشريط في المتجر:
                       </p>
-                      <div className="flex items-center justify-center gap-2 bg-gradient-to-l from-emerald-600 via-teal-600 to-emerald-700 px-4 py-2 text-center text-xs font-bold text-white">
+                      <div
+                        className={`flex items-center justify-center gap-2 px-4 py-2 text-center text-xs font-bold text-white ${activeTheme.announcementBg}`}
+                      >
                         <Megaphone size={13} className="shrink-0" />
                         <span>{announcementText.trim()}</span>
                       </div>
@@ -905,7 +1433,10 @@ function SettingsContent() {
                 </div>
 
                 <div className="md:col-span-2 pt-2">
-                  <Button type="submit" disabled={savingStore}>
+                  <Button
+                    type="submit"
+                    disabled={savingStore || preparingLogo || preparingCover}
+                  >
                     {savingStore ? "جارٍ الحفظ..." : "حفظ إعدادات المتجر"}
                   </Button>
                 </div>
