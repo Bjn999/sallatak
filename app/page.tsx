@@ -531,24 +531,23 @@ function Landing({
       </section>
 
       {featuredStores.length > 0 && (() => {
-        const repeatCount = Math.max(1, Math.ceil(6 / featuredStores.length));
-        const trackItems: Array<{ store: FeaturedStore; key: string }> = [];
-        for (let r = 0; r < repeatCount; r++) {
-          for (const st of featuredStores) {
-            trackItems.push({ store: st, key: `${st.id}-${r}` });
-          }
-        }
-        const durationSec = Math.max(32, trackItems.length * 7);
+        const shouldScroll = featuredStores.length > 4;
+        const durationSec = Math.max(32, featuredStores.length * 7);
 
-        const renderStoreCard = (item: { store: FeaturedStore; key: string }, prefix: string) => {
-          const st = item.store;
+        const renderStoreCard = (
+          st: FeaturedStore,
+          key: string,
+          isMarqueeCard: boolean
+        ) => {
           const initial = st.name.trim().charAt(0) || "م";
           return (
             <Link
               href={`/store/${st.slug}`}
-              key={`${prefix}-${item.key}`}
+              key={key}
               dir="rtl"
-              className="group/card flex w-72 shrink-0 flex-col overflow-hidden rounded-3xl border border-emerald-100/90 bg-white shadow-xs transition duration-300 hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg sm:w-80"
+              className={`group/card flex flex-col overflow-hidden rounded-3xl border border-emerald-100/90 bg-white shadow-xs transition duration-300 hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg ${
+                isMarqueeCard ? "w-72 shrink-0 sm:w-80" : "w-full"
+              }`}
             >
               <div className="relative h-36 w-full overflow-hidden bg-gradient-to-br from-emerald-50 via-teal-50 to-sky-50">
                 {st.cover_image_url ? (
@@ -580,11 +579,9 @@ function Landing({
 
               <div className="flex flex-1 flex-col justify-between p-4">
                 <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="truncate text-base font-black text-slate-900 group-hover/card:text-emerald-700 transition">
-                      {st.name}
-                    </h3>
-                  </div>
+                  <h3 className="truncate text-base font-black text-slate-900 group-hover/card:text-emerald-700 transition">
+                    {st.name}
+                  </h3>
 
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500">
                     <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-emerald-700">
@@ -619,43 +616,57 @@ function Landing({
             <div className="mx-auto max-w-7xl px-5 md:px-8">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-sky-700">
-                    <BadgeCheck size={16} />
-                    متاجر معتمدة وموثّقة على سلتك
-                  </span>
-                  <h2 className="mt-2 text-3xl font-black text-slate-900">
-                    المتاجر الموثّقة والمميزة
+                  <h2 className="inline-flex items-center gap-2 text-2xl font-black text-slate-900 sm:text-3xl">
+                    <BadgeCheck size={26} className="text-sky-600" />
+                    المتاجر الموثّقة
                   </h2>
+                  <p className="mt-2 text-sm text-slate-500">
+                    تسوّق من متاجر مختارة ومعتمدة على سلتك بكل ثقة.
+                  </p>
                 </div>
-                <p className="text-xs font-bold text-slate-500">
-                  مرّر المؤشر للإيقاف المؤقت واضغط لزيارة أي متجر
-                </p>
+                {shouldScroll && (
+                  <p className="text-xs font-bold text-slate-500">
+                    مرّر المؤشر على أي متجر لإيقاف الحركة
+                  </p>
+                )}
               </div>
             </div>
 
-            <div
-              dir="ltr"
-              className="group relative mt-8 overflow-hidden py-2"
-            >
-              {/* تلاشي ناعم على الأطراف */}
-              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-emerald-50 to-transparent sm:w-20" />
-              <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-emerald-50 to-transparent sm:w-20" />
-
+            {shouldScroll ? (
               <div
-                className="flex w-max animate-featured-marquee group-hover:[animation-play-state:paused]"
-                style={{ animationDuration: `${durationSec}s` }}
+                dir="ltr"
+                className="featured-marquee-wrapper relative mt-8 overflow-hidden py-2"
               >
-                <div className="flex shrink-0 items-stretch gap-5 pr-5">
-                  {trackItems.map((item) => renderStoreCard(item, "a"))}
-                </div>
+                {/* تلاشي ناعم على الأطراف */}
+                <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-emerald-50 to-transparent sm:w-20" />
+                <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-emerald-50 to-transparent sm:w-20" />
+
                 <div
-                  className="flex shrink-0 items-stretch gap-5 pr-5"
-                  aria-hidden="true"
+                  className="flex w-max animate-featured-marquee"
+                  style={{ animationDuration: `${durationSec}s` }}
                 >
-                  {trackItems.map((item) => renderStoreCard(item, "b"))}
+                  <div className="flex shrink-0 items-stretch gap-5 pr-5">
+                    {featuredStores.map((st) =>
+                      renderStoreCard(st, `a-${st.id}`, true)
+                    )}
+                  </div>
+                  <div
+                    className="flex shrink-0 items-stretch gap-5 pr-5"
+                    aria-hidden="true"
+                  >
+                    {featuredStores.map((st) =>
+                      renderStoreCard(st, `b-${st.id}`, true)
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="mx-auto mt-8 grid max-w-7xl gap-5 px-5 sm:grid-cols-2 md:px-8 lg:grid-cols-4">
+                {featuredStores.map((st) =>
+                  renderStoreCard(st, `static-${st.id}`, false)
+                )}
+              </div>
+            )}
           </section>
         );
       })()}

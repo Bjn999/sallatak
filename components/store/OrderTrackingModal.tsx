@@ -421,25 +421,30 @@ function OrderTrackingModalBody({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:items-center sm:p-4"
       onClick={() => !loading && onClose()}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl text-right"
+        className="relative flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl text-right sm:max-h-[90vh] sm:rounded-3xl"
         dir="rtl"
       >
+        {/* مقبض علوي ناعم لشاشات الهاتف */}
+        <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden">
+          <span className="h-1 w-10 rounded-full bg-slate-200" />
+        </div>
+
         {/* رأس النافذة */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
-              <PackageSearch size={20} />
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600 sm:h-10 sm:w-10 sm:rounded-2xl">
+              <PackageSearch size={18} className="sm:h-5 sm:w-5" />
             </span>
-            <div>
-              <h3 className="text-lg font-black text-slate-900 sm:text-xl">
+            <div className="min-w-0">
+              <h3 className="text-base font-black text-slate-900 sm:text-xl">
                 تتبع حالة طلبك
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="truncate text-[11px] text-slate-500 sm:text-xs">
                 متجر {storeName}
               </p>
             </div>
@@ -452,32 +457,39 @@ function OrderTrackingModalBody({
             className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
             aria-label="إغلاق"
           >
-            <X size={20} />
+            <X size={19} />
           </button>
         </div>
 
         {/* جسم النافذة */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:p-6">
           {!trackedOrder ? (
             <>
-              <p className="text-sm leading-6 text-slate-600">
-                أدخل رقم الطلب ورقم الهاتف الذي استخدمته عند إتمام الطلب لمعرفة
-                حالته الحالية مباشرة.
+              <p className="text-xs leading-5 text-slate-500 sm:text-sm sm:leading-6">
+                أدخل رقم الطلب ورقم الهاتف لمعرفة حالته الحالية مباشرة.
               </p>
 
               {error && (
-                <div className="mt-4 rounded-xl border border-rose-100 bg-rose-50 p-3 text-sm font-bold text-rose-600">
+                <div className="mt-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600 sm:mt-4 sm:text-sm">
                   {error}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <form onSubmit={handleSubmit} className="mt-3.5 space-y-3 sm:mt-5 sm:space-y-4">
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-slate-700">
-                    رقم الطلب
-                  </label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="block text-xs font-bold text-slate-700 sm:text-sm">
+                      رقم الطلب
+                    </label>
+                    <span className="text-[10px] text-slate-400 sm:text-[11px]">
+                      مثال:{" "}
+                      <span dir="ltr" className="font-mono font-bold text-slate-500">
+                        #ABC123
+                      </span>
+                    </span>
+                  </div>
                   <div className="relative flex items-center" dir="ltr">
-                    <span className="pointer-events-none absolute left-3.5 text-base font-black text-emerald-600">
+                    <span className="pointer-events-none absolute left-3.5 text-sm font-black text-emerald-600 sm:text-base">
                       #
                     </span>
                     <input
@@ -492,19 +504,12 @@ function OrderTrackingModalBody({
                       placeholder="ABC123"
                       autoComplete="off"
                       spellCheck={false}
-                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-4 text-left font-mono text-base font-black tracking-widest text-slate-900 uppercase outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-4 text-left font-mono text-sm font-black tracking-widest text-slate-900 uppercase outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 sm:h-11 sm:text-base"
                     />
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-400">
-                    ستجد رقم الطلب في رسالة تأكيد الطلب على واتساب (مثال:{" "}
-                    <span dir="ltr" className="font-mono font-bold text-slate-500">
-                      #ABC123
-                    </span>
-                    ).
-                  </p>
 
                   {recentOrders.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] font-bold text-slate-400">
                         طلباتك الأخيرة:
                       </span>
@@ -519,7 +524,7 @@ function OrderTrackingModalBody({
                               setError("");
                               setOrderCode(bare);
                             }}
-                            className={`rounded-lg border px-2 py-0.5 font-mono text-xs font-black transition cursor-pointer ${
+                            className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-black transition cursor-pointer sm:text-xs ${
                               isSelected
                                 ? "border-emerald-300 bg-emerald-50 text-emerald-700"
                                 : "border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50/60"
@@ -535,7 +540,7 @@ function OrderTrackingModalBody({
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-slate-700">
+                  <label className="mb-1 block text-xs font-bold text-slate-700 sm:mb-1.5 sm:text-sm">
                     رقم الهاتف المستخدم عند الطلب
                   </label>
                   <PhoneInput
@@ -551,48 +556,48 @@ function OrderTrackingModalBody({
                     }}
                     countries={countries}
                     required
+                    compact
                     disabled={loading}
                     inputClassName="bg-slate-50 focus:bg-white"
                   />
                 </div>
 
-                <div className="flex items-center gap-3 pt-2">
+                <div className="grid grid-cols-[0.85fr_1.5fr] gap-2.5 pt-1 sm:pt-2">
                   <Button
                     type="button"
                     variant="outline"
                     onClick={onClose}
                     disabled={loading}
-                    className="flex-1"
+                    className="h-10 sm:h-11"
                   >
                     إلغاء
                   </Button>
                   <Button
                     type="submit"
                     disabled={loading}
-                    className="flex-[1.6]"
-                    size="lg"
+                    className="h-10 sm:h-11"
                   >
-                    <Search size={17} />
+                    <Search size={16} />
                     {loading ? "جارٍ البحث..." : "تتبع الطلب"}
                   </Button>
                 </div>
               </form>
             </>
           ) : (
-            <div className="space-y-5">
+            <div className="space-y-3.5 sm:space-y-4">
               {error && (
-                <div className="rounded-xl border border-rose-100 bg-rose-50 p-3 text-xs font-bold text-rose-600">
+                <div className="rounded-xl border border-rose-100 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600">
                   {error}
                 </div>
               )}
 
               {/* بطاقة معلومات الطلب والحالة */}
-              <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
+              <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span
                       dir="ltr"
-                      className="font-mono text-lg font-black text-slate-900"
+                      className="font-mono text-base font-black text-slate-900 sm:text-lg"
                     >
                       {trackedOrder.order_code}
                     </span>
@@ -613,57 +618,55 @@ function OrderTrackingModalBody({
 
                   {statusMeta && (
                     <span
-                      className={`rounded-full border px-3 py-1 text-xs font-black ${statusMeta.badge}`}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-black sm:px-3 sm:py-1 sm:text-xs ${statusMeta.badge}`}
                     >
                       {statusMeta.label}
                     </span>
                   )}
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500">
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 sm:mt-2.5 sm:text-xs">
                   {trackedOrder.customer_name && (
-                    <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
-                      <User size={13} className="text-emerald-600" />
+                    <span className="inline-flex items-center gap-1 font-bold text-slate-700">
+                      <User size={12} className="text-emerald-600" />
                       {trackedOrder.customer_name}
                     </span>
                   )}
-                  <span className="inline-flex items-center gap-1.5">
-                    <Calendar size={13} className="text-slate-400" />
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar size={12} className="text-slate-400" />
                     <span>
-                      تاريخ الطلب:{" "}
                       {formatDate(
                         trackedOrder.created_at,
                         trackedOrder.store_timezone
                       )}
                     </span>
                   </span>
-                </div>
-
-                {showUpdatedTime && (
-                  <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
-                    <Clock size={12} />
-                    <span>
-                      آخر تحديث:{" "}
-                      {formatDate(
-                        trackedOrder.updated_at,
-                        trackedOrder.store_timezone
-                      )}
+                  {showUpdatedTime && (
+                    <span className="inline-flex items-center gap-1 text-slate-400">
+                      <Clock size={12} />
+                      <span>
+                        تحديث:{" "}
+                        {formatDate(
+                          trackedOrder.updated_at,
+                          trackedOrder.store_timezone
+                        )}
+                      </span>
                     </span>
-                  </p>
-                )}
+                  )}
+                </div>
               </div>
 
               {/* خط سير الحالة (جديد ← قيد التجهيز ← مكتمل) */}
               {trackedOrder.status === "cancelled" ? (
-                <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 p-4">
-                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-100 text-rose-600">
-                    <XCircle size={22} />
+                <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 p-3.5">
+                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rose-100 text-rose-600">
+                    <XCircle size={20} />
                   </div>
                   <div>
                     <p className="text-sm font-black text-rose-800">
                       الطلب ملغي
                     </p>
-                    <p className="mt-1 text-xs leading-5 text-rose-700">
+                    <p className="mt-0.5 text-xs leading-5 text-rose-700">
                       {statusMeta?.description(
                         trackedOrder.store_name || storeName
                       )}
@@ -671,11 +674,11 @@ function OrderTrackingModalBody({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-xs">
+                <div className="space-y-3">
+                  <div className="rounded-2xl border border-slate-100 bg-white p-3 shadow-xs sm:p-4">
                     <div className="relative flex items-start justify-between">
                       {/* الخط الخلفي الواصل بين المراحل */}
-                      <div className="pointer-events-none absolute top-5 right-[16.67%] left-[16.67%] h-1 overflow-hidden rounded-full bg-slate-100">
+                      <div className="pointer-events-none absolute top-4.5 right-[16.67%] left-[16.67%] h-1 overflow-hidden rounded-full bg-slate-100 sm:top-5">
                         <div
                           className="absolute top-0 right-0 h-full rounded-full bg-emerald-500 transition-all duration-500"
                           style={{
@@ -705,7 +708,7 @@ function OrderTrackingModalBody({
                             className="relative z-10 flex w-1/3 flex-col items-center text-center"
                           >
                             <div
-                              className={`grid h-10 w-10 place-items-center rounded-full border-2 transition-all ${
+                              className={`grid h-9 w-9 place-items-center rounded-full border-2 transition-all sm:h-10 sm:w-10 ${
                                 isDone
                                   ? "border-emerald-600 bg-emerald-600 text-white shadow-sm shadow-emerald-600/25"
                                   : isCurrent
@@ -714,14 +717,14 @@ function OrderTrackingModalBody({
                               }`}
                             >
                               {isDone ? (
-                                <CheckCircle2 size={18} />
+                                <CheckCircle2 size={16} className="sm:h-[18px] sm:w-[18px]" />
                               ) : (
-                                <Icon size={18} />
+                                <Icon size={16} className="sm:h-[18px] sm:w-[18px]" />
                               )}
                             </div>
 
                             <p
-                              className={`mt-2 text-xs font-black ${
+                              className={`mt-1.5 text-[11px] font-black sm:mt-2 sm:text-xs ${
                                 isDone || isCurrent
                                   ? "text-slate-900"
                                   : "text-slate-400"
@@ -746,7 +749,7 @@ function OrderTrackingModalBody({
 
                   {statusMeta && (
                     <div
-                      className={`rounded-2xl border p-3.5 text-xs font-bold leading-5 ${statusMeta.bannerBg} ${statusMeta.bannerText}`}
+                      className={`rounded-2xl border px-3.5 py-2.5 text-xs font-bold leading-5 ${statusMeta.bannerBg} ${statusMeta.bannerText}`}
                     >
                       {statusMeta.description(
                         trackedOrder.store_name || storeName
@@ -758,7 +761,7 @@ function OrderTrackingModalBody({
 
               {/* ملخص أصناف الطلب */}
               <div className="overflow-hidden rounded-2xl border border-slate-100">
-                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-2.5">
+                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3.5 py-2 sm:px-4 sm:py-2.5">
                   <span className="flex items-center gap-1.5 text-xs font-black text-slate-700">
                     <Package size={14} className="text-emerald-600" />
                     محتوى الطلب ({trackedOrder.items.length}{" "}
@@ -770,7 +773,7 @@ function OrderTrackingModalBody({
                 </div>
 
                 {trackedOrder.items.length > 0 && (
-                  <div className="divide-y divide-slate-100">
+                  <div className="max-h-40 divide-y divide-slate-100 overflow-y-auto">
                     {trackedOrder.items.map((item, idx) => {
                       const itemCurr = resolveProductCurrency(
                         effectiveCurrency,
@@ -782,7 +785,7 @@ function OrderTrackingModalBody({
                       return (
                         <div
                           key={`${item.product_id || item.name}-${idx}`}
-                          className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                          className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs sm:px-4 sm:py-2.5"
                         >
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-bold text-slate-800">
@@ -805,7 +808,7 @@ function OrderTrackingModalBody({
                 {trackedOrder.returns.length > 0 &&
                   totalReturnedDisplay &&
                   netOrderDisplay && (
-                    <div className="border-t border-purple-100 bg-purple-50/50 px-4 py-2.5 text-xs space-y-1">
+                    <div className="border-t border-purple-100 bg-purple-50/50 px-3.5 py-2 text-xs space-y-1 sm:px-4">
                       <div className="flex items-center justify-between text-purple-700">
                         <span className="inline-flex items-center gap-1 font-bold">
                           <RotateCcw size={12} />
@@ -823,31 +826,35 @@ function OrderTrackingModalBody({
                   )}
               </div>
 
-              {/* أزرار التحديث والتواصل */}
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              {/* أزرار التحديث والتواصل — صف واحد متوازن */}
+              <div
+                className={`grid gap-2 pt-0.5 ${
+                  inquiryUrl ? "grid-cols-2" : "grid-cols-1"
+                }`}
+              >
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => fetchOrderStatus(true)}
                   disabled={refreshing}
-                  className="flex-1"
+                  className="h-10 text-xs sm:text-sm"
                 >
                   <RefreshCw
-                    size={15}
+                    size={14}
                     className={refreshing ? "animate-spin" : ""}
                   />
                   {refreshing ? "جارٍ التحديث..." : "تحديث الحالة"}
                 </Button>
 
                 {inquiryUrl && (
-                  <Button asChild className="flex-1">
+                  <Button asChild className="h-10 text-xs sm:text-sm">
                     <a
                       href={inquiryUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      <MessageCircle size={15} />
-                      استفسار عبر واتساب
+                      <MessageCircle size={14} />
+                      استفسار واتساب
                     </a>
                   </Button>
                 )}
@@ -859,7 +866,7 @@ function OrderTrackingModalBody({
                   setTrackedOrder(null);
                   setError("");
                 }}
-                className="w-full rounded-xl py-2 text-center text-xs font-bold text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition cursor-pointer"
+                className="w-full rounded-xl py-1.5 text-center text-xs font-bold text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition cursor-pointer"
               >
                 البحث عن طلب آخر
               </button>

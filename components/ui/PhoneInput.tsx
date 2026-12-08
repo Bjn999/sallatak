@@ -17,6 +17,7 @@ interface PhoneInputProps {
   countries?: CountryPhoneOption[];
   required?: boolean;
   disabled?: boolean;
+  compact?: boolean;
   inputClassName?: string;
   selectClassName?: string;
 }
@@ -29,6 +30,7 @@ export function PhoneInput({
   countries = FALLBACK_COUNTRIES,
   required = false,
   disabled = false,
+  compact = false,
   inputClassName = "",
   selectClassName = "",
 }: PhoneInputProps) {
@@ -62,13 +64,18 @@ export function PhoneInput({
 
   return (
     <div>
-      <div className="grid grid-cols-[minmax(130px,0.85fr)_1.15fr] gap-2" dir="rtl">
+      <div
+        className="grid grid-cols-[minmax(110px,0.82fr)_1.18fr] gap-2 sm:grid-cols-[minmax(130px,0.85fr)_1.15fr]"
+        dir="rtl"
+      >
         <select
           value={dialCode}
           disabled={disabled}
           onChange={(e) => handleDialChange(e.target.value)}
           aria-label="مفتاح الدولة"
-          className={`h-11 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800 outline-emerald-500 disabled:bg-slate-50 ${selectClassName}`}
+          className={`${
+            compact ? "h-10 sm:h-11" : "h-11"
+          } w-full rounded-xl border border-slate-200 bg-white px-2 text-xs font-bold text-slate-800 outline-emerald-500 disabled:bg-slate-50 sm:px-2.5 ${selectClassName}`}
         >
           {options.map((c) => (
             <option key={c.code} value={c.dial_code}>
@@ -87,16 +94,20 @@ export function PhoneInput({
           value={localNumber}
           onChange={(e) => handleInputChange(e.target.value)}
           placeholder={placeholder}
-          className={`h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-left text-sm outline-emerald-500 disabled:bg-slate-50 ${inputClassName}`}
+          className={`${
+            compact ? "h-10 sm:h-11" : "h-11"
+          } w-full rounded-xl border border-slate-200 bg-white px-3 text-left text-sm outline-emerald-500 disabled:bg-slate-50 ${inputClassName}`}
         />
       </div>
-      <p className="mt-1 text-[11px] text-slate-400">
-        {activeCountry.name_ar}: {maxLength} أرقام بدون مفتاح الدولة (مثال:{" "}
-        <span dir="ltr" className="font-bold text-slate-500">
-          {placeholder}
-        </span>
-        )
-      </p>
+      {!compact && (
+        <p className="mt-1 text-[11px] text-slate-400">
+          {activeCountry.name_ar}: {maxLength} أرقام بدون مفتاح الدولة (مثال:{" "}
+          <span dir="ltr" className="font-bold text-slate-500">
+            {placeholder}
+          </span>
+          )
+        </p>
+      )}
     </div>
   );
 }

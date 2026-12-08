@@ -637,35 +637,36 @@ export default function PublicStorePage() {
 
       {/* الشريط العلوي المثبّت */}
       <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 md:px-8">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 text-base font-black text-white shadow-sm shadow-emerald-600/20">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-4 md:px-8">
+          <div className="flex items-center gap-2 min-w-0 sm:gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-sm font-black text-white shadow-sm shadow-emerald-600/20 sm:h-10 sm:w-10 sm:rounded-2xl sm:text-base">
               {storeInitial}
             </span>
             <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-sm font-black text-slate-900 sm:text-base">
+              <p className="flex items-center gap-1 text-sm font-black text-slate-900 sm:gap-1.5 sm:text-base">
                 <span className="truncate">{store.name}</span>
                 {isVerifiedStore && (
                   <span
                     className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-black text-sky-700 ring-1 ring-sky-200/80"
                     title="متجر موثّق ومعتمد على سلتك"
                   >
-                    <BadgeCheck size={13} className="text-sky-600" />
+                    <BadgeCheck size={12} className="text-sky-600 sm:h-[13px] sm:w-[13px]" />
                     <span className="hidden sm:inline">موثّق</span>
                   </span>
                 )}
               </p>
-              <p className="truncate text-[11px] font-bold text-emerald-700">
+              <p className="truncate text-[10px] font-bold text-emerald-700 sm:text-[11px]">
                 {store.category}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {isOwner && (
               <Link
                 href="/dashboard"
-                className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition"
+                className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition sm:flex sm:h-10 sm:w-auto sm:items-center sm:gap-1.5 sm:px-3 sm:text-xs sm:font-bold"
+                title="لوحة التحكم"
               >
                 <LayoutDashboard size={15} />
                 <span className="hidden sm:inline">لوحة التحكم</span>
@@ -678,32 +679,32 @@ export default function PublicStorePage() {
                 setTrackingInitialCode("");
                 setTrackingOpen(true);
               }}
-              className="flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100/80 transition cursor-pointer sm:px-3"
+              className="flex h-9 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/80 px-2 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100/80 transition cursor-pointer sm:h-10 sm:gap-1.5 sm:px-3"
               title="تتبع حالة طلبك"
             >
-              <PackageSearch size={16} />
-              <span className="text-xs font-bold">تتبع طلبك</span>
+              <PackageSearch size={15} />
+              <span className="text-[11px] font-bold sm:text-xs">تتبع طلبك</span>
             </button>
 
             <button
               type="button"
               onClick={handleShareStore}
-              className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer sm:w-auto sm:px-3 sm:flex sm:items-center sm:gap-1.5"
+              className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer sm:flex sm:h-10 sm:w-auto sm:items-center sm:gap-1.5 sm:px-3"
               title="مشاركة رابط المتجر"
             >
-              <Share2 size={16} />
+              <Share2 size={15} />
               <span className="hidden text-xs font-bold sm:inline">مشاركة</span>
             </button>
 
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="relative flex items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-white shadow-sm hover:bg-slate-800 transition cursor-pointer"
+              className="relative flex h-9 items-center gap-1.5 rounded-xl bg-slate-900 px-2.5 text-white shadow-sm hover:bg-slate-800 transition cursor-pointer sm:h-10 sm:gap-2 sm:px-3.5"
             >
-              <ShoppingBag size={18} />
+              <ShoppingBag size={16} />
               <span className="hidden text-xs font-bold sm:inline">السلة</span>
               {cartCount > 0 && (
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-emerald-500 px-1.5 text-[10px] font-black text-white">
+                <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-emerald-500 px-1 text-[10px] font-black text-white sm:h-5 sm:min-w-5 sm:px-1.5">
                   {cartCount}
                 </span>
               )}
@@ -718,45 +719,45 @@ export default function PublicStorePage() {
         <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-emerald-500/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 right-10 h-72 w-72 rounded-full bg-teal-400/15 blur-3xl" />
 
-        <div className="relative mx-auto max-w-7xl px-4 pb-16 pt-10 md:px-8 md:pb-20 md:pt-14">
-          <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+        <div className="relative mx-auto max-w-7xl px-4 pb-12 pt-6 sm:pb-16 sm:pt-10 md:px-8 md:pb-20 md:pt-14">
+          <div className="flex flex-col gap-4 sm:gap-6 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300 sm:px-3 sm:py-1 sm:text-xs">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse sm:h-2 sm:w-2" />
                   مفتوح للطلب الآن
                 </span>
-                <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-bold text-slate-200">
+                <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-200 sm:px-3 sm:py-1 sm:text-xs">
                   {store.category}
                 </span>
                 {isVerifiedStore && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/20 px-3 py-1 text-xs font-black text-sky-200">
-                    <BadgeCheck size={14} className="text-sky-300" />
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-black text-sky-200 sm:px-3 sm:py-1 sm:text-xs">
+                    <BadgeCheck size={13} className="text-sky-300 sm:h-3.5 sm:w-3.5" />
                     متجر موثّق
                   </span>
                 )}
               </div>
 
-              <h1 className="mt-4 text-3xl font-black tracking-tight text-white md:text-5xl">
+              <h1 className="mt-3 text-2xl font-black tracking-tight text-white sm:mt-4 sm:text-3xl md:text-5xl">
                 {store.name}
               </h1>
 
-              <p className="mt-3 text-sm leading-7 text-slate-200/90 md:text-base">
+              <p className="mt-2 text-xs leading-6 text-slate-200/90 sm:mt-3 sm:text-sm sm:leading-7 md:text-base">
                 {store.description ||
                   "مرحباً بك في متجرنا! تصفّح أحدث المنتجات المختارة بعناية، أضف ما يعجبك إلى السلة، وأرسل طلبك بكل سهولة خلال ثوانٍ."}
               </p>
 
               {(store.city?.trim() || workingHoursDisplay) && (
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-bold text-slate-200/90">
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-200/90 sm:mt-4 sm:gap-x-4 sm:text-xs">
                   {store.city?.trim() && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 backdrop-blur-xs">
-                      <MapPin size={13} className="text-emerald-300" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 backdrop-blur-xs sm:gap-1.5 sm:px-3">
+                      <MapPin size={12} className="text-emerald-300 sm:h-[13px] sm:w-[13px]" />
                       {store.city.trim()}
                     </span>
                   )}
                   {workingHoursDisplay && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 backdrop-blur-xs">
-                      <Clock size={13} className="text-emerald-300" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 backdrop-blur-xs sm:gap-1.5 sm:px-3">
+                      <Clock size={12} className="text-emerald-300 sm:h-[13px] sm:w-[13px]" />
                       {workingHoursDisplay}
                     </span>
                   )}
@@ -764,16 +765,22 @@ export default function PublicStorePage() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            {/* أزرار الإجراءات السريعة — صف متوازن ومضغوط في الهواتف */}
+            <div
+              className={`grid gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5 ${
+                directWhatsappUrl ? "grid-cols-3" : "grid-cols-2"
+              }`}
+            >
               {directWhatsappUrl && (
                 <a
                   href={directWhatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-950/30 hover:bg-emerald-400 transition sm:text-sm"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-2.5 text-[11px] font-black text-slate-950 shadow-md shadow-emerald-950/25 hover:bg-emerald-400 transition sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-sm"
                 >
-                  <MessageCircle size={17} />
-                  تواصل عبر واتساب
+                  <MessageCircle size={14} className="shrink-0 sm:h-[17px] sm:w-[17px]" />
+                  <span className="sm:hidden">واتساب</span>
+                  <span className="hidden sm:inline">تواصل عبر واتساب</span>
                 </a>
               )}
               <button
@@ -782,33 +789,34 @@ export default function PublicStorePage() {
                   setTrackingInitialCode("");
                   setTrackingOpen(true);
                 }}
-                className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:text-sm"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-2.5 text-[11px] font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm"
               >
-                <PackageSearch size={16} />
-                تتبع طلبك
+                <PackageSearch size={14} className="shrink-0 sm:h-4 sm:w-4" />
+                <span>تتبع طلبك</span>
               </button>
               <button
                 type="button"
                 onClick={handleShareStore}
-                className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:text-sm"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-2.5 text-[11px] font-bold text-white backdrop-blur hover:bg-white/20 transition cursor-pointer sm:h-11 sm:gap-2 sm:rounded-2xl sm:px-4 sm:text-sm"
               >
-                <Share2 size={16} />
-                مشاركة المتجر
+                <Share2 size={14} className="shrink-0 sm:h-4 sm:w-4" />
+                <span className="sm:hidden">مشاركة</span>
+                <span className="hidden sm:inline">مشاركة المتجر</span>
               </button>
             </div>
           </div>
         </div>
       </section>
 
-      {/* شريط المزايا والثقة المتداخل مع الهيرو */}
-      <div className="relative z-10 mx-auto -mt-8 w-full max-w-7xl px-4 md:px-8">
-        <div className="grid grid-cols-3 gap-2.5 rounded-3xl border border-slate-200/80 bg-white p-3.5 shadow-lg shadow-slate-900/5 sm:gap-4 sm:p-5">
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
-              <Package size={19} />
+      {/* شريط المزايا والثقة المتداخل مع الهيرو — مريح ومتوازن في الهواتف */}
+      <div className="relative z-10 mx-auto -mt-6 w-full max-w-7xl px-3 sm:-mt-8 sm:px-4 md:px-8">
+        <div className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-100 rounded-2xl border border-slate-200/80 bg-white py-3 shadow-lg shadow-slate-900/5 sm:divide-x-0 sm:gap-4 sm:rounded-3xl sm:p-5">
+          <div className="flex flex-col items-center gap-1.5 px-2 text-center sm:flex-row sm:items-center sm:gap-3 sm:px-0 sm:text-right">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600 sm:h-10 sm:w-10 sm:rounded-2xl">
+              <Package size={16} className="sm:h-[19px] sm:w-[19px]" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black text-slate-900 sm:text-sm">
+              <p className="text-[11px] font-black leading-4 text-slate-900 sm:text-sm sm:leading-5">
                 {inStockCount} منتج متوفر
               </p>
               <p className="hidden text-[11px] text-slate-400 sm:block">
@@ -817,12 +825,12 @@ export default function PublicStorePage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-600">
-              <Zap size={19} />
+          <div className="flex flex-col items-center gap-1.5 px-2 text-center sm:flex-row sm:items-center sm:gap-3 sm:px-0 sm:text-right">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600 sm:h-10 sm:w-10 sm:rounded-2xl">
+              <Zap size={16} className="sm:h-[19px] sm:w-[19px]" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black text-slate-900 sm:text-sm">
+              <p className="text-[11px] font-black leading-4 text-slate-900 sm:text-sm sm:leading-5">
                 طلب سريع وفوري
               </p>
               <p className="hidden text-[11px] text-slate-400 sm:block">
@@ -831,12 +839,12 @@ export default function PublicStorePage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
-              <MessageCircle size={19} />
+          <div className="flex flex-col items-center gap-1.5 px-2 text-center sm:flex-row sm:items-center sm:gap-3 sm:px-0 sm:text-right">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-600 sm:h-10 sm:w-10 sm:rounded-2xl">
+              <MessageCircle size={16} className="sm:h-[19px] sm:w-[19px]" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black text-slate-900 sm:text-sm">
+              <p className="text-[11px] font-black leading-4 text-slate-900 sm:text-sm sm:leading-5">
                 تواصل مباشر
               </p>
               <p className="hidden text-[11px] text-slate-400 sm:block">

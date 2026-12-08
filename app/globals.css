@@ -35,6 +35,11 @@ button, input, select { font: inherit; }
   will-change: transform;
 }
 
+.featured-marquee-wrapper:hover .animate-featured-marquee,
+.featured-marquee-wrapper:focus-within .animate-featured-marquee {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-featured-marquee {
     animation: none;
