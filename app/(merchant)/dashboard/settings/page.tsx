@@ -17,6 +17,7 @@ import {
   Check,
   Copy,
   CreditCard,
+  Loader2,
   Minus,
   Plus,
   Sparkles,
@@ -35,6 +36,12 @@ import {
   validateLocalPhone,
   type CountryPhoneOption,
 } from "@/lib/phone";
+import {
+  BANK_RECEIPTS_BUCKET,
+  formatFileSize,
+  MAX_UPLOAD_BYTES,
+  prepareDepositReceiptFile,
+} from "@/lib/upload";
 import { getErrorMessage } from "@/lib/utils";
 
 const CATEGORIES = [
@@ -107,6 +114,8 @@ function SettingsContent() {
   const [slotSenderName, setSlotSenderName] = useState(user.fullName);
   const [slotSenderPhone, setSlotSenderPhone] = useState(store.whatsapp);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [preparingReceipt, setPreparingReceipt] = useState(false);
+  const [receiptNote, setReceiptNote] = useState("");
   const [sendingSlots, setSendingSlots] = useState(false);
 
   useEffect(() => {
@@ -219,6 +228,37 @@ function SettingsContent() {
     }
   }
 
+  async function handleSlotReceiptSelect(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const raw = e.target.files?.[0];
+    e.target.value = "";
+    if (!raw) return;
+
+    setPreparingReceipt(true);
+    setReceiptNote("");
+    try {
+      const { file: readyFile, wasCompressed } =
+        await prepareDepositReceiptFile(raw);
+      setReceiptFile(readyFile);
+      if (wasCompressed) {
+        setReceiptNote(
+          `تم ضغط الصورة تلقائياً إلى ${formatFileSize(readyFile.size)} لتسريع الرفع.`
+        );
+      }
+    } catch (err: unknown) {
+      setReceiptFile(null);
+      toast.warning(
+        getErrorMessage(
+          err,
+          "يرجى اختيار صورة أو ملف PDF بحجم لا يتجاوز 1 ميجابايت."
+        )
+      );
+    } finally {
+      setPreparingReceipt(false);
+    }
+  }
+
   async function submitExtraSlotsRequest(e: React.FormEvent) {
     e.preventDefault();
 
@@ -237,6 +277,11 @@ function SettingsContent() {
       return;
     }
 
+    if (receiptFile.size > MAX_UPLOAD_BYTES) {
+      toast.warning("حجم سند الإيداع يجب ألا يتجاوز 1 ميجابايت.");
+      return;
+    }
+
     setSendingSlots(true);
     const db = createClient();
     let uploadedPath: string | null = null;
@@ -247,8 +292,10 @@ function SettingsContent() {
       uploadedPath = `${user.id}/${Date.now()}-slots.${safeExt}`;
 
       const { error: uploadErr } = await db.storage
-        .from("bank-receipts")
-        .upload(uploadedPath, receiptFile);
+        .from(BANK_RECEIPTS_BUCKET)
+        .upload(uploadedPath, receiptFile, {
+          contentType: receiptFile.type || undefined,
+        });
       if (uploadErr) throw uploadErr;
 
       const requestedSlots = bundles * store.extraSlotSize;
@@ -280,6 +327,7 @@ function SettingsContent() {
         setDeposits((prev) => [created as DepositRow, ...prev]);
       }
       setReceiptFile(null);
+      setReceiptNote("");
       toast.success(
         `تم إرسال طلب إضافة ${requestedSlots} منتجاً إضافياً للمراجعة بنجاح.`
       );
@@ -620,25 +668,53 @@ function SettingsContent() {
                     </label>
                   </div>
 
-                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 p-4 text-sm font-bold text-slate-500 hover:border-emerald-400">
-                    <Upload size={17} />
-                    <span>
-                      {receiptFile
-                        ? receiptFile.name
-                        : "ارفع صورة أو PDF لسند الإيداع"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      className="hidden"
-                      onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
-                    />
-                  </label>
+                  <div>
+                    <label
+                      className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-200 p-4 text-center text-sm font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
+                        preparingReceipt ? "pointer-events-none opacity-70" : ""
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 max-w-full">
+                        {preparingReceipt ? (
+                          <Loader2
+                            size={17}
+                            className="animate-spin text-emerald-600"
+                          />
+                        ) : (
+                          <Upload size={17} className="shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {preparingReceipt
+                            ? "جارٍ تجهيز وضغط الملف..."
+                            : receiptFile
+                            ? `${receiptFile.name} (${formatFileSize(
+                                receiptFile.size
+                              )})`
+                            : "ارفع صورة أو PDF لسند الإيداع"}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-normal text-slate-400">
+                        الحد الأقصى 1 ميجابايت (يتم ضغط الصور الكبيرة تلقائياً)
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,.pdf"
+                        disabled={preparingReceipt || sendingSlots}
+                        className="hidden"
+                        onChange={handleSlotReceiptSelect}
+                      />
+                    </label>
+                    {receiptNote && (
+                      <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
+                        {receiptNote}
+                      </p>
+                    )}
+                  </div>
 
                   <Button
                     type="submit"
                     className="w-full"
-                    disabled={sendingSlots}
+                    disabled={sendingSlots || preparingReceipt}
                   >
                     {sendingSlots
                       ? "جارٍ إرسال الطلب..."

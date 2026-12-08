@@ -12,7 +12,7 @@ import ConfirmationModal from "@/components/ui/confirmation";
 import { Toast, type ToastMessage } from "@/components/ui/toast";
 import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 import { Button } from "@/components/ui/button";
-import { Eye, Lock, Package, Plus, Search, Trash2, Edit3 } from "lucide-react";
+import { Eye, Images, Lock, Package, Plus, Search, Trash2, Edit3 } from "lucide-react";
 import { useMerchantStore } from "@/components/dashboard/store-context";
 import {
   formatPrice,
@@ -21,6 +21,11 @@ import {
   resolveProductCurrency,
   type ProductCurrencyCode,
 } from "@/lib/currency";
+import {
+  extractStoragePathFromPublicUrl,
+  normalizeProductImages,
+  PRODUCT_IMAGES_BUCKET,
+} from "@/lib/upload";
 import { getErrorMessage } from "@/lib/utils";
 
 type RawProductRow = {
@@ -31,6 +36,7 @@ type RawProductRow = {
   stock: number | null;
   description: string | null;
   image_url: string | null;
+  images?: string[] | null;
   created_at: string;
 };
 
@@ -42,7 +48,9 @@ async function queryStoreProducts(storeId: string) {
   const supabase = createClient();
   const { data, error } = await supabase
     .from("products")
-    .select("id, name, price, currency, stock, description, image_url, created_at")
+    .select(
+      "id, name, price, currency, stock, description, image_url, images, created_at"
+    )
     .eq("store_id", storeId)
     .order("created_at", { ascending: false });
 
@@ -50,16 +58,20 @@ async function queryStoreProducts(storeId: string) {
     return { rows: [] as ProductRow[], error: error.message };
   }
 
-  const rows = ((data || []) as RawProductRow[]).map((p) => ({
-    id: p.id,
-    name: p.name,
-    price: Number(p.price ?? 0),
-    currency: resolveProductCurrency("UNSPECIFIED", p.currency),
-    stock: Number(p.stock ?? 0),
-    description: p.description || "",
-    image_url: p.image_url || "",
-    created_at: p.created_at,
-  }));
+  const rows = ((data || []) as RawProductRow[]).map((p) => {
+    const normalizedImages = normalizeProductImages(p.images, p.image_url);
+    return {
+      id: p.id,
+      name: p.name,
+      price: Number(p.price ?? 0),
+      currency: resolveProductCurrency("UNSPECIFIED", p.currency),
+      stock: Number(p.stock ?? 0),
+      description: p.description || "",
+      image_url: normalizedImages[0] || "",
+      images: normalizedImages,
+      created_at: p.created_at,
+    };
+  });
 
   return { rows, error: "" };
 }
@@ -235,6 +247,12 @@ export default function ProductsPage() {
       ? data.currency
       : resolveProductCurrency(store.currency, data.currency);
 
+    const cleanImages = normalizeProductImages(data.images, data.image_url);
+    const primaryImageUrl = cleanImages[0] || null;
+    const previousProduct = data.id
+      ? products.find((p) => p.id === data.id) || null
+      : null;
+
     try {
       if (data.id) {
         const { error } = await supabase
@@ -245,12 +263,33 @@ export default function ProductsPage() {
             currency: effectiveCurrency,
             stock: data.stock,
             description: data.description.trim() || null,
-            image_url: data.image_url.trim() || null,
+            image_url: primaryImageUrl,
+            images: cleanImages,
           })
           .eq("id", data.id)
           .eq("store_id", store.id);
 
         if (error) throw error;
+
+        // حذف الصور القديمة التي أزالها التاجر من التخزين بعد نجاح الحفظ
+        if (previousProduct) {
+          const nextSet = new Set(cleanImages);
+          const removedPaths = previousProduct.images
+            .filter((url) => !nextSet.has(url))
+            .map((url) =>
+              extractStoragePathFromPublicUrl(url, PRODUCT_IMAGES_BUCKET)
+            )
+            .filter(
+              (p): p is string =>
+                typeof p === "string" && p.startsWith(`${user.id}/`)
+            );
+          if (removedPaths.length > 0) {
+            void supabase.storage
+              .from(PRODUCT_IMAGES_BUCKET)
+              .remove(removedPaths);
+          }
+        }
+
         setIsProductModalOpen(false);
         await reloadProducts();
         showToast("تم حفظ تعديلات المنتج بنجاح.", "success");
@@ -263,7 +302,8 @@ export default function ProductsPage() {
             currency: effectiveCurrency,
             stock: data.stock,
             description: data.description.trim() || null,
-            image_url: data.image_url.trim() || null,
+            image_url: primaryImageUrl,
+            images: cleanImages,
           },
         ]);
 
@@ -298,6 +338,7 @@ export default function ProductsPage() {
       return;
     }
 
+    const targetProduct = products.find((p) => p.id === deletingProductId);
     const supabase = createClient();
     const { error } = await supabase
       .from("products")
@@ -308,6 +349,21 @@ export default function ProductsPage() {
     if (error) {
       showToast(error.message, "error");
     } else {
+      if (targetProduct && targetProduct.images.length > 0) {
+        const pathsToDelete = targetProduct.images
+          .map((url) =>
+            extractStoragePathFromPublicUrl(url, PRODUCT_IMAGES_BUCKET)
+          )
+          .filter(
+            (p): p is string =>
+              typeof p === "string" && p.startsWith(`${user.id}/`)
+          );
+        if (pathsToDelete.length > 0) {
+          void supabase.storage
+            .from(PRODUCT_IMAGES_BUCKET)
+            .remove(pathsToDelete);
+        }
+      }
       await reloadProducts();
       showToast("تم حذف المنتج بنجاح.", "success");
     }
@@ -440,6 +496,13 @@ export default function ProductsPage() {
                       </div>
                     )}
 
+                    {p.images.length > 1 && (
+                      <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-black text-white backdrop-blur-xs">
+                        <Images size={11} />
+                        {p.images.length}
+                      </span>
+                    )}
+
                     {/* ختم مائل: مقيد للتجديد */}
                     {isLockedForRenewal ? (
                       <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/20">
@@ -544,6 +607,8 @@ export default function ProductsPage() {
           }}
           onSubmit={handleSaveProduct}
           initialData={selectedProduct}
+          userId={user.id}
+          storeId={store.id}
           isLoading={saving}
           readOnly={isReadOnlyModal}
           currencySymbol={getCurrencySymbol(store.currency)}

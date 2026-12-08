@@ -2,7 +2,7 @@
 -- Sallatak (سلتك) — Complete Fresh-Install Database Schema (v1.0)
 -- Includes all tables, indexes, RLS policies, storage bucket & policies,
 -- security triggers, seed data, and all Public/Merchant/Admin RPC functions
--- consolidated cleanly up to Update #013.
+-- consolidated cleanly up to Update #014.
 --
 -- Usage for a brand-new Supabase project:
 --   1. Copy & run this ENTIRE file ONCE in Supabase SQL Editor.
@@ -232,8 +232,10 @@ create table if not exists public.products (
   stock integer not null default 0 check (stock >= 0),
   description text,
   image_url text,
+  images text[] not null default '{}',
   is_active boolean not null default true,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint products_max_images_check check (coalesce(array_length(images, 1), 0) <= 5)
 );
 
 create unique index if not exists products_store_name_unique_idx
@@ -911,6 +913,7 @@ for each row execute procedure public.validate_deposit_request();
 -- ============================================================================
 
 -- 7.1 Public Storefront Products (blocks non-active stores & caps expired stores at 50)
+drop function if exists public.get_public_store_products(text);
 create or replace function public.get_public_store_products(p_store_slug text)
 returns table (
   id uuid,
@@ -920,6 +923,7 @@ returns table (
   stock int,
   description text,
   image_url text,
+  images text[],
   created_at timestamptz
 )
 language plpgsql
@@ -953,14 +957,19 @@ begin
         case when v_store_currency = 'UNSPECIFIED' then coalesce(p.currency, 'YER') else v_store_currency end as eff_currency,
         p.stock,
         p.description,
-        p.image_url,
+        coalesce(nullif(p.images[1], ''), p.image_url) as eff_image_url,
+        case
+          when coalesce(array_length(p.images, 1), 0) > 0 then p.images
+          when nullif(trim(coalesce(p.image_url, '')), '') is not null then array[trim(p.image_url)]
+          else '{}'::text[]
+        end as eff_images,
         p.is_active,
         p.created_at,
         row_number() over (order by p.created_at asc, p.id asc) as rn
       from public.products p
       where p.store_id = v_store_id
     )
-    select r.id, r.name, r.price, r.eff_currency, r.stock, r.description, r.image_url, r.created_at
+    select r.id, r.name, r.price, r.eff_currency, r.stock, r.description, r.eff_image_url, r.eff_images, r.created_at
     from ranked r
     where r.rn <= 50 and r.is_active = true
     order by r.created_at desc;
@@ -973,7 +982,12 @@ begin
       case when v_store_currency = 'UNSPECIFIED' then coalesce(p.currency, 'YER') else v_store_currency end as eff_currency,
       p.stock,
       p.description,
-      p.image_url,
+      coalesce(nullif(p.images[1], ''), p.image_url) as eff_image_url,
+      case
+        when coalesce(array_length(p.images, 1), 0) > 0 then p.images
+        when nullif(trim(coalesce(p.image_url, '')), '') is not null then array[trim(p.image_url)]
+        else '{}'::text[]
+      end as eff_images,
       p.created_at
     from public.products p
     where p.store_id = v_store_id and p.is_active = true
@@ -2548,9 +2562,17 @@ grant execute on function public.get_admin_audit_logs(int) to authenticated;
 -- ============================================================================
 -- 9. STORAGE BUCKET & POLICIES (PRIVATE BANK RECEIPTS)
 -- ============================================================================
-insert into storage.buckets (id, name, public)
-values ('bank-receipts', 'bank-receipts', false)
-on conflict (id) do nothing;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'bank-receipts',
+  'bank-receipts',
+  false,
+  1048576,
+  array['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+)
+on conflict (id) do update set
+  file_size_limit = 1048576,
+  allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 
 drop policy if exists "receipt owners upload to own folder" on storage.objects;
 create policy "receipt owners upload to own folder"
@@ -2577,6 +2599,55 @@ on storage.objects for delete to authenticated
 using (
   bucket_id = 'bank-receipts'
   and (storage.foldername(name))[1] = (select auth.uid()::text)
+);
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'product-images',
+  'product-images',
+  true,
+  1048576,
+  array['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+)
+on conflict (id) do update set
+  public = true,
+  file_size_limit = 1048576,
+  allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+drop policy if exists "public read product images" on storage.objects;
+create policy "public read product images"
+on storage.objects for select
+using (bucket_id = 'product-images');
+
+drop policy if exists "merchants upload own product images" on storage.objects;
+create policy "merchants upload own product images"
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'product-images'
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
+);
+
+drop policy if exists "merchants update own product images" on storage.objects;
+create policy "merchants update own product images"
+on storage.objects for update to authenticated
+using (
+  bucket_id = 'product-images'
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
+)
+with check (
+  bucket_id = 'product-images'
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
+);
+
+drop policy if exists "merchants delete own product images" on storage.objects;
+create policy "merchants delete own product images"
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'product-images'
+  and (
+    (storage.foldername(name))[1] = (select auth.uid()::text)
+    or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin')
+  )
 );
 
 -- ============================================================================

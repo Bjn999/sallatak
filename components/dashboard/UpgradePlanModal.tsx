@@ -1,11 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, CheckCircle2, Sparkles, Upload, X } from "lucide-react";
+import { Check, CheckCircle2, Loader2, Sparkles, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import {
+  BANK_RECEIPTS_BUCKET,
+  formatFileSize,
+  MAX_UPLOAD_BYTES,
+  prepareDepositReceiptFile,
+} from "@/lib/upload";
 import { getErrorMessage } from "@/lib/utils";
 
 export interface SubmittedDeposit {
@@ -45,8 +51,38 @@ function UpgradePlanModalBody({
   const [senderName, setSenderName] = useState(defaultSenderName);
   const [senderPhone, setSenderPhone] = useState(defaultSenderPhone);
   const [file, setFile] = useState<File | null>(null);
+  const [preparingFile, setPreparingFile] = useState(false);
+  const [fileNote, setFileNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+
+  const handleReceiptSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const raw = e.target.files?.[0];
+    e.target.value = "";
+    if (!raw) return;
+
+    setPreparingFile(true);
+    setFileNote("");
+    try {
+      const { file: readyFile, wasCompressed } =
+        await prepareDepositReceiptFile(raw);
+      setFile(readyFile);
+      if (wasCompressed) {
+        setFileNote(
+          `تم ضغط الصورة تلقائياً إلى ${formatFileSize(readyFile.size)} لتسريع الرفع.`
+        );
+      }
+    } catch (err: unknown) {
+      setFile(null);
+      toast.warning(
+        getErrorMessage(err, "يرجى اختيار صورة أو ملف PDF بحجم لا يتجاوز 1 ميجابايت.")
+      );
+    } finally {
+      setPreparingFile(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,6 +102,11 @@ function UpgradePlanModalBody({
 
     if (!file) {
       toast.warning("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
+      return;
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.warning("حجم سند الإيداع يجب ألا يتجاوز 1 ميجابايت.");
       return;
     }
 
@@ -89,8 +130,10 @@ function UpgradePlanModalBody({
       uploadedPath = `${userId}/${Date.now()}-upgrade.${safeExt}`;
 
       const { error: uploadErr } = await supabase.storage
-        .from("bank-receipts")
-        .upload(uploadedPath, file);
+        .from(BANK_RECEIPTS_BUCKET)
+        .upload(uploadedPath, file, {
+          contentType: file.type || undefined,
+        });
       if (uploadErr) throw uploadErr;
 
       const { data: created, error: insertErr } = await supabase
@@ -250,20 +293,43 @@ function UpgradePlanModalBody({
 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">
-                سند / إيصال الإيداع (صورة أو PDF)
+                سند / إيصال الإيداع (صورة أو PDF — بحد أقصى 1 ميجابايت)
               </label>
-              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 p-4 text-sm font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition">
-                <Upload size={18} />
-                <span className="truncate">
-                  {file ? file.name : "اختر صورة أو ملف PDF لسند الإيداع"}
+              <label
+                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
+                  preparingFile ? "pointer-events-none opacity-70" : ""
+                }`}
+              >
+                <div className="flex items-center gap-2 max-w-full">
+                  {preparingFile ? (
+                    <Loader2 size={18} className="animate-spin text-emerald-600" />
+                  ) : (
+                    <Upload size={18} className="shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {preparingFile
+                      ? "جارٍ تجهيز وضغط الملف..."
+                      : file
+                      ? `${file.name} (${formatFileSize(file.size)})`
+                      : "اختر صورة أو ملف PDF لسند الإيداع"}
+                  </span>
+                </div>
+                <span className="text-[11px] font-normal text-slate-400">
+                  الحد الأقصى 1 ميجابايت (يتم ضغط الصور الكبيرة تلقائياً)
                 </span>
                 <input
                   type="file"
-                  accept="image/*,.pdf"
+                  accept="image/jpeg,image/png,image/webp,.pdf"
+                  disabled={preparingFile || submitting}
                   className="hidden"
-                  onChange={(e) => setFile(e.target.files?.[0] || null)}
+                  onChange={handleReceiptSelect}
                 />
               </label>
+              {fileNote && (
+                <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
+                  {fileNote}
+                </p>
+              )}
             </div>
 
             <div className="flex items-center gap-3 pt-2">
@@ -271,14 +337,14 @@ function UpgradePlanModalBody({
                 type="button"
                 variant="outline"
                 onClick={onClose}
-                disabled={submitting}
+                disabled={submitting || preparingFile}
                 className="flex-1"
               >
                 إلغاء
               </Button>
               <Button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || preparingFile}
                 className="flex-[1.6]"
                 size="lg"
               >

@@ -7,7 +7,10 @@ import {
   ArrowUpDown,
   Ban,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
+  Images,
   LayoutDashboard,
   MessageCircle,
   Minus,
@@ -53,6 +56,7 @@ import {
   formatDisplayPhone,
   type CountryPhoneOption,
 } from "@/lib/phone";
+import { normalizeProductImages } from "@/lib/upload";
 import { getErrorMessage } from "@/lib/utils";
 
 type StoreInfo = {
@@ -93,6 +97,7 @@ export default function PublicStorePage() {
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [quickViewProduct, setQuickViewProduct] =
     useState<StorefrontProduct | null>(null);
+  const [cardImageIdx, setCardImageIdx] = useState<Record<string, number>>({});
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackingInitialCode, setTrackingInitialCode] = useState("");
   const [lastOrderBanner, setLastOrderBanner] = useState<{
@@ -185,6 +190,7 @@ export default function PublicStorePage() {
             stock?: number | null;
             description?: string | null;
             image_url?: string | null;
+            images?: string[] | null;
             created_at?: string | null;
           };
           setProducts(
@@ -192,6 +198,10 @@ export default function PublicStorePage() {
               const createdMs = p.created_at
                 ? new Date(p.created_at).getTime()
                 : 0;
+              const normalizedImages = normalizeProductImages(
+                p.images,
+                p.image_url
+              );
               return {
                 id: p.id,
                 name: p.name,
@@ -202,7 +212,8 @@ export default function PublicStorePage() {
                 ),
                 stock: Number(p.stock ?? 0),
                 description: p.description ?? null,
-                image_url: p.image_url ?? null,
+                image_url: normalizedImages[0] ?? null,
+                images: normalizedImages,
                 created_at: p.created_at ?? null,
                 isNew:
                   createdMs > 0 &&
@@ -832,6 +843,13 @@ export default function PublicStorePage() {
               const isOutOfStock = p.stock <= 0;
               const isLowStock = p.stock > 0 && p.stock <= 5;
               const inCart = cart[p.id] || 0;
+              const activePhotoIdx =
+                p.images.length > 0
+                  ? (cardImageIdx[p.id] || 0) % p.images.length
+                  : 0;
+              const activePhotoUrl =
+                p.images[activePhotoIdx] || p.image_url || null;
+              const hasMultiplePhotos = p.images.length > 1;
 
               return (
                 <article
@@ -847,10 +865,10 @@ export default function PublicStorePage() {
                     onClick={() => setQuickViewProduct(p)}
                     className="relative aspect-[4/3] w-full cursor-pointer overflow-hidden bg-gradient-to-br from-slate-50 to-emerald-50/40"
                   >
-                    {p.image_url ? (
+                    {activePhotoUrl ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
-                        src={p.image_url}
+                        src={activePhotoUrl}
                         alt={p.name}
                         className={`h-full w-full object-cover transition-transform duration-500 ${
                           isOutOfStock
@@ -891,6 +909,61 @@ export default function PublicStorePage() {
                     >
                       <Eye size={15} />
                     </button>
+
+                    {/* تقليب سريع للصور المتعددة مباشرة من البطاقة */}
+                    {hasMultiplePhotos && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCardImageIdx((prev) => ({
+                              ...prev,
+                              [p.id]:
+                                ((prev[p.id] || 0) - 1 + p.images.length) %
+                                p.images.length,
+                            }));
+                          }}
+                          className="absolute top-1/2 right-2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-slate-700 shadow-xs backdrop-blur opacity-85 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-white transition cursor-pointer"
+                          aria-label="الصورة السابقة"
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCardImageIdx((prev) => ({
+                              ...prev,
+                              [p.id]: ((prev[p.id] || 0) + 1) % p.images.length,
+                            }));
+                          }}
+                          className="absolute top-1/2 left-2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-slate-700 shadow-xs backdrop-blur opacity-85 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-white transition cursor-pointer"
+                          aria-label="الصورة التالية"
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+
+                        <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/65 px-2 py-0.5 text-[10px] font-black text-white backdrop-blur-xs">
+                            <Images size={10} />
+                            {p.images.length}
+                          </span>
+                          <span className="flex items-center gap-1 rounded-full bg-slate-900/45 px-2 py-1 backdrop-blur-xs">
+                            {p.images.map((_, dotIdx) => (
+                              <span
+                                key={dotIdx}
+                                className={`h-1.5 rounded-full transition-all ${
+                                  dotIdx === activePhotoIdx
+                                    ? "w-3 bg-white"
+                                    : "w-1.5 bg-white/55"
+                                }`}
+                              />
+                            ))}
+                          </span>
+                        </div>
+                      </>
+                    )}
 
                     {/* ختم منتهي الكمية */}
                     {isOutOfStock && (
@@ -1187,6 +1260,9 @@ export default function PublicStorePage() {
         storeName={store.name}
         storeWhatsapp={store.whatsapp}
         inCartQty={quickViewProduct ? cart[quickViewProduct.id] || 0 : 0}
+        initialImageIndex={
+          quickViewProduct ? cardImageIdx[quickViewProduct.id] || 0 : 0
+        }
         onClose={() => setQuickViewProduct(null)}
         onAddQuantity={handleQuickViewAdd}
       />
