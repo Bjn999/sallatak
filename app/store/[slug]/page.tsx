@@ -9,9 +9,12 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Eye,
   Images,
   LayoutDashboard,
+  MapPin,
+  Megaphone,
   MessageCircle,
   Minus,
   Package,
@@ -57,7 +60,56 @@ import {
   type CountryPhoneOption,
 } from "@/lib/phone";
 import { normalizeProductImages } from "@/lib/upload";
+import { normalizeSocialUrl } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
+
+function InstagramIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
+
+function TikTokIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
+    </svg>
+  );
+}
+
+function FacebookIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z" />
+    </svg>
+  );
+}
 
 type StoreInfo = {
   id: string;
@@ -66,6 +118,14 @@ type StoreInfo = {
   category: string;
   whatsapp: string;
   description: string | null;
+  announcement_text: string | null;
+  announcement_enabled: boolean;
+  working_hours: string | null;
+  city: string | null;
+  address: string | null;
+  instagram_url: string | null;
+  tiktok_url: string | null;
+  facebook_url: string | null;
   currency: string;
   status: string;
   owner_id: string;
@@ -100,6 +160,7 @@ export default function PublicStorePage() {
   const [cardImageIdx, setCardImageIdx] = useState<Record<string, number>>({});
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackingInitialCode, setTrackingInitialCode] = useState("");
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [lastOrderBanner, setLastOrderBanner] = useState<{
     code: string;
     whatsappUrl: string;
@@ -115,7 +176,7 @@ export default function PublicStorePage() {
             db
               .from("stores")
               .select(
-                "id, name, slug, category, whatsapp, description, currency, status, owner_id, countries(dial_code)"
+                "id, name, slug, category, whatsapp, description, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, currency, status, owner_id, countries(dial_code)"
               )
               .eq("slug", slug)
               .single(),
@@ -146,6 +207,14 @@ export default function PublicStorePage() {
           category: storeData.category,
           whatsapp: storeData.whatsapp,
           description: storeData.description,
+          announcement_text: storeData.announcement_text ?? null,
+          announcement_enabled: Boolean(storeData.announcement_enabled),
+          working_hours: storeData.working_hours ?? null,
+          city: storeData.city ?? null,
+          address: storeData.address ?? null,
+          instagram_url: storeData.instagram_url ?? null,
+          tiktok_url: storeData.tiktok_url ?? null,
+          facebook_url: storeData.facebook_url ?? null,
           currency: storeData.currency || "YER",
           status: storeData.status || "active",
           owner_id: storeData.owner_id,
@@ -515,8 +584,48 @@ export default function PublicStorePage() {
       )}`
     : null;
 
+  const announcementMessage = store.announcement_text?.trim() || "";
+  const showAnnouncement =
+    store.announcement_enabled &&
+    Boolean(announcementMessage) &&
+    !announcementDismissed;
+
+  const instagramHref = normalizeSocialUrl(store.instagram_url, "instagram");
+  const tiktokHref = normalizeSocialUrl(store.tiktok_url, "tiktok");
+  const facebookHref = normalizeSocialUrl(store.facebook_url, "facebook");
+
+  const locationDisplay = [store.city?.trim(), store.address?.trim()]
+    .filter(Boolean)
+    .join(" — ");
+  const workingHoursDisplay = store.working_hours?.trim() || "";
+  const hasFooterExtras = Boolean(
+    locationDisplay ||
+      workingHoursDisplay ||
+      instagramHref ||
+      tiktokHref ||
+      facebookHref
+  );
+
   return (
     <main className="flex min-h-screen flex-col bg-[#f8faf9]" dir="rtl">
+      {/* شريط الإعلان العلوي الخفيف */}
+      {showAnnouncement && (
+        <div className="relative bg-gradient-to-l from-emerald-600 via-teal-600 to-emerald-700 text-white">
+          <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-10 py-2.5 text-center text-xs font-bold sm:text-sm">
+            <Megaphone size={15} className="shrink-0 text-emerald-100" />
+            <p className="leading-5">{announcementMessage}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAnnouncementDismissed(true)}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white transition cursor-pointer"
+            aria-label="إخفاء شريط الإعلان"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* الشريط العلوي المثبّت */}
       <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 md:px-8">
@@ -612,6 +721,23 @@ export default function PublicStorePage() {
                 {store.description ||
                   "مرحباً بك في متجرنا! تصفّح أحدث المنتجات المختارة بعناية، أضف ما يعجبك إلى السلة، وأرسل طلبك بكل سهولة خلال ثوانٍ."}
               </p>
+
+              {(store.city?.trim() || workingHoursDisplay) && (
+                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-bold text-slate-200/90">
+                  {store.city?.trim() && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 backdrop-blur-xs">
+                      <MapPin size={13} className="text-emerald-300" />
+                      {store.city.trim()}
+                    </span>
+                  )}
+                  {workingHoursDisplay && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 backdrop-blur-xs">
+                      <Clock size={13} className="text-emerald-300" />
+                      {workingHoursDisplay}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -1063,9 +1189,108 @@ export default function PublicStorePage() {
         </div>
       </section>
 
-      {/* تذييل المتجر */}
-      <footer className="border-t border-slate-200/80 bg-white py-7">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 sm:flex-row md:px-8">
+      {/* تذييل المتجر (الموقع، ساعات العمل، وحسابات التواصل) */}
+      <footer className="border-t border-slate-200/80 bg-white">
+        {hasFooterExtras && (
+          <div className="mx-auto grid max-w-7xl gap-6 border-b border-slate-100 px-4 py-8 md:grid-cols-2 md:px-8">
+            {/* الموقع وساعات العمل */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-sm font-black text-white">
+                  {storeInitial}
+                </span>
+                <div>
+                  <p className="text-sm font-black text-slate-900">
+                    {store.name}
+                  </p>
+                  <p className="text-[11px] font-bold text-emerald-700">
+                    {store.category}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1 text-xs text-slate-600">
+                {locationDisplay && (
+                  <p className="flex items-start gap-2">
+                    <MapPin
+                      size={15}
+                      className="mt-0.5 shrink-0 text-emerald-600"
+                    />
+                    <span className="font-bold leading-5">
+                      {locationDisplay}
+                    </span>
+                  </p>
+                )}
+                {workingHoursDisplay && (
+                  <p className="flex items-start gap-2">
+                    <Clock
+                      size={15}
+                      className="mt-0.5 shrink-0 text-emerald-600"
+                    />
+                    <span className="font-bold leading-5">
+                      ساعات العمل: {workingHoursDisplay}
+                    </span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* حسابات التواصل الاجتماعي */}
+            <div className="flex flex-col justify-center md:items-end">
+              <p className="mb-3 text-xs font-black text-slate-500">
+                تواصل معنا وتابعنا
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {directWhatsappUrl && (
+                  <a
+                    href={directWhatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition"
+                  >
+                    <MessageCircle size={15} />
+                    <span>واتساب</span>
+                  </a>
+                )}
+                {instagramHref && (
+                  <a
+                    href={instagramHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-pink-200 bg-pink-50/80 px-3 py-2 text-xs font-bold text-pink-700 hover:bg-pink-100 transition"
+                  >
+                    <InstagramIcon size={15} />
+                    <span>إنستغرام</span>
+                  </a>
+                )}
+                {tiktokHref && (
+                  <a
+                    href={tiktokHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-200 transition"
+                  >
+                    <TikTokIcon size={15} />
+                    <span>تيك توك</span>
+                  </a>
+                )}
+                {facebookHref && (
+                  <a
+                    href={facebookHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 transition"
+                  >
+                    <FacebookIcon size={15} />
+                    <span>فيسبوك</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-6 text-xs text-slate-500 sm:flex-row md:px-8">
           <div className="flex items-center gap-3">
             <span className="font-black text-slate-800">{store.name}</span>
             <span className="text-slate-300">•</span>

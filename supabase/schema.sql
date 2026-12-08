@@ -2,7 +2,7 @@
 -- Sallatak (سلتك) — Complete Fresh-Install Database Schema (v1.0)
 -- Includes all tables, indexes, RLS policies, storage bucket & policies,
 -- security triggers, seed data, and all Public/Merchant/Admin RPC functions
--- consolidated cleanly up to Update #015.
+-- consolidated cleanly up to Update #016.
 --
 -- Usage for a brand-new Supabase project:
 --   1. Copy & run this ENTIRE file ONCE in Supabase SQL Editor.
@@ -156,6 +156,14 @@ create table if not exists public.stores (
   category text not null,
   whatsapp text not null,
   description text,
+  announcement_text text,
+  announcement_enabled boolean not null default false,
+  working_hours text,
+  city text,
+  address text,
+  instagram_url text,
+  tiktok_url text,
+  facebook_url text,
   country_code text not null default 'YE' references public.countries(code),
   currency text not null default 'YER' check (currency in ('YER', 'SAR', 'USD', 'UNSPECIFIED')),
   status text not null default 'active' check (status in ('active', 'suspended', 'inactive')),

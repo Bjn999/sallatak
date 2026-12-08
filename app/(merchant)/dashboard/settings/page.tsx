@@ -15,11 +15,15 @@ import {
 import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import {
   Check,
+  Clock,
   Copy,
   CreditCard,
   Loader2,
+  MapPin,
+  Megaphone,
   Minus,
   Plus,
+  Share2,
   Sparkles,
   Store,
   Upload,
@@ -42,6 +46,7 @@ import {
   MAX_UPLOAD_BYTES,
   prepareDepositReceiptFile,
 } from "@/lib/upload";
+import { normalizeSocialUrl } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 const CATEGORIES = [
@@ -102,6 +107,18 @@ function SettingsContent() {
     initialWhatsappParts.localNumber
   );
   const [description, setDescription] = useState(store.description);
+  const [announcementEnabled, setAnnouncementEnabled] = useState(
+    store.announcementEnabled
+  );
+  const [announcementText, setAnnouncementText] = useState(
+    store.announcementText
+  );
+  const [workingHours, setWorkingHours] = useState(store.workingHours);
+  const [city, setCity] = useState(store.city);
+  const [address, setAddress] = useState(store.address);
+  const [instagramUrl, setInstagramUrl] = useState(store.instagramUrl);
+  const [tiktokUrl, setTiktokUrl] = useState(store.tiktokUrl);
+  const [facebookUrl, setFacebookUrl] = useState(store.facebookUrl);
   const [currency, setCurrency] = useState<CurrencyCode>(store.currency);
   const [savingStore, setSavingStore] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -202,6 +219,36 @@ function SettingsContent() {
       whatsappDialCode
     );
 
+    const cleanAnnouncement = announcementText.trim();
+    if (announcementEnabled && !cleanAnnouncement) {
+      toast.warning("يرجى كتابة نص شريط الإعلان أو إيقاف تفعيله قبل الحفظ.");
+      return;
+    }
+
+    const normInstagram = instagramUrl.trim()
+      ? normalizeSocialUrl(instagramUrl, "instagram")
+      : null;
+    if (instagramUrl.trim() && !normInstagram) {
+      toast.warning("يرجى إدخال رابط أو اسم مستخدم إنستغرام صحيح.");
+      return;
+    }
+
+    const normTiktok = tiktokUrl.trim()
+      ? normalizeSocialUrl(tiktokUrl, "tiktok")
+      : null;
+    if (tiktokUrl.trim() && !normTiktok) {
+      toast.warning("يرجى إدخال رابط أو اسم مستخدم تيك توك صحيح.");
+      return;
+    }
+
+    const normFacebook = facebookUrl.trim()
+      ? normalizeSocialUrl(facebookUrl, "facebook")
+      : null;
+    if (facebookUrl.trim() && !normFacebook) {
+      toast.warning("يرجى إدخال رابط أو اسم صفحة فيسبوك صحيح.");
+      return;
+    }
+
     setSavingStore(true);
     try {
       const db = createClient();
@@ -212,6 +259,14 @@ function SettingsContent() {
           category,
           whatsapp: normalizedWhatsapp,
           description: description.trim() || null,
+          announcement_enabled: announcementEnabled,
+          announcement_text: cleanAnnouncement || null,
+          working_hours: workingHours.trim() || null,
+          city: city.trim() || null,
+          address: address.trim() || null,
+          instagram_url: normInstagram,
+          tiktok_url: normTiktok,
+          facebook_url: normFacebook,
           country_code: "YE",
           currency,
         })
@@ -219,6 +274,9 @@ function SettingsContent() {
         .eq("owner_id", user.id);
 
       if (error) throw error;
+      if (normInstagram) setInstagramUrl(normInstagram);
+      if (normTiktok) setTiktokUrl(normTiktok);
+      if (normFacebook) setFacebookUrl(normFacebook);
       await refreshStore();
       toast.success("تم تحديث إعدادات المتجر بنجاح.");
     } catch (err: unknown) {
@@ -510,7 +568,176 @@ function SettingsContent() {
                   />
                 </label>
 
-                <div className="md:col-span-2">
+                {/* شريط الإعلان العلوي للمتجر */}
+                <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                        <Megaphone size={16} />
+                      </span>
+                      <div>
+                        <h3 className="text-sm font-black text-slate-900">
+                          شريط الإعلان العلوي للمتجر
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          شريط خفيف يظهر في أعلى صفحة متجرك لعرض خصم أو تنبيه سريع للعملاء.
+                        </p>
+                      </div>
+                    </div>
+
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
+                      <input
+                        type="checkbox"
+                        checked={announcementEnabled}
+                        onChange={(e) => setAnnouncementEnabled(e.target.checked)}
+                        className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                      />
+                      <span>{announcementEnabled ? "مُفعّل" : "مخفي"}</span>
+                    </label>
+                  </div>
+
+                  <div className="mt-3">
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={announcementText}
+                      onChange={(e) => setAnnouncementText(e.target.value)}
+                      placeholder="مثال: توصيل مجاني للطلبات فوق 15,000 ر.ي 🎉"
+                      className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
+                    />
+                    <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+                      <span>اكتب عبارة مختصرة وواضحة لجذب انتباه الزوار.</span>
+                      <span>{announcementText.length} / 160</span>
+                    </div>
+                  </div>
+
+                  {announcementEnabled && announcementText.trim() && (
+                    <div className="mt-3 overflow-hidden rounded-xl border border-emerald-200/80">
+                      <p className="bg-slate-50 px-3 py-1 text-[10px] font-bold text-slate-400">
+                        معاينة الشريط في المتجر:
+                      </p>
+                      <div className="flex items-center justify-center gap-2 bg-gradient-to-l from-emerald-600 via-teal-600 to-emerald-700 px-4 py-2 text-center text-xs font-bold text-white">
+                        <Megaphone size={13} className="shrink-0" />
+                        <span>{announcementText.trim()}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* ساعات العمل والموقع */}
+                <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
+                  <div className="flex items-center gap-2 mb-4">
+                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-amber-50 text-amber-600">
+                      <MapPin size={16} />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900">
+                        الموقع وساعات العمل (اختياري)
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        تظهر في واجهة المتجر والتذييل لزيادة ثقة العملاء.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="text-sm font-bold">
+                      المدينة / المحافظة
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        placeholder="مثال: صنعاء، عدن، المكلا..."
+                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
+                      />
+                    </label>
+
+                    <label className="text-sm font-bold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock size={14} className="text-slate-400" />
+                        ساعات العمل
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={workingHours}
+                        onChange={(e) => setWorkingHours(e.target.value)}
+                        placeholder="مثال: يومياً 9:00 صباحاً - 10:00 مساءً"
+                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
+                      />
+                    </label>
+
+                    <label className="text-sm font-bold md:col-span-2">
+                      العنوان التفصيلي
+                      <input
+                        type="text"
+                        maxLength={180}
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="مثال: شارع حدة، جوار برج..."
+                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* حسابات التواصل الاجتماعي */}
+                <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
+                  <div className="flex items-center gap-2 mb-4">
+                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-sky-50 text-sky-600">
+                      <Share2 size={16} />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900">
+                        حسابات التواصل الاجتماعي (اختياري)
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        أدخل الرابط الكامل أو اسم المستخدم (مثل @myshop) لتظهر أيقوناتها في تذييل متجرك.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <label className="text-sm font-bold">
+                      إنستغرام (Instagram)
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={instagramUrl}
+                        onChange={(e) => setInstagramUrl(e.target.value)}
+                        placeholder="@username أو الرابط"
+                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
+                      />
+                    </label>
+
+                    <label className="text-sm font-bold">
+                      تيك توك (TikTok)
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={tiktokUrl}
+                        onChange={(e) => setTiktokUrl(e.target.value)}
+                        placeholder="@username أو الرابط"
+                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
+                      />
+                    </label>
+
+                    <label className="text-sm font-bold">
+                      فيسبوك (Facebook)
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={facebookUrl}
+                        onChange={(e) => setFacebookUrl(e.target.value)}
+                        placeholder="اسم الصفحة أو الرابط"
+                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="md:col-span-2 pt-2">
                   <Button type="submit" disabled={savingStore}>
                     {savingStore ? "جارٍ الحفظ..." : "حفظ إعدادات المتجر"}
                   </Button>

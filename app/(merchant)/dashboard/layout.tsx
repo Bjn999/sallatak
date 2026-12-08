@@ -52,7 +52,7 @@ export default async function MerchantDashboardLayout({
     supabase
       .from("stores")
       .select(
-        "id, name, slug, category, whatsapp, description, country_code, currency, status, status_reason, countries(name_ar, dial_code, timezone)"
+        "id, name, slug, category, whatsapp, description, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, countries(name_ar, dial_code, timezone)"
       )
       .eq("owner_id", user.id)
       .maybeSingle(),
@@ -132,6 +132,14 @@ export default async function MerchantDashboardLayout({
     category: storeRow.category,
     whatsapp: storeRow.whatsapp,
     description: storeRow.description || "",
+    announcementText: storeRow.announcement_text || "",
+    announcementEnabled: Boolean(storeRow.announcement_enabled),
+    workingHours: storeRow.working_hours || "",
+    city: storeRow.city || "",
+    address: storeRow.address || "",
+    instagramUrl: storeRow.instagram_url || "",
+    tiktokUrl: storeRow.tiktok_url || "",
+    facebookUrl: storeRow.facebook_url || "",
     countryCode: storeRow.country_code || "YE",
     countryName: country?.name_ar || "اليمن",
     dialCode: country?.dial_code || "967",
