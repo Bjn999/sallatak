@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#059669" />
+    <title>سلتك — لا يوجد اتصال بالإنترنت</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: #f8fafc;
+        color: #0f172a;
+        font-family: Tahoma, Arial, sans-serif;
+        text-align: center;
+      }
+      .card {
+        width: 100%;
+        max-width: 400px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 24px;
+        padding: 32px 24px;
+        box-shadow: 0 18px 40px -16px rgba(15, 23, 42, 0.12);
+      }
+      .logo {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 18px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 22px;
+        font-weight: 900;
+        color: #0f172a;
+      }
+      p {
+        margin: 0 0 24px;
+        font-size: 14px;
+        line-height: 1.7;
+        color: #64748b;
+      }
+      button {
+        width: 100%;
+        height: 44px;
+        border: none;
+        border-radius: 12px;
+        background: #059669;
+        color: #ffffff;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #047857;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <svg
+        class="logo"
+        viewBox="0 0 48 48"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient
+            id="g"
+            x1="4"
+            y1="2"
+            x2="44"
+            y2="46"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0%" stop-color="#10B981" />
+            <stop offset="55%" stop-color="#059669" />
+            <stop offset="100%" stop-color="#047857" />
+          </linearGradient>
+        </defs>
+        <rect x="1" y="1" width="46" height="46" rx="14" fill="url(#g)" />
+        <path
+          d="M17.5 19.5V16.2C17.5 12.66 20.41 9.8 24 9.8C27.59 9.8 30.5 12.66 30.5 16.2V19.5"
+          stroke="#FFFFFF"
+          stroke-width="3.2"
+          stroke-linecap="round"
+        />
+        <path
+          d="M11.65 20.45C11.4 19.12 12.42 17.9 13.78 17.9H34.22C35.58 17.9 36.6 19.12 36.35 20.45L34.18 32.85C33.75 35.3 31.62 37.1 29.13 37.1H18.87C16.38 37.1 14.25 35.3 13.82 32.85L11.65 20.45Z"
+          fill="#FFFFFF"
+        />
+        <circle cx="17.8" cy="22.1" r="1.45" fill="#059669" />
+        <circle cx="30.2" cy="22.1" r="1.45" fill="#059669" />
+        <path
+          d="M18.4 27.1C19.85 29.85 21.85 31.1 24 31.1C26.15 31.1 28.15 29.85 29.6 27.1"
+          stroke="#059669"
+          stroke-width="2.8"
+          stroke-linecap="round"
+        />
+      </svg>
+      <h1>لا يوجد اتصال بالإنترنت</h1>
+      <p>
+        يبدو أنك غير متصل بالشبكة حالياً. تأكد من اتصالك بالإنترنت ثم أعد
+        المحاولة للعودة إلى سلتك.
+      </p>
+      <button type="button" onclick="window.location.reload()">
+        إعادة المحاولة
+      </button>
+    </div>
+  </body>
+</html>

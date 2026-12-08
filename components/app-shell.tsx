@@ -10,6 +10,7 @@ import {
   Check,
   ClipboardList,
   Copy,
+  Download,
   ExternalLink,
   LogOut,
   Package,
@@ -21,6 +22,7 @@ import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { useMerchantStore } from "@/components/dashboard/store-context";
 import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
+import { usePwaInstall } from "@/components/pwa/PwaProvider";
 
 const navigation = [
   ["/dashboard", "الرئيسية", BarChart3],
@@ -40,6 +42,7 @@ export function AppShell({
   const router = useRouter();
   const toast = useToast();
   const { user, store } = useMerchantStore();
+  const { canInstall, promptInstall } = usePwaInstall();
   const [copied, setCopied] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
@@ -72,6 +75,18 @@ export function AppShell({
         </Link>
 
         <div className="flex items-center gap-2 sm:gap-3 text-sm font-bold text-slate-600">
+          {canInstall && (
+            <button
+              type="button"
+              onClick={() => void promptInstall()}
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition lg:hidden cursor-pointer"
+              title="تثبيت التطبيق"
+            >
+              <Download size={14} />
+              <span className="hidden sm:inline">تثبيت التطبيق</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleCopyStoreLink}
@@ -191,6 +206,17 @@ export function AppShell({
                 إدارة الاشتراك ←
               </Link>
             </div>
+
+            {canInstall && (
+              <button
+                type="button"
+                onClick={() => void promptInstall()}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs font-black text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
+              >
+                <Download size={15} />
+                تثبيت التطبيق على جهازك
+              </button>
+            )}
           </div>
 
           <p className="mt-6 border-t border-slate-100 pt-3 text-center text-[11px] font-normal tracking-wide text-slate-400">
