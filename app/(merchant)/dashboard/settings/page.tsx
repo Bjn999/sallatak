@@ -9,22 +9,26 @@ import { Card } from "@/components/ui/card";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { useToast } from "@/components/ui/toast";
 import {
-  UpgradePlanModal,
+  UnifiedDepositModal,
+  type DepositPaymentRequest,
   type SubmittedDeposit,
-} from "@/components/dashboard/UpgradePlanModal";
-import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
+} from "@/components/dashboard/UnifiedDepositModal";
 import {
+  ArrowLeft,
   BadgeCheck,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   CreditCard,
+  ExternalLink,
   Image as ImageIcon,
   Loader2,
   Lock,
   MapPin,
   Megaphone,
   Minus,
+  PackagePlus,
   Palette,
   Plus,
   Share2,
@@ -46,11 +50,9 @@ import {
   type CountryPhoneOption,
 } from "@/lib/phone";
 import {
-  BANK_RECEIPTS_BUCKET,
   extractStoragePathFromPublicUrl,
   formatFileSize,
   MAX_UPLOAD_BYTES,
-  prepareDepositReceiptFile,
   prepareStoreCoverFile,
   prepareStoreLogoFile,
   STORE_ASSETS_BUCKET,
@@ -87,7 +89,7 @@ type ProductAddonRow = {
   created_at: string;
 };
 
-type TabKey = "profile" | "store" | "subscription";
+type TabKey = "store" | "appearance" | "subscription" | "profile";
 
 function SettingsContent() {
   const searchParams = useSearchParams();
@@ -96,14 +98,24 @@ function SettingsContent() {
 
   const initialTab = (() => {
     const t = searchParams.get("tab");
-    if (t === "subscription" || t === "profile" || t === "store") return t;
-    return "profile";
+    if (
+      t === "subscription" ||
+      t === "profile" ||
+      t === "store" ||
+      t === "appearance"
+    ) {
+      return t;
+    }
+    return "store";
   })();
 
   const [tab, setTab] = useState<TabKey>(initialTab);
-  const [upgradeModalOpen, setUpgradeModalOpen] = useState(
-    () => searchParams.get("upgrade") === "1"
-  );
+  const [paymentRequest, setPaymentRequest] =
+    useState<DepositPaymentRequest | null>(() =>
+      searchParams.get("upgrade") === "1"
+        ? { kind: "plan_upgrade", isRenewal: store.isExpired }
+        : null
+    );
 
   // بيانات الحساب
   const [fullName, setFullName] = useState(user.fullName);
@@ -153,6 +165,7 @@ function SettingsContent() {
   const logoPreviewRef = useRef<string | null>(null);
   const coverPreviewRef = useRef<string | null>(null);
   const [savingStore, setSavingStore] = useState(false);
+  const [savingAppearance, setSavingAppearance] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
@@ -167,12 +180,6 @@ function SettingsContent() {
   const [addons, setAddons] = useState<ProductAddonRow[]>([]);
   const [deposits, setDeposits] = useState<DepositRow[]>([]);
   const [bundles, setBundles] = useState(1);
-  const [slotSenderName, setSlotSenderName] = useState(user.fullName);
-  const [slotSenderPhone, setSlotSenderPhone] = useState(store.whatsapp);
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [preparingReceipt, setPreparingReceipt] = useState(false);
-  const [receiptNote, setReceiptNote] = useState("");
-  const [sendingSlots, setSendingSlots] = useState(false);
 
   // بيانات توثيق وتمييز المتجر (شهري / سنوي — لمشتركي الباقة المدفوعة فقط)
   const [featuredPricing, setFeaturedPricing] =
@@ -180,15 +187,6 @@ function SettingsContent() {
   const [featuredPeriod, setFeaturedPeriod] = useState<"monthly" | "yearly">(
     "monthly"
   );
-  const [featuredSenderName, setFeaturedSenderName] = useState(user.fullName);
-  const [featuredSenderPhone, setFeaturedSenderPhone] = useState(store.whatsapp);
-  const [featuredReceiptFile, setFeaturedReceiptFile] = useState<File | null>(
-    null
-  );
-  const [preparingFeaturedReceipt, setPreparingFeaturedReceipt] =
-    useState(false);
-  const [featuredReceiptNote, setFeaturedReceiptNote] = useState("");
-  const [sendingFeatured, setSendingFeatured] = useState(false);
 
   useEffect(() => {
     const db = createClient();
@@ -373,12 +371,6 @@ function SettingsContent() {
       whatsappDialCode
     );
 
-    const cleanAnnouncement = announcementText.trim();
-    if (announcementEnabled && !cleanAnnouncement) {
-      toast.warning("يرجى كتابة نص شريط الإعلان أو إيقاف تفعيله قبل الحفظ.");
-      return;
-    }
-
     const normInstagram = instagramUrl.trim()
       ? normalizeSocialUrl(instagramUrl, "instagram")
       : null;
@@ -403,6 +395,51 @@ function SettingsContent() {
       return;
     }
 
+    setSavingStore(true);
+    try {
+      const db = createClient();
+      const { error } = await db
+        .from("stores")
+        .update({
+          name: storeName.trim(),
+          category,
+          whatsapp: normalizedWhatsapp,
+          description: description.trim() || null,
+          working_hours: workingHours.trim() || null,
+          city: city.trim() || null,
+          address: address.trim() || null,
+          instagram_url: normInstagram,
+          tiktok_url: normTiktok,
+          facebook_url: normFacebook,
+          country_code: "YE",
+          currency,
+        })
+        .eq("id", store.id)
+        .eq("owner_id", user.id);
+
+      if (error) throw error;
+
+      if (normInstagram) setInstagramUrl(normInstagram);
+      if (normTiktok) setTiktokUrl(normTiktok);
+      if (normFacebook) setFacebookUrl(normFacebook);
+      await refreshStore();
+      toast.success("تم حفظ بيانات المتجر بنجاح.");
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر تحديث بيانات المتجر."));
+    } finally {
+      setSavingStore(false);
+    }
+  }
+
+  async function saveAppearanceSettings(e: React.FormEvent) {
+    e.preventDefault();
+
+    const cleanAnnouncement = announcementText.trim();
+    if (announcementEnabled && !cleanAnnouncement) {
+      toast.warning("يرجى كتابة نص شريط الإعلان أو إيقاف تفعيله قبل الحفظ.");
+      return;
+    }
+
     if (pendingLogoFile && pendingLogoFile.size > MAX_UPLOAD_BYTES) {
       toast.warning("حجم الشعار يجب ألا يتجاوز 1 ميجابايت.");
       return;
@@ -412,7 +449,7 @@ function SettingsContent() {
       return;
     }
 
-    setSavingStore(true);
+    setSavingAppearance(true);
     const db = createClient();
     const newlyUploadedPaths: string[] = [];
     const prevLogoUrl = store.logoUrl;
@@ -465,23 +502,11 @@ function SettingsContent() {
       const { error } = await db
         .from("stores")
         .update({
-          name: storeName.trim(),
-          category,
-          whatsapp: normalizedWhatsapp,
-          description: description.trim() || null,
           logo_url: nextLogoUrl,
           cover_url: nextCoverUrl,
           theme_color: themeColor,
           announcement_enabled: announcementEnabled,
           announcement_text: cleanAnnouncement || null,
-          working_hours: workingHours.trim() || null,
-          city: city.trim() || null,
-          address: address.trim() || null,
-          instagram_url: normInstagram,
-          tiktok_url: normTiktok,
-          facebook_url: normFacebook,
-          country_code: "YE",
-          currency,
         })
         .eq("id", store.id)
         .eq("owner_id", user.id);
@@ -535,249 +560,15 @@ function SettingsContent() {
       setCoverNote("");
       setCoverUrl(nextCoverUrl || "");
 
-      if (normInstagram) setInstagramUrl(normInstagram);
-      if (normTiktok) setTiktokUrl(normTiktok);
-      if (normFacebook) setFacebookUrl(normFacebook);
       await refreshStore();
-      toast.success("تم تحديث إعدادات وهوية المتجر بنجاح.");
+      toast.success("تم حفظ تخصيص وهوية المتجر بنجاح.");
     } catch (err: unknown) {
       if (newlyUploadedPaths.length > 0) {
         await db.storage.from(STORE_ASSETS_BUCKET).remove(newlyUploadedPaths);
       }
-      toast.error(getErrorMessage(err, "تعذر تحديث إعدادات المتجر."));
+      toast.error(getErrorMessage(err, "تعذر حفظ التخصيص والمظهر."));
     } finally {
-      setSavingStore(false);
-    }
-  }
-
-  async function handleSlotReceiptSelect(
-    e: React.ChangeEvent<HTMLInputElement>
-  ) {
-    const raw = e.target.files?.[0];
-    e.target.value = "";
-    if (!raw) return;
-
-    setPreparingReceipt(true);
-    setReceiptNote("");
-    try {
-      const { file: readyFile, wasCompressed } =
-        await prepareDepositReceiptFile(raw);
-      setReceiptFile(readyFile);
-      if (wasCompressed) {
-        setReceiptNote(
-          `تم ضغط الصورة تلقائياً إلى ${formatFileSize(readyFile.size)} لتسريع الرفع.`
-        );
-      }
-    } catch (err: unknown) {
-      setReceiptFile(null);
-      toast.warning(
-        getErrorMessage(
-          err,
-          "يرجى اختيار صورة أو ملف PDF بحجم لا يتجاوز 1 ميجابايت."
-        )
-      );
-    } finally {
-      setPreparingReceipt(false);
-    }
-  }
-
-  async function submitExtraSlotsRequest(e: React.FormEvent) {
-    e.preventDefault();
-
-    if (slotSenderName.trim().length < 2) {
-      toast.warning("يرجى إدخال اسم المُودِع أو صاحب الحوالة.");
-      return;
-    }
-
-    if (slotSenderPhone.trim().length < 6) {
-      toast.warning("يرجى إدخال رقم الهاتف أو المحفظة المُحوَّل منها.");
-      return;
-    }
-
-    if (!receiptFile) {
-      toast.warning("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
-      return;
-    }
-
-    if (receiptFile.size > MAX_UPLOAD_BYTES) {
-      toast.warning("حجم سند الإيداع يجب ألا يتجاوز 1 ميجابايت.");
-      return;
-    }
-
-    setSendingSlots(true);
-    const db = createClient();
-    let uploadedPath: string | null = null;
-
-    try {
-      const rawExt = receiptFile.name.split(".").pop()?.toLowerCase() || "jpg";
-      const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "jpg";
-      uploadedPath = `${user.id}/${Date.now()}-slots.${safeExt}`;
-
-      const { error: uploadErr } = await db.storage
-        .from(BANK_RECEIPTS_BUCKET)
-        .upload(uploadedPath, receiptFile, {
-          contentType: receiptFile.type || undefined,
-        });
-      if (uploadErr) throw uploadErr;
-
-      const requestedSlots = bundles * store.extraSlotSize;
-      const amountSar = bundles * store.extraSlotPriceSar;
-
-      const { data: created, error: insertErr } = await db
-        .from("deposit_requests")
-        .insert({
-          store_id: store.id,
-          request_type: "extra_slots",
-          requested_extra_slots: requestedSlots,
-          amount: amountSar,
-          currency: "SAR",
-          sender_name: slotSenderName.trim(),
-          sender_phone: slotSenderPhone.trim(),
-          receipt_path: uploadedPath,
-        })
-        .select(
-          "id, request_type, requested_extra_slots, amount, currency, sender_name, sender_phone, status, note, created_at"
-        )
-        .single();
-
-      if (insertErr) {
-        await db.storage.from("bank-receipts").remove([uploadedPath]);
-        throw insertErr;
-      }
-
-      if (created) {
-        setDeposits((prev) => [created as DepositRow, ...prev]);
-      }
-      setReceiptFile(null);
-      setReceiptNote("");
-      toast.success(
-        `تم إرسال طلب إضافة ${requestedSlots} منتجاً إضافياً للمراجعة بنجاح.`
-      );
-    } catch (err: unknown) {
-      toast.error(getErrorMessage(err, "تعذر إرسال الطلب."));
-    } finally {
-      setSendingSlots(false);
-    }
-  }
-
-  async function handleFeaturedReceiptSelect(
-    e: React.ChangeEvent<HTMLInputElement>
-  ) {
-    const raw = e.target.files?.[0];
-    e.target.value = "";
-    if (!raw) return;
-
-    setPreparingFeaturedReceipt(true);
-    setFeaturedReceiptNote("");
-    try {
-      const { file: readyFile, wasCompressed } =
-        await prepareDepositReceiptFile(raw);
-      setFeaturedReceiptFile(readyFile);
-      if (wasCompressed) {
-        setFeaturedReceiptNote(
-          `تم ضغط الصورة تلقائياً إلى ${formatFileSize(readyFile.size)} لتسريع الرفع.`
-        );
-      }
-    } catch (err: unknown) {
-      setFeaturedReceiptFile(null);
-      toast.warning(
-        getErrorMessage(
-          err,
-          "يرجى اختيار صورة أو ملف PDF بحجم لا يتجاوز 1 ميجابايت."
-        )
-      );
-    } finally {
-      setPreparingFeaturedReceipt(false);
-    }
-  }
-
-  async function submitFeaturedRequest(e: React.FormEvent) {
-    e.preventDefault();
-
-    if (featuredSenderName.trim().length < 2) {
-      toast.warning("يرجى إدخال اسم المُودِع أو صاحب الحوالة.");
-      return;
-    }
-
-    if (featuredSenderPhone.trim().length < 6) {
-      toast.warning("يرجى إدخال رقم الهاتف أو المحفظة المُحوَّل منها.");
-      return;
-    }
-
-    if (!featuredReceiptFile) {
-      toast.warning("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
-      return;
-    }
-
-    if (featuredReceiptFile.size > MAX_UPLOAD_BYTES) {
-      toast.warning("حجم سند الإيداع يجب ألا يتجاوز 1 ميجابايت.");
-      return;
-    }
-
-    setSendingFeatured(true);
-    const db = createClient();
-    let uploadedPath: string | null = null;
-
-    try {
-      const rawExt =
-        featuredReceiptFile.name.split(".").pop()?.toLowerCase() || "jpg";
-      const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "jpg";
-      uploadedPath = `${user.id}/${Date.now()}-featured-${featuredPeriod}.${safeExt}`;
-
-      const { error: uploadErr } = await db.storage
-        .from(BANK_RECEIPTS_BUCKET)
-        .upload(uploadedPath, featuredReceiptFile, {
-          contentType: featuredReceiptFile.type || undefined,
-        });
-      if (uploadErr) throw uploadErr;
-
-      const selectedPrice =
-        featuredPeriod === "yearly"
-          ? featuredPricing.yearly_price_sar
-          : featuredPricing.monthly_price_sar;
-      const selectedDays =
-        featuredPeriod === "yearly"
-          ? featuredPricing.yearly_days
-          : featuredPricing.monthly_days;
-
-      const { data: created, error: insertErr } = await db
-        .from("deposit_requests")
-        .insert({
-          store_id: store.id,
-          request_type: "store_featured",
-          featured_period: featuredPeriod,
-          requested_featured_days: selectedDays,
-          requested_extra_slots: 0,
-          amount: selectedPrice,
-          currency: "SAR",
-          sender_name: featuredSenderName.trim(),
-          sender_phone: featuredSenderPhone.trim(),
-          receipt_path: uploadedPath,
-        })
-        .select(
-          "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, status, note, created_at"
-        )
-        .single();
-
-      if (insertErr) {
-        await db.storage.from(BANK_RECEIPTS_BUCKET).remove([uploadedPath]);
-        throw insertErr;
-      }
-
-      if (created) {
-        setDeposits((prev) => [created as DepositRow, ...prev]);
-      }
-      setFeaturedReceiptFile(null);
-      setFeaturedReceiptNote("");
-      toast.success(
-        `تم إرسال طلب توثيق وتمييز المتجر (${
-          featuredPeriod === "yearly" ? "سنوي" : "شهري"
-        }) للمراجعة بنجاح.`
-      );
-    } catch (err: unknown) {
-      toast.error(getErrorMessage(err, "تعذر إرسال طلب التوثيق."));
-    } finally {
-      setSendingFeatured(false);
+      setSavingAppearance(false);
     }
   }
 
@@ -825,74 +616,104 @@ function SettingsContent() {
 
   return (
     <AppShell active="/dashboard/settings">
-      <div className="p-5 pb-24 md:p-9">
-        <h1 className="text-3xl font-black">الإعدادات</h1>
-        <p className="mt-2 text-sm text-slate-500">
-          أدر ملفك الشخصي، بيانات متجرك، السوق المستهدف، العملة، واشتراكك.
-        </p>
+      <div className="mx-auto max-w-6xl p-5 pb-24 md:p-9">
+        {/* رأس الصفحة + شريط رابط المتجر المباشر الدائم */}
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h1 className="text-3xl font-black text-slate-900">الإعدادات</h1>
+            <p className="mt-1.5 text-sm text-slate-500">
+              أدر بيانات متجرك، خصّص هويته ومظهره، وتابع اشتراكك وملفك الشخصي بسهولة.
+            </p>
+          </div>
 
-        <div className="mt-7 flex flex-wrap gap-2 border-b border-slate-200">
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-xs">
+            <div className="min-w-0 pl-2">
+              <p className="text-[10px] font-bold text-slate-400">
+                رابط متجرك المباشر
+              </p>
+              <code
+                dir="ltr"
+                className="block truncate text-xs font-black text-emerald-700"
+              >
+                /store/{store.slug}
+              </code>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={copyLink}
+            >
+              {copiedLink ? <Check size={14} /> : <Copy size={14} />}
+              {copiedLink ? "تم النسخ" : "نسخ"}
+            </Button>
+            <Button size="sm" asChild>
+              <Link href={`/store/${store.slug}`} target="_blank">
+                <ExternalLink size={14} />
+                معاينة
+              </Link>
+            </Button>
+          </div>
+        </div>
+
+        {/* شريط التبويبات الأربع */}
+        <div className="mt-7 flex gap-1.5 overflow-x-auto border-b border-slate-200 pb-px">
           {(
             [
-              ["profile", "الملف الشخصي", User],
               ["store", "إعدادات المتجر", Store],
-              ["subscription", "الاشتراك", CreditCard],
+              ["appearance", "التخصيص والمظهر", Palette],
+              ["subscription", "الاشتراك والتوثيق", CreditCard],
+              ["profile", "الملف الشخصي", User],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-bold transition cursor-pointer ${
+              className={`flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-bold transition cursor-pointer ${
                 tab === key
                   ? "border-emerald-600 text-emerald-700"
-                  : "border-transparent text-slate-400 hover:text-slate-600"
+                  : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700"
               }`}
             >
               <Icon size={17} />
-              {label}
+              <span>{label}</span>
             </button>
           ))}
         </div>
 
-        {/* تبويب إعدادات المتجر */}
+        {/* ============================================================
+            1. تبويب إعدادات المتجر (شبكة عريضة من عمودين)
+           ============================================================ */}
         {tab === "store" && (
-          <div className="mt-6 max-w-3xl space-y-5">
-            <Card className="p-5">
-              <p className="text-xs font-bold text-slate-400">رابط متجرك المباشر</p>
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
-                <code dir="ltr" className="text-sm font-bold text-emerald-700">
-                  /store/{store.slug}
-                </code>
-                <div className="flex items-center gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={copyLink}>
-                    {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-                    {copiedLink ? "تم النسخ" : "نسخ الرابط"}
-                  </Button>
-                  <Button size="sm" asChild>
-                    <Link href={`/store/${store.slug}`} target="_blank">
-                      معاينة المتجر
-                    </Link>
-                  </Button>
+          <form
+            onSubmit={saveStoreSettings}
+            className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start"
+          >
+            {/* العمود الأيمن: البيانات الأساسية والسوق */}
+            <Card className="p-6 xl:col-span-7">
+              <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                  <Store size={18} />
+                </span>
+                <div>
+                  <h2 className="text-base font-black text-slate-900">
+                    البيانات الأساسية والسوق المستهدف
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    الاسم، المجال، العملة، رقم الواتساب، ووصف متجرك للعملاء.
+                  </p>
                 </div>
               </div>
-            </Card>
 
-            <Card className="p-6">
-              <h2 className="font-black text-slate-900">
-                بيانات المتجر والسوق المستهدف
-              </h2>
-              <form
-                onSubmit={saveStoreSettings}
-                className="mt-5 grid gap-4 md:grid-cols-2"
-              >
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 <label className="text-sm font-bold">
                   اسم المتجر
                   <input
                     required
                     value={storeName}
                     onChange={(e) => setStoreName(e.target.value)}
-                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 outline-emerald-500"
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 font-normal outline-emerald-500"
                   />
                 </label>
 
@@ -901,7 +722,7 @@ function SettingsContent() {
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-emerald-500"
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-normal outline-emerald-500"
                   >
                     {CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -916,7 +737,7 @@ function SettingsContent() {
                   <select
                     value="YE"
                     disabled
-                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 text-slate-600 cursor-not-allowed"
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 font-normal text-slate-600 cursor-not-allowed"
                   >
                     {countries.map((c) => (
                       <option key={c.code} value={c.code}>
@@ -925,7 +746,7 @@ function SettingsContent() {
                     ))}
                   </select>
                   <span className="mt-1 block text-[11px] font-normal text-slate-400">
-                    مبدئياً، الخدمة متاحة حالياً للسوق اليمني فقط.
+                    الخدمة متاحة حالياً للسوق اليمني.
                   </span>
                 </label>
 
@@ -934,7 +755,7 @@ function SettingsContent() {
                   <select
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-emerald-500"
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-normal outline-emerald-500"
                   >
                     {CURRENCIES.map((cur) => (
                       <option key={cur.code} value={cur.code}>
@@ -944,12 +765,12 @@ function SettingsContent() {
                   </select>
                   {currency === "UNSPECIFIED" && (
                     <span className="mt-1 block text-[11px] font-normal text-slate-400">
-                      سيظهر حقل اختيار العملة بجانب السعر عند إضافة أو تعديل كل منتج.
+                      سيظهر خيار العملة بجانب سعر كل منتج عند إضافته أو تعديله.
                     </span>
                   )}
                 </label>
 
-                <div className="text-sm font-bold md:col-span-2">
+                <div className="text-sm font-bold sm:col-span-2">
                   <span className="mb-2 block">رقم واتساب المتجر</span>
                   <PhoneInput
                     dialCode={whatsappDialCode}
@@ -961,1056 +782,1285 @@ function SettingsContent() {
                   />
                 </div>
 
-                <label className="text-sm font-bold md:col-span-2">
+                <label className="text-sm font-bold sm:col-span-2">
                   وصف المتجر (اختياري)
                   <textarea
-                    rows={3}
+                    rows={4}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="نبذة قصيرة تظهر للعملاء في واجهة المتجر..."
-                    className="mt-2 w-full rounded-xl border border-slate-200 p-3 outline-emerald-500"
+                    className="mt-2 w-full rounded-xl border border-slate-200 p-3 font-normal outline-emerald-500"
                   />
                 </label>
+              </div>
+            </Card>
 
-                {/* هوية المتجر (الشعار، الغلاف، واللون الرئيسي) */}
-                <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
-                  <div className="flex items-center gap-2 mb-4">
-                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-violet-50 text-violet-600">
-                      <Palette size={16} />
+            {/* العمود الأيسر: الموقع وساعات العمل + حسابات التواصل */}
+            <div className="space-y-6 xl:col-span-5">
+              <Card className="p-6">
+                <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-600">
+                    <MapPin size={18} />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-black text-slate-900">
+                      الموقع وساعات العمل
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      تظهر في الغلاف وتذييل المتجر لزيادة ثقة العملاء.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <label className="text-sm font-bold">
+                    المدينة / المحافظة
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="مثال: صنعاء، عدن، المكلا..."
+                      className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
+                    />
+                  </label>
+
+                  <label className="text-sm font-bold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock size={14} className="text-slate-400" />
+                      ساعات العمل
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={workingHours}
+                      onChange={(e) => setWorkingHours(e.target.value)}
+                      placeholder="9:00 ص - 10:00 م"
+                      className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
+                    />
+                  </label>
+
+                  <label className="text-sm font-bold sm:col-span-2">
+                    العنوان التفصيلي
+                    <input
+                      type="text"
+                      maxLength={180}
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="مثال: شارع حدة، جوار برج..."
+                      className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
+                    />
+                  </label>
+                </div>
+              </Card>
+
+              <Card className="p-6">
+                <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sky-600">
+                    <Share2 size={18} />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-black text-slate-900">
+                      حسابات التواصل الاجتماعي
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      أدخل الرابط الكامل أو اسم المستخدم (مثل @myshop).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-3.5">
+                  <label className="block text-sm font-bold">
+                    إنستغرام (Instagram)
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={instagramUrl}
+                      onChange={(e) => setInstagramUrl(e.target.value)}
+                      placeholder="@username أو الرابط"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
+                    />
+                  </label>
+
+                  <label className="block text-sm font-bold">
+                    تيك توك (TikTok)
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={tiktokUrl}
+                      onChange={(e) => setTiktokUrl(e.target.value)}
+                      placeholder="@username أو الرابط"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
+                    />
+                  </label>
+
+                  <label className="block text-sm font-bold">
+                    فيسبوك (Facebook)
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={facebookUrl}
+                      onChange={(e) => setFacebookUrl(e.target.value)}
+                      placeholder="اسم الصفحة أو الرابط"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
+                    />
+                  </label>
+                </div>
+              </Card>
+            </div>
+
+            {/* شريط الحفظ السفلي بعرض كامل */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-xs xl:col-span-12">
+              <p className="text-xs text-slate-500">
+                لتعديل الشعار، صورة الغلاف، اللون الرئيسي، أو شريط الإعلان انتقل إلى تبويب{" "}
+                <button
+                  type="button"
+                  onClick={() => setTab("appearance")}
+                  className="font-black text-emerald-700 hover:underline cursor-pointer"
+                >
+                  التخصيص والمظهر
+                </button>
+                .
+              </p>
+              <Button type="submit" disabled={savingStore} size="lg">
+                {savingStore ? "جارٍ حفظ البيانات..." : "حفظ بيانات المتجر"}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {/* ============================================================
+            2. تبويب التخصيص والمظهر (أدوات التعديل يميناً + معاينة حية ثابتة يساراً)
+           ============================================================ */}
+        {tab === "appearance" && (
+          <form
+            onSubmit={saveAppearanceSettings}
+            className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start"
+          >
+            {/* العمود الأيمن: أدوات التخصيص */}
+            <div className="space-y-6 xl:col-span-7">
+              {/* الشعار وصورة الغلاف */}
+              <Card className="p-6">
+                <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-violet-50 text-violet-600">
+                    <ImageIcon size={18} />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-black text-slate-900">
+                      الشعار وصورة الغلاف
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      ارفع شعار علامتك التجارية وصورة غلاف عريضة (الحد الأقصى 1 ميجابايت مع ضغط تلقائي).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                  {/* شعار المتجر */}
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-black text-slate-800">
+                          شعار المتجر (Logo)
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          مربّع · يدعم PNG شفاف
+                        </p>
+                      </div>
+                      {activeLogoPreview && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveLogo}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                        >
+                          <Trash2 size={13} />
+                          إزالة
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mt-3.5 flex items-center gap-3">
+                      <div className="relative grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                        {activeLogoPreview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={activeLogoPreview}
+                            alt="شعار المتجر"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span
+                            className={`grid h-full w-full place-items-center text-xl font-black text-white ${activeTheme.avatarBg}`}
+                          >
+                            {storeInitial}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+                          {preparingLogo ? (
+                            <>
+                              <Loader2
+                                size={14}
+                                className="animate-spin text-emerald-600"
+                              />
+                              جارٍ التجهيز...
+                            </>
+                          ) : (
+                            <>
+                              <Upload size={14} className="text-slate-500" />
+                              {activeLogoPreview ? "تغيير الشعار" : "رفع شعار"}
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/png,image/webp,image/jpeg"
+                            onChange={handleLogoSelect}
+                            disabled={preparingLogo || savingAppearance}
+                            className="hidden"
+                          />
+                        </label>
+                        {logoNote && (
+                          <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+                            {logoNote}
+                          </p>
+                        )}
+                        {pendingLogoFile && (
+                          <p className="mt-1 text-[10px] font-bold text-amber-600">
+                            جاهز للحفظ — اضغط «حفظ التخصيص والمظهر».
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* صورة الغلاف */}
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-black text-slate-800">
+                          صورة الغلاف (Cover Banner)
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          عريضة (مثل 1600×500)
+                        </p>
+                      </div>
+                      {activeCoverPreview && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveCover}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                        >
+                          <Trash2 size={13} />
+                          إزالة
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mt-3.5 flex items-center gap-3">
+                      <div className="relative grid h-16 w-24 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white">
+                        {activeCoverPreview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={activeCoverPreview}
+                            alt="صورة غلاف المتجر"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div
+                            className={`grid h-full w-full place-items-center text-white/80 ${activeTheme.heroBg}`}
+                          >
+                            <ImageIcon size={20} />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+                          {preparingCover ? (
+                            <>
+                              <Loader2
+                                size={14}
+                                className="animate-spin text-emerald-600"
+                              />
+                              جارٍ التجهيز...
+                            </>
+                          ) : (
+                            <>
+                              <Upload size={14} className="text-slate-500" />
+                              {activeCoverPreview ? "تغيير الغلاف" : "رفع غلاف"}
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handleCoverSelect}
+                            disabled={preparingCover || savingAppearance}
+                            className="hidden"
+                          />
+                        </label>
+                        {coverNote && (
+                          <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+                            {coverNote}
+                          </p>
+                        )}
+                        {pendingCoverFile && (
+                          <p className="mt-1 text-[10px] font-bold text-amber-600">
+                            جاهز للحفظ — اضغط «حفظ التخصيص والمظهر».
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+
+              {/* اللون الرئيسي / الثيم */}
+              <Card className="p-6">
+                <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <Palette size={18} />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-black text-slate-900">
+                      اللون الرئيسي لهوية المتجر (الثيم)
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      يُطبّق تلقائياً على الغلاف، الأزرار، الأسعار، السلة، وفاتورة الطلب الرقمية.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid grid-cols-3 gap-3 sm:grid-cols-6">
+                  {STORE_THEME_LIST.map((palette) => {
+                    const isSelected = themeColor === palette.key;
+                    return (
+                      <button
+                        key={palette.key}
+                        type="button"
+                        onClick={() => setThemeColor(palette.key)}
+                        className={`flex flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-xs font-bold transition cursor-pointer ${
+                          isSelected
+                            ? "border-slate-900 bg-slate-50 text-slate-900 shadow-xs"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50/60"
+                        }`}
+                      >
+                        <span
+                          className={`grid h-8 w-8 place-items-center rounded-full text-white shadow-xs transition ${
+                            palette.swatch
+                          } ${
+                            isSelected
+                              ? `ring-2 ring-offset-2 ${palette.swatchRing}`
+                              : ""
+                          }`}
+                        >
+                          {isSelected && <Check size={15} strokeWidth={3} />}
+                        </span>
+                        <span>{palette.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Card>
+
+              {/* شريط الإعلان العلوي */}
+              <Card className="p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-600">
+                      <Megaphone size={18} />
                     </span>
                     <div>
-                      <h3 className="text-sm font-black text-slate-900">
-                        هوية المتجر (الشعار، الغلاف، واللون الرئيسي)
-                      </h3>
-                      <p className="text-[11px] text-slate-400">
-                        خصّص مظهر متجرك بشعارك الخاص وصورة غلاف ولون هوية فريد يميّز علامتك التجارية.
+                      <h2 className="text-base font-black text-slate-900">
+                        شريط الإعلان العلوي
+                      </h2>
+                      <p className="text-xs text-slate-400">
+                        شريط خفيف في أعلى المتجر لعرض عرض سريع أو تنبيه مهم للعملاء.
                       </p>
                     </div>
                   </div>
 
-                  {/* معاينة مصغّرة مباشرة لواجهة المتجر */}
-                  <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                    {announcementEnabled && announcementText.trim() && (
-                      <div
-                        className={`flex items-center justify-center gap-1.5 px-3 py-1.5 text-center text-[11px] font-bold text-white ${activeTheme.announcementBg}`}
-                      >
-                        <Megaphone size={12} className="shrink-0" />
-                        <span className="truncate">{announcementText.trim()}</span>
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
+                    <input
+                      type="checkbox"
+                      checked={announcementEnabled}
+                      onChange={(e) => setAnnouncementEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                    />
+                    <span>{announcementEnabled ? "مُفعّل" : "مخفي"}</span>
+                  </label>
+                </div>
+
+                <div className="mt-4">
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={announcementText}
+                    onChange={(e) => setAnnouncementText(e.target.value)}
+                    placeholder="مثال: توصيل مجاني للطلبات فوق 15,000 ر.ي 🎉"
+                    className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
+                  />
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>اكتب عبارة مختصرة وجذّابة تظهر في أعلى واجهة المتجر.</span>
+                    <span>{announcementText.length} / 160</span>
+                  </div>
+                </div>
+              </Card>
+            </div>
+
+            {/* العمود الأيسر الثابت: معاينة مباشرة حية لواجهة المتجر + زر الحفظ */}
+            <div className="xl:col-span-5 xl:sticky xl:top-24">
+              <Card className="overflow-hidden p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="text-xs font-black text-slate-800">
+                    معاينة فورية لواجهة متجرك
+                  </p>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+                    لون: {activeTheme.label}
+                  </span>
+                </div>
+
+                {/* مجسّم مصغّر لواجهة المتجر */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
+                  {announcementEnabled && announcementText.trim() && (
+                    <div
+                      className={`flex items-center justify-center gap-1.5 px-3 py-1.5 text-center text-[11px] font-bold text-white ${activeTheme.announcementBg}`}
+                    >
+                      <Megaphone size={11} className="shrink-0" />
+                      <span className="truncate">{announcementText.trim()}</span>
+                    </div>
+                  )}
+
+                  {/* الهيدر المصغّر */}
+                  <div className="flex items-center justify-between border-b border-slate-100 bg-white px-3.5 py-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {activeLogoPreview ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={activeLogoPreview}
+                          alt="شعار المتجر"
+                          className="h-7 w-7 rounded-lg object-cover ring-1 ring-slate-200"
+                        />
+                      ) : (
+                        <span
+                          className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs font-black text-white ${activeTheme.avatarBg}`}
+                        >
+                          {storeInitial}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-black text-slate-900">
+                          {storeName.trim() || store.name}
+                        </p>
+                        <p className={`truncate text-[10px] font-bold ${activeTheme.categoryText}`}>
+                          {category}
+                        </p>
                       </div>
+                    </div>
+                    <span className="rounded-lg bg-slate-900 px-2 py-1 text-[10px] font-bold text-white">
+                      السلة (2)
+                    </span>
+                  </div>
+
+                  {/* الغلاف الترحيبي المصغّر */}
+                  <div
+                    className={`relative overflow-hidden px-4 py-6 text-white ${
+                      activeCoverPreview ? "bg-slate-900" : activeTheme.heroBg
+                    }`}
+                  >
+                    {activeCoverPreview ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={activeCoverPreview}
+                          alt="معاينة غلاف المتجر"
+                          className="absolute inset-0 h-full w-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/55 to-slate-950/35" />
+                        <div
+                          className={`absolute inset-0 ${activeTheme.heroTintOverlay}`}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <div
+                          className={`pointer-events-none absolute -top-10 -left-10 h-28 w-28 rounded-full blur-2xl ${activeTheme.heroGlowA}`}
+                        />
+                        <div
+                          className={`pointer-events-none absolute -bottom-10 -right-10 h-28 w-28 rounded-full blur-2xl ${activeTheme.heroGlowB}`}
+                        />
+                      </>
                     )}
 
-                    <div
-                      className={`relative overflow-hidden px-4 py-5 text-white sm:px-5 ${
-                        activeCoverPreview ? "bg-slate-900" : activeTheme.heroBg
-                      }`}
-                    >
-                      {activeCoverPreview ? (
-                        <>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={activeCoverPreview}
-                            alt="معاينة غلاف المتجر"
-                            className="absolute inset-0 h-full w-full object-cover"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/55 to-slate-950/35" />
-                          <div
-                            className={`absolute inset-0 ${activeTheme.heroTintOverlay}`}
-                          />
-                        </>
-                      ) : (
-                        <>
-                          <div
-                            className={`pointer-events-none absolute -top-10 -left-10 h-32 w-32 rounded-full blur-2xl ${activeTheme.heroGlowA}`}
-                          />
-                          <div
-                            className={`pointer-events-none absolute -bottom-10 -right-10 h-32 w-32 rounded-full blur-2xl ${activeTheme.heroGlowB}`}
-                          />
-                        </>
-                      )}
-
-                      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          {activeLogoPreview ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={activeLogoPreview}
-                              alt="معاينة شعار المتجر"
-                              className="h-12 w-12 rounded-2xl object-cover bg-white/95 p-0.5 ring-2 ring-white/40 shadow-md"
-                            />
-                          ) : (
-                            <span
-                              className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-lg font-black text-white ring-2 ring-white/30 shadow-md ${activeTheme.avatarBg}`}
-                            >
-                              {storeInitial}
-                            </span>
-                          )}
-                          <div>
-                            <p className="text-sm font-black text-white leading-tight">
-                              {storeName.trim() || store.name}
-                            </p>
-                            <p className="mt-0.5 text-[11px] font-medium text-white/80">
-                              {category}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-xl px-3 py-1.5 text-[11px] font-bold shadow-xs ${activeTheme.heroPrimaryBtn}`}
-                          >
-                            تسوّق الآن
-                          </span>
-                          <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white/90 backdrop-blur-xs">
-                            معاينة فورية
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* رفع الشعار والغلاف */}
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    {/* شعار المتجر */}
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-black text-slate-800">
-                            شعار المتجر (Logo)
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-slate-400">
-                            مربّع مثالي (PNG شفاف أو WebP/JPG · حتى 1 م.ب)
-                          </p>
-                        </div>
+                    <div className="relative z-10">
+                      <div className="flex items-center gap-2.5">
                         {activeLogoPreview && (
-                          <button
-                            type="button"
-                            onClick={handleRemoveLogo}
-                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                          >
-                            <Trash2 size={13} />
-                            إزالة
-                          </button>
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={activeLogoPreview}
+                            alt="الشعار"
+                            className="h-10 w-10 rounded-xl object-cover bg-white/95 p-0.5 ring-2 ring-white/40"
+                          />
                         )}
-                      </div>
-
-                      <div className="mt-3 flex items-center gap-3">
-                        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white grid place-items-center">
-                          {activeLogoPreview ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={activeLogoPreview}
-                              alt="شعار المتجر"
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <span
-                              className={`grid h-full w-full place-items-center text-xl font-black text-white ${activeTheme.avatarBg}`}
-                            >
-                              {storeInitial}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
-                            {preparingLogo ? (
-                              <>
-                                <Loader2 size={14} className="animate-spin text-emerald-600" />
-                                جارٍ تجهيز الشعار...
-                              </>
-                            ) : (
-                              <>
-                                <Upload size={14} className="text-slate-500" />
-                                {activeLogoPreview ? "تغيير الشعار" : "رفع شعار"}
-                              </>
-                            )}
-                            <input
-                              type="file"
-                              accept="image/png,image/webp,image/jpeg"
-                              onChange={handleLogoSelect}
-                              disabled={preparingLogo || savingStore}
-                              className="hidden"
-                            />
-                          </label>
-                          {logoNote && (
-                            <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
-                              {logoNote}
-                            </p>
-                          )}
-                          {pendingLogoFile && (
-                            <p className="mt-1 text-[10px] font-bold text-amber-600">
-                              سيتم اعتماد الشعار الجديد بعد الضغط على «حفظ إعدادات المتجر».
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* صورة الغلاف */}
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-black text-slate-800">
-                            صورة الغلاف (Cover Banner)
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-black text-white">
+                            {storeName.trim() || store.name}
                           </p>
-                          <p className="mt-0.5 text-[11px] text-slate-400">
-                            صورة عريضة (مثل 1600×500 · حتى 1 م.ب)
+                          <p className="mt-0.5 line-clamp-1 text-[11px] text-white/80">
+                            {description.trim() ||
+                              "تصفّح أحدث منتجاتنا المختارة بعناية"}
                           </p>
                         </div>
-                        {activeCoverPreview && (
-                          <button
-                            type="button"
-                            onClick={handleRemoveCover}
-                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                          >
-                            <Trash2 size={13} />
-                            إزالة
-                          </button>
-                        )}
                       </div>
 
-                      <div className="mt-3 flex items-center gap-3">
-                        <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white grid place-items-center">
-                          {activeCoverPreview ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={activeCoverPreview}
-                              alt="صورة غلاف المتجر"
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div
-                              className={`grid h-full w-full place-items-center text-white/80 ${activeTheme.heroBg}`}
-                            >
-                              <ImageIcon size={20} />
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
-                            {preparingCover ? (
-                              <>
-                                <Loader2 size={14} className="animate-spin text-emerald-600" />
-                                جارٍ تجهيز الغلاف...
-                              </>
-                            ) : (
-                              <>
-                                <Upload size={14} className="text-slate-500" />
-                                {activeCoverPreview ? "تغيير الغلاف" : "رفع غلاف"}
-                              </>
-                            )}
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp"
-                              onChange={handleCoverSelect}
-                              disabled={preparingCover || savingStore}
-                              className="hidden"
-                            />
-                          </label>
-                          {coverNote && (
-                            <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
-                              {coverNote}
-                            </p>
-                          )}
-                          {pendingCoverFile && (
-                            <p className="mt-1 text-[10px] font-bold text-amber-600">
-                              سيتم اعتماد الغلاف الجديد بعد الضغط على «حفظ إعدادات المتجر».
-                            </p>
-                          )}
-                        </div>
+                      <div className="mt-3 flex items-center gap-2">
+                        <span
+                          className={`rounded-xl px-3 py-1.5 text-[11px] font-black shadow-xs ${activeTheme.heroPrimaryBtn}`}
+                        >
+                          تواصل عبر واتساب
+                        </span>
+                        <span className="rounded-xl border border-white/25 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white">
+                          تتبع طلبك
+                        </span>
                       </div>
                     </div>
                   </div>
 
-                  {/* اختيار اللون الرئيسي */}
-                  <div className="mt-4">
-                    <p className="text-xs font-black text-slate-800">
-                      اللون الرئيسي لهوية المتجر
-                    </p>
-                    <div className="mt-2.5 grid grid-cols-3 gap-2.5 sm:grid-cols-6">
-                      {STORE_THEME_LIST.map((palette) => {
-                        const isSelected = themeColor === palette.key;
-                        return (
-                          <button
-                            key={palette.key}
-                            type="button"
-                            onClick={() => setThemeColor(palette.key)}
-                            className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-bold transition cursor-pointer ${
-                              isSelected
-                                ? "border-slate-900 bg-slate-50 text-slate-900 shadow-xs"
-                                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50/60"
-                            }`}
-                          >
+                  {/* بطاقة منتج مصغّرة لمعاينة تناسق الأسعار والأزرار */}
+                  <div className="grid grid-cols-2 gap-2.5 p-3">
+                    {["منتج مميز ١", "منتج مميز ٢"].map((title, i) => (
+                      <div
+                        key={title}
+                        className="rounded-xl border border-slate-200/80 bg-white p-2.5"
+                      >
+                        <div className="flex h-14 items-start justify-between rounded-lg bg-slate-100 p-1.5">
+                          {i === 0 && (
                             <span
-                              className={`grid h-7 w-7 place-items-center rounded-full text-white shadow-xs transition ${
-                                palette.swatch
-                              } ${
-                                isSelected
-                                  ? `ring-2 ring-offset-2 ${palette.swatchRing}`
-                                  : ""
-                              }`}
+                              className={`rounded-full px-1.5 py-0.5 text-[9px] font-black ${activeTheme.badgeNew}`}
                             >
-                              {isSelected && <Check size={14} strokeWidth={3} />}
+                              جديد
                             </span>
-                            <span>{palette.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                          )}
+                        </div>
+                        <p className="mt-2 truncate text-[11px] font-black text-slate-800">
+                          {title}
+                        </p>
+                        <div className="mt-1.5 flex items-center justify-between gap-1">
+                          <span
+                            className={`text-[11px] font-black ${activeTheme.priceText}`}
+                          >
+                            12,500 ر.ي
+                          </span>
+                          <span
+                            className={`rounded-lg px-2 py-0.5 text-[10px] font-black ${activeTheme.primaryBtn}`}
+                          >
+                            + أضف
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
-                {/* شريط الإعلان العلوي للمتجر */}
-                <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-                        <Megaphone size={16} />
+                <div className="mt-5 space-y-2.5">
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    size="lg"
+                    disabled={savingAppearance || preparingLogo || preparingCover}
+                  >
+                    {savingAppearance
+                      ? "جارٍ حفظ التخصيص والمظهر..."
+                      : "حفظ التخصيص والمظهر"}
+                  </Button>
+                  <Button variant="outline" className="w-full" asChild>
+                    <Link href={`/store/${store.slug}`} target="_blank">
+                      <ExternalLink size={15} />
+                      فتح صفحة المتجر للمعاينة الكاملة
+                    </Link>
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          </form>
+        )}
+
+        {/* ============================================================
+            3. تبويب الاشتراك والتوثيق (عرض كامل + شبكتان متقابلتان)
+           ============================================================ */}
+        {tab === "subscription" && (
+          <div className="mt-6 space-y-6">
+            {/* بطاقة ملخص الاشتراك وحصة المنتجات بعرض كامل مقسّمة لعمودين */}
+            <Card className="p-6">
+              <div className="grid gap-6 lg:grid-cols-[1.05fr_1fr] lg:items-center">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-bold text-slate-400">
+                      اشتراكك الحالي
+                    </p>
+                    <h2 className="mt-1 text-2xl font-black text-slate-900">
+                      {store.planName}
+                    </h2>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${
+                          store.isExpired
+                            ? "bg-rose-50 text-rose-700"
+                            : "bg-emerald-50 text-emerald-700"
+                        }`}
+                      >
+                        {store.isExpired ? "منتهي — يلزم التجديد" : "نشط"}
+                      </span>
+                      {store.isFeaturedActive && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-black text-sky-700">
+                          <BadgeCheck size={14} />
+                          متجر موثّق
+                        </span>
+                      )}
+                      {store.subscriptionExpiresAt && (
+                        <span className="text-xs text-slate-500">
+                          تاريخ الانتهاء:{" "}
+                          {new Date(
+                            store.subscriptionExpiresAt
+                          ).toLocaleDateString("ar-YE")}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {(store.planCode === "free" || store.isExpired) && (
+                    <Button
+                      onClick={() =>
+                        setPaymentRequest({
+                          kind: "plan_upgrade",
+                          isRenewal: store.isExpired,
+                        })
+                      }
+                    >
+                      <Sparkles size={16} />
+                      {store.isExpired
+                        ? "تجديد الاشتراك (100 ر.س / سنوياً)"
+                        : "ترقية للباقة السنوية (100 ر.س)"}
+                    </Button>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-bold text-slate-700">
+                      استهلاك حصة المنتجات
+                    </span>
+                    <span className="font-black text-emerald-600">
+                      {productCount} / {store.effectiveProductLimit} منتج
+                    </span>
+                  </div>
+                  <div className="mt-2.5 h-2.5 rounded-full bg-slate-200/70">
+                    <div
+                      className={`h-full rounded-full ${
+                        progressPct >= 90 ? "bg-amber-500" : "bg-emerald-500"
+                      }`}
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <p className="mt-2.5 text-xs leading-5 text-slate-500">
+                    {store.planCode === "free"
+                      ? "الباقة المجانية محدودة بـ 10 منتجات فقط، ويمكنك الترقية للباقة المدفوعة السنوية (100 ر.س أو ما يعادله) لفتح 50 منتجاً وميزة التوثيق."
+                      : store.isExpired
+                      ? "انتهى اشتراكك: تبقى أول 50 منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد."
+                      : `تشمل الباقة 50 منتجاً أساسياً${
+                          store.extraProductSlots > 0
+                            ? ` + ${store.extraProductSlots} منتجاً إضافياً (دائمة ما دام اشتراكك نشطاً)`
+                            : ""
+                        }.`}
+                  </p>
+                </div>
+              </div>
+            </Card>
+
+            {/* شبكة من عمودين: بطاقتا اختيار نظيفتان تفتحان نافذة الدفع الموحّدة */}
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-stretch">
+              {/* بطاقة توثيق وتمييز المتجر */}
+              <Card className="flex flex-col justify-between p-6">
+                <div>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
+                        <BadgeCheck size={22} />
                       </span>
                       <div>
-                        <h3 className="text-sm font-black text-slate-900">
-                          شريط الإعلان العلوي للمتجر
+                        <h3 className="text-lg font-black text-slate-900">
+                          توثيق وتمييز المتجر
                         </h3>
-                        <p className="text-[11px] text-slate-400">
-                          شريط خفيف يظهر في أعلى صفحة متجرك لعرض خصم أو تنبيه سريع للعملاء.
+                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                          احصل على <b>شارة «متجر موثّق ✓»</b> داخل صفحة متجرك، واعرض متجرك
+                          ضمن المتاجر الموثّقة بالصفحة الرئيسية لمنصة سلتك.
                         </p>
                       </div>
                     </div>
 
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
-                      <input
-                        type="checkbox"
-                        checked={announcementEnabled}
-                        onChange={(e) => setAnnouncementEnabled(e.target.checked)}
-                        className="h-4 w-4 accent-emerald-600 cursor-pointer"
-                      />
-                      <span>{announcementEnabled ? "مُفعّل" : "مخفي"}</span>
-                    </label>
+                    {store.isFeaturedActive ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-black text-sky-700">
+                        <BadgeCheck size={14} />
+                        متجر موثّق
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">
+                        غير موثّق
+                      </span>
+                    )}
                   </div>
 
-                  <div className="mt-3">
-                    <input
-                      type="text"
-                      maxLength={160}
-                      value={announcementText}
-                      onChange={(e) => setAnnouncementText(e.target.value)}
-                      placeholder="مثال: توصيل مجاني للطلبات فوق 15,000 ر.ي 🎉"
-                      className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
-                    />
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
-                      <span>اكتب عبارة مختصرة وواضحة لجذب انتباه الزوار.</span>
-                      <span>{announcementText.length} / 160</span>
+                  {store.isFeaturedActive && (
+                    <div className="mt-4 rounded-2xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-xs font-bold text-sky-900">
+                      {store.featuredUntil ? (
+                        <>
+                          متجرك موثّق ومميز حالياً حتى تاريخ{" "}
+                          <b>
+                            {new Date(store.featuredUntil).toLocaleDateString(
+                              "ar-YE",
+                              {
+                                year: "numeric",
+                                month: "long",
+                                day: "numeric",
+                              }
+                            )}
+                          </b>
+                          . يمكنك التمديد المبكر في أي وقت وستُضاف المدة الجديدة تلقائياً.
+                        </>
+                      ) : (
+                        "متجرك موثّق ومميز حالياً بشكل مفتوح من قِبل إدارة المنصة."
+                      )}
                     </div>
-                  </div>
+                  )}
 
-                  {announcementEnabled && announcementText.trim() && (
-                    <div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
-                      <p className="bg-slate-50 px-3 py-1 text-[10px] font-bold text-slate-400">
-                        معاينة الشريط في المتجر:
-                      </p>
-                      <div
-                        className={`flex items-center justify-center gap-2 px-4 py-2 text-center text-xs font-bold text-white ${activeTheme.announcementBg}`}
+                  {canRequestFeatured && (
+                    <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => setFeaturedPeriod("monthly")}
+                        className={`rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
+                          featuredPeriod === "monthly"
+                            ? "border-sky-500 bg-sky-50/50"
+                            : "border-slate-200 bg-white hover:border-slate-300"
+                        }`}
                       >
-                        <Megaphone size={13} className="shrink-0" />
-                        <span>{announcementText.trim()}</span>
-                      </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-black text-slate-900">
+                            توثيق شهري
+                          </span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                            {featuredPricing.monthly_days} يوماً
+                          </span>
+                        </div>
+                        <p className="mt-2 text-2xl font-black text-sky-700">
+                          {featuredPricing.monthly_price_sar} ر.س
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          أو ما يعادله بالعملة المحلية
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setFeaturedPeriod("yearly")}
+                        className={`relative rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
+                          featuredPeriod === "yearly"
+                            ? "border-emerald-500 bg-emerald-50/50"
+                            : "border-slate-200 bg-white hover:border-slate-300"
+                        }`}
+                      >
+                        <span className="absolute -top-2.5 left-3 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                          الأوفر
+                        </span>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-black text-slate-900">
+                            توثيق سنوي
+                          </span>
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                            {featuredPricing.yearly_days} يوماً
+                          </span>
+                        </div>
+                        <p className="mt-2 text-2xl font-black text-emerald-700">
+                          {featuredPricing.yearly_price_sar} ر.س
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          أو ما يعادله بالعملة المحلية
+                        </p>
+                      </button>
                     </div>
                   )}
                 </div>
 
-                {/* ساعات العمل والموقع */}
-                <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
-                  <div className="flex items-center gap-2 mb-4">
-                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-amber-50 text-amber-600">
-                      <MapPin size={16} />
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">
-                        الموقع وساعات العمل (اختياري)
-                      </h3>
-                      <p className="text-[11px] text-slate-400">
-                        تظهر في واجهة المتجر والتذييل لزيادة ثقة العملاء.
-                      </p>
+                <div className="mt-5">
+                  {!canRequestFeatured ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                      <div className="flex items-start gap-2.5 text-xs font-bold text-amber-900">
+                        <Lock
+                          size={16}
+                          className="mt-0.5 shrink-0 text-amber-600"
+                        />
+                        <span>
+                          ميزة توثيق وتمييز المتجر حصرية لمشتركي{" "}
+                          <b>الباقة المدفوعة السارية</b>. قم بالترقية أو التجديد أولاً.
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() =>
+                          setPaymentRequest({
+                            kind: "plan_upgrade",
+                            isRenewal: store.isExpired,
+                          })
+                        }
+                      >
+                        <Sparkles size={14} />
+                        {store.isExpired ? "تجديد الاشتراك" : "ترقية الآن"}
+                      </Button>
                     </div>
-                  </div>
-
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="text-sm font-bold">
-                      المدينة / المحافظة
-                      <input
-                        type="text"
-                        maxLength={80}
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        placeholder="مثال: صنعاء، عدن، المكلا..."
-                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
-                      />
-                    </label>
-
-                    <label className="text-sm font-bold">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Clock size={14} className="text-slate-400" />
-                        ساعات العمل
+                  ) : (
+                    <Button
+                      type="button"
+                      className="w-full"
+                      size="lg"
+                      onClick={() =>
+                        setPaymentRequest({
+                          kind: "store_featured",
+                          period: featuredPeriod,
+                          days: selectedFeaturedDays,
+                          amountSar: selectedFeaturedPrice,
+                        })
+                      }
+                    >
+                      <BadgeCheck size={17} />
+                      <span>
+                        متابعة للدفع والتوثيق ({selectedFeaturedPrice} ر.س)
                       </span>
-                      <input
-                        type="text"
-                        maxLength={120}
-                        value={workingHours}
-                        onChange={(e) => setWorkingHours(e.target.value)}
-                        placeholder="مثال: يومياً 9:00 صباحاً - 10:00 مساءً"
-                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
-                      />
-                    </label>
-
-                    <label className="text-sm font-bold md:col-span-2">
-                      العنوان التفصيلي
-                      <input
-                        type="text"
-                        maxLength={180}
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        placeholder="مثال: شارع حدة، جوار برج..."
-                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal outline-emerald-500"
-                      />
-                    </label>
-                  </div>
+                      <ArrowLeft size={16} />
+                    </Button>
+                  )}
                 </div>
+              </Card>
 
-                {/* حسابات التواصل الاجتماعي */}
-                <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-5">
-                  <div className="flex items-center gap-2 mb-4">
-                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-sky-50 text-sky-600">
-                      <Share2 size={16} />
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">
-                        حسابات التواصل الاجتماعي (اختياري)
-                      </h3>
-                      <p className="text-[11px] text-slate-400">
-                        أدخل الرابط الكامل أو اسم المستخدم (مثل @myshop) لتظهر أيقوناتها في تذييل متجرك.
-                      </p>
+              {/* بطاقة زيادة حصة المنتجات (أو مزايا الترقية) */}
+              {canBuyExtraSlots ? (
+                <Card className="flex flex-col justify-between p-6">
+                  <div>
+                    <div className="flex items-start gap-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
+                        <PackagePlus size={22} />
+                      </span>
+                      <div>
+                        <h3 className="text-lg font-black text-slate-900">
+                          زيادة حصة المنتجات
+                        </h3>
+                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                          أضف {store.extraSlotSize} منتجات إضافية مقابل{" "}
+                          <b>{store.extraSlotPriceSar} ر.س</b> لمرة واحدة (أو ما يعادله بالعملة المحلية) — تبقى مفعّلة مع كل تجديد سنوي.
+                        </p>
+                      </div>
                     </div>
+
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50/80 p-4">
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setBundles((b) => Math.max(1, b - 1))}
+                          className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          aria-label="إنقاص حزمة"
+                        >
+                          <Minus size={16} />
+                        </button>
+                        <div className="min-w-24 text-center">
+                          <p className="text-xl font-black text-emerald-700">
+                            +{bundles * store.extraSlotSize} منتج
+                          </p>
+                          <p className="text-[11px] font-bold text-slate-400">
+                            ({bundles} {bundles === 1 ? "حزمة" : "حزم"})
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setBundles((b) => Math.min(20, b + 1))}
+                          className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          aria-label="زيادة حزمة"
+                        >
+                          <Plus size={16} />
+                        </button>
+                      </div>
+
+                      <div className="text-left">
+                        <p className="text-2xl font-black text-slate-900">
+                          {bundles * store.extraSlotPriceSar} ر.س
+                        </p>
+                        <p className="text-[11px] font-bold text-slate-500">
+                          أو ما يعادله بالعملة المحلية
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="mt-3 text-xs text-slate-500">
+                      حد متجرك بعد الإضافة سيصبح{" "}
+                      <b className="text-slate-800">
+                        {store.effectiveProductLimit +
+                          bundles * store.extraSlotSize}{" "}
+                        منتجاً
+                      </b>
+                      .
+                    </p>
                   </div>
 
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <label className="text-sm font-bold">
-                      إنستغرام (Instagram)
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={instagramUrl}
-                        onChange={(e) => setInstagramUrl(e.target.value)}
-                        placeholder="@username أو الرابط"
-                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
-                      />
-                    </label>
-
-                    <label className="text-sm font-bold">
-                      تيك توك (TikTok)
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={tiktokUrl}
-                        onChange={(e) => setTiktokUrl(e.target.value)}
-                        placeholder="@username أو الرابط"
-                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
-                      />
-                    </label>
-
-                    <label className="text-sm font-bold">
-                      فيسبوك (Facebook)
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={facebookUrl}
-                        onChange={(e) => setFacebookUrl(e.target.value)}
-                        placeholder="اسم الصفحة أو الرابط"
-                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm font-normal outline-emerald-500"
-                      />
-                    </label>
+                  <div className="mt-5">
+                    <Button
+                      type="button"
+                      className="w-full"
+                      size="lg"
+                      onClick={() =>
+                        setPaymentRequest({
+                          kind: "extra_slots",
+                          bundles,
+                          slotsAdded: bundles * store.extraSlotSize,
+                          amountSar: bundles * store.extraSlotPriceSar,
+                        })
+                      }
+                    >
+                      <PackagePlus size={17} />
+                      <span>
+                        متابعة للدفع وإضافة +{bundles * store.extraSlotSize} منتج (
+                        {bundles * store.extraSlotPriceSar} ر.س)
+                      </span>
+                      <ArrowLeft size={16} />
+                    </Button>
                   </div>
-                </div>
+                </Card>
+              ) : (
+                <Card className="flex flex-col justify-between p-6">
+                  <div>
+                    <div className="flex items-start gap-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
+                        <Sparkles size={20} />
+                      </span>
+                      <div>
+                        <h3 className="text-lg font-black text-slate-900">
+                          مزايا الباقة المدفوعة السنوية
+                        </h3>
+                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                          وسّع متجرك واحصل على طاقة استيعابية أكبر وأدوات نمو إضافية.
+                        </p>
+                      </div>
+                    </div>
 
-                <div className="md:col-span-2 pt-2">
+                    <ul className="mt-5 space-y-2.5 text-sm text-slate-600">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2
+                          size={16}
+                          className="shrink-0 text-emerald-500"
+                        />
+                        <span>حتى 50 منتجاً أساسياً بدلاً من 10 منتجات</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2
+                          size={16}
+                          className="shrink-0 text-emerald-500"
+                        />
+                        <span>
+                          إمكانية شراء حزم إضافية (+10 منتجات لمرة واحدة)
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2
+                          size={16}
+                          className="shrink-0 text-emerald-500"
+                        />
+                        <span>
+                          أهلية طلب توثيق وتمييز المتجر بشارة «متجر موثّق ✓»
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
                   <Button
-                    type="submit"
-                    disabled={savingStore || preparingLogo || preparingCover}
+                    type="button"
+                    className="mt-6 w-full"
+                    size="lg"
+                    onClick={() =>
+                      setPaymentRequest({
+                        kind: "plan_upgrade",
+                        isRenewal: store.isExpired,
+                      })
+                    }
                   >
-                    {savingStore ? "جارٍ الحفظ..." : "حفظ إعدادات المتجر"}
+                    <Sparkles size={16} />
+                    <span>
+                      {store.isExpired
+                        ? "متابعة لتجديد الاشتراك السنوي"
+                        : "متابعة للترقية للباقة السنوية"}
+                    </span>
+                    <ArrowLeft size={16} />
+                  </Button>
+                </Card>
+              )}
+            </div>
+
+            {/* سجل الإيداعات وحزم المنتجات الإضافية */}
+            {(deposits.length > 0 || addons.length > 0) && (
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
+                {deposits.length > 0 && (
+                  <Card
+                    className={`p-6 ${addons.length === 0 ? "xl:col-span-2" : ""}`}
+                  >
+                    <h3 className="font-black text-slate-900">
+                      سجل طلبات الإيداع
+                    </h3>
+                    <div className="mt-4 space-y-2.5">
+                      {deposits.map((d) => (
+                        <div
+                          key={d.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-slate-800">
+                              {d.request_type === "extra_slots"
+                                ? `زيادة +${d.requested_extra_slots} منتج`
+                                : d.request_type === "store_featured"
+                                ? `توثيق وتمييز المتجر (${
+                                    d.featured_period === "yearly"
+                                      ? "سنوي"
+                                      : "شهري"
+                                  }${
+                                    d.requested_featured_days
+                                      ? ` · ${d.requested_featured_days} يوماً`
+                                      : ""
+                                  })`
+                                : "تفعيل / تجديد الباقة السنوية"}
+                            </p>
+                            <p className="mt-0.5 text-slate-400">
+                              {new Date(d.created_at).toLocaleDateString(
+                                "ar-YE"
+                              )}{" "}
+                              · {d.amount} ر.س (أو ما يعادله بالعملة المحلية)
+                            </p>
+                            {(d.sender_name || d.sender_phone) && (
+                              <p className="mt-0.5 text-slate-500">
+                                المُودِع: {d.sender_name || "—"} (
+                                {d.sender_phone || "—"})
+                              </p>
+                            )}
+                            {d.note && (
+                              <p className="mt-1 text-slate-500">
+                                ملاحظة: {d.note}
+                              </p>
+                            )}
+                          </div>
+                          <span
+                            className={`rounded-full px-3 py-1 font-bold ${
+                              d.status === "approved"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : d.status === "rejected"
+                                ? "bg-rose-50 text-rose-700"
+                                : "bg-amber-50 text-amber-700"
+                            }`}
+                          >
+                            {d.status === "approved"
+                              ? "معتمد"
+                              : d.status === "rejected"
+                              ? "مرفوض"
+                              : "قيد المراجعة"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                )}
+
+                {addons.length > 0 && (
+                  <Card
+                    className={`p-6 ${deposits.length === 0 ? "xl:col-span-2" : ""}`}
+                  >
+                    <h3 className="font-black text-slate-900">
+                      حزم المنتجات الإضافية
+                    </h3>
+                    <div className="mt-4 space-y-2.5">
+                      {addons.map((a) => (
+                        <div
+                          key={a.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-slate-800">
+                              +{a.slots_added} منتج إضافي
+                            </p>
+                            <p className="mt-0.5 text-slate-400">
+                              {new Date(a.created_at).toLocaleDateString(
+                                "ar-YE"
+                              )}{" "}
+                              · {a.price_sar} ر.س
+                            </p>
+                          </div>
+                          <span
+                            className={`rounded-full px-3 py-1 font-bold ${
+                              a.status === "active" && store.isExpired
+                                ? "bg-amber-50 text-amber-700"
+                                : a.status === "active"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            {a.status === "active" && store.isExpired
+                              ? "مجمّدة لحين التجديد"
+                              : a.status === "active"
+                              ? "مفعّلة"
+                              : a.status === "expired"
+                              ? "منتهية"
+                              : "ملغاة"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ============================================================
+            4. تبويب الملف الشخصي (عمودان متوازنان)
+           ============================================================ */}
+        {tab === "profile" && (
+          <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+            <Card className="p-6 lg:col-span-7">
+              <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-slate-100 text-slate-700">
+                  <User size={18} />
+                </span>
+                <div>
+                  <h2 className="text-base font-black text-slate-900">
+                    بيانات الحساب الشخصي
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    البيانات المرتبطة بتسجيل دخولك وإدارة متجرك.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={saveProfile} className="mt-5 space-y-4">
+                <label className="block text-sm font-bold">
+                  الاسم الكامل
+                  <input
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 font-normal outline-emerald-500"
+                  />
+                </label>
+
+                <label className="block text-sm font-bold">
+                  البريد الإلكتروني
+                  <input
+                    disabled
+                    value={user.email}
+                    dir="ltr"
+                    className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-left font-normal text-slate-400"
+                  />
+                  <span className="mt-1 block text-xs font-normal text-slate-400">
+                    لا يمكن تعديل البريد الإلكتروني المرتبط بالحساب من هنا.
+                  </span>
+                </label>
+
+                <div className="pt-2">
+                  <Button type="submit" disabled={savingProfile}>
+                    {savingProfile ? "جارٍ الحفظ..." : "حفظ التعديلات"}
                   </Button>
                 </div>
               </form>
             </Card>
-          </div>
-        )}
 
-        {/* تبويب الاشتراك وحصة المنتجات */}
-        {tab === "subscription" && (
-          <div className="mt-6 max-w-3xl space-y-5">
-            <Card className="p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm text-slate-500">اشتراكك الحالي</p>
-                  <h2 className="mt-1 text-2xl font-black text-slate-900">
-                    {store.planName}
-                  </h2>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${
-                        store.isExpired
-                          ? "bg-rose-50 text-rose-700"
-                          : "bg-emerald-50 text-emerald-700"
-                      }`}
-                    >
-                      {store.isExpired ? "منتهي — يلزم التجديد" : "نشط"}
-                    </span>
-                    {store.subscriptionExpiresAt && (
-                      <span className="text-xs text-slate-500">
-                        تاريخ الانتهاء:{" "}
-                        {new Date(store.subscriptionExpiresAt).toLocaleDateString(
-                          "ar-YE"
-                        )}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {(store.planCode === "free" || store.isExpired) && (
-                  <Button onClick={() => setUpgradeModalOpen(true)}>
-                    <Sparkles size={16} />
-                    {store.isExpired
-                      ? "تجديد الاشتراك (100 ر.س / سنوياً)"
-                      : "ترقية للباقة السنوية (100 ر.س)"}
-                  </Button>
-                )}
-              </div>
-
-              <div className="mt-6 border-t border-slate-100 pt-5">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="font-bold text-slate-700">
-                    استهلاك حصة المنتجات
-                  </span>
-                  <span className="font-black text-emerald-600">
-                    {productCount} / {store.effectiveProductLimit} منتج
-                  </span>
-                </div>
-                <div className="mt-2 h-2.5 rounded-full bg-slate-100">
-                  <div
-                    className={`h-full rounded-full ${
-                      progressPct >= 90 ? "bg-amber-500" : "bg-emerald-500"
-                    }`}
-                    style={{ width: `${progressPct}%` }}
+            <Card className="p-6 lg:col-span-5">
+              <div className="flex items-center gap-3">
+                {activeLogoPreview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={activeLogoPreview}
+                    alt={store.name}
+                    className="h-14 w-14 rounded-2xl object-cover ring-1 ring-slate-200"
                   />
-                </div>
-                <p className="mt-2 text-xs text-slate-500">
-                  {store.planCode === "free"
-                    ? "الباقة المجانية محدودة بـ 10 منتجات فقط، ولا يمكن الزيادة إلا بالاشتراك في الباقة المدفوعة السنوية (100 ر.س أو ما يعادله بالعملة المحلية)."
-                    : store.isExpired
-                    ? "انتهى اشتراكك: تبقى أول 50 منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد (وتعود حزمك الإضافية تلقائياً فور التجديد)."
-                    : `تشمل الباقة 50 منتجاً أساسياً${
-                        store.extraProductSlots > 0
-                          ? ` + ${store.extraProductSlots} منتجاً إضافياً (دائمة ما دام اشتراكك نشطاً)`
-                          : ""
-                      }.`}
-                </p>
-              </div>
-            </Card>
-
-            {/* توثيق وتمييز المتجر (حصرية لمشتركي الباقة المدفوعة) */}
-            <Card className="p-6">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
-                    <BadgeCheck size={22} />
-                  </span>
-                  <div>
-                    <h3 className="text-lg font-black text-slate-900">
-                      توثيق وتمييز المتجر
-                    </h3>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">
-                      احصل على <b>شارة «متجر موثّق ✓»</b> داخل صفحة متجرك، واعرض متجرك في
-                      الشريط المتحرك للمتاجر الموثّقة بالصفحة الرئيسية لمنصة سلتك.
-                    </p>
-                  </div>
-                </div>
-
-                {store.isFeaturedActive ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-black text-sky-700">
-                    <BadgeCheck size={14} />
-                    متجر موثّق
-                  </span>
                 ) : (
-                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">
-                    غير موثّق
+                  <span
+                    className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-xl font-black text-white ${activeTheme.avatarBg}`}
+                  >
+                    {storeInitial}
                   </span>
                 )}
+                <div className="min-w-0">
+                  <p className="truncate text-base font-black text-slate-900">
+                    {store.name}
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    {store.category} · {store.planName}
+                  </p>
+                </div>
               </div>
 
-              {store.isFeaturedActive && (
-                <div className="mt-4 rounded-2xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-xs font-bold text-sky-900">
-                  {store.featuredUntil ? (
-                    <>
-                      متجرك موثّق ومميز حالياً حتى تاريخ{" "}
-                      <b>
-                        {new Date(store.featuredUntil).toLocaleDateString("ar-YE", {
-                          year: "numeric",
-                          month: "long",
-                          day: "numeric",
-                        })}
-                      </b>
-                      . يمكنك التمديد المبكر في أي وقت وستُضاف المدة الجديدة تلقائياً.
-                    </>
-                  ) : (
-                    "متجرك موثّق ومميز حالياً بشكل مفتوح من قِبل إدارة المنصة."
-                  )}
+              <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-4 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">حالة المتجر</span>
+                  <span className="font-black text-emerald-700">
+                    {store.status === "active"
+                      ? "نشط ومفتوح"
+                      : store.status === "suspended"
+                      ? "موقوف مؤقتاً"
+                      : "غير نشط"}
+                  </span>
                 </div>
-              )}
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">حالة التوثيق</span>
+                  <span className="font-black text-slate-800">
+                    {store.isFeaturedActive ? "متجر موثّق ✓" : "غير موثّق"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">اللون الرئيسي</span>
+                  <span className="inline-flex items-center gap-1.5 font-black text-slate-800">
+                    <span
+                      className={`h-3 w-3 rounded-full ${activeTheme.swatch}`}
+                    />
+                    {activeTheme.label}
+                  </span>
+                </div>
+              </div>
 
-              {!canRequestFeatured ? (
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
-                  <div className="flex items-start gap-2.5 text-xs font-bold text-amber-900">
-                    <Lock size={16} className="mt-0.5 shrink-0 text-amber-600" />
-                    <span>
-                      ميزة توثيق وتمييز المتجر حصرية لمشتركي <b>الباقة المدفوعة السارية</b>. قم
-                      بالترقية أو التجديد أولاً للاستفادة منها.
-                    </span>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => setUpgradeModalOpen(true)}
-                  >
-                    <Sparkles size={14} />
-                    {store.isExpired ? "تجديد الاشتراك" : "ترقية للباقة السنوية"}
-                  </Button>
-                </div>
-              ) : (
-                <form
-                  onSubmit={submitFeaturedRequest}
-                  className="mt-5 space-y-4 border-t border-slate-100 pt-5"
+              <div className="mt-5 grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setTab("store")}
                 >
-                  {/* اختيار المدة (شهري / سنوي) */}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => setFeaturedPeriod("monthly")}
-                      className={`rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
-                        featuredPeriod === "monthly"
-                          ? "border-sky-500 bg-sky-50/50"
-                          : "border-slate-200 bg-white hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-black text-slate-900">
-                          توثيق شهري
-                        </span>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                          {featuredPricing.monthly_days} يوماً
-                        </span>
-                      </div>
-                      <p className="mt-2 text-2xl font-black text-sky-700">
-                        {featuredPricing.monthly_price_sar} ر.س
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        أو ما يعادله بالعملة المحلية
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFeaturedPeriod("yearly")}
-                      className={`relative rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
-                        featuredPeriod === "yearly"
-                          ? "border-emerald-500 bg-emerald-50/50"
-                          : "border-slate-200 bg-white hover:border-slate-300"
-                      }`}
-                    >
-                      <span className="absolute -top-2.5 left-3 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black text-white">
-                        الأوفر
-                      </span>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-black text-slate-900">
-                          توثيق سنوي
-                        </span>
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                          {featuredPricing.yearly_days} يوماً
-                        </span>
-                      </div>
-                      <p className="mt-2 text-2xl font-black text-emerald-700">
-                        {featuredPricing.yearly_price_sar} ر.س
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        أو ما يعادله بالعملة المحلية
-                      </p>
-                    </button>
-                  </div>
-
-                  <PaymentAccountsBox amountSar={selectedFeaturedPrice} />
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs font-bold text-slate-700">
-                      اسم المُودِع / صاحب الحوالة
-                      <input
-                        type="text"
-                        required
-                        value={featuredSenderName}
-                        onChange={(e) => setFeaturedSenderName(e.target.value)}
-                        placeholder="الاسم الثلاثي كما في السند"
-                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
-                      />
-                    </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      رقم الهاتف / المحفظة
-                      <input
-                        type="tel"
-                        required
-                        dir="ltr"
-                        value={featuredSenderPhone}
-                        onChange={(e) => setFeaturedSenderPhone(e.target.value)}
-                        placeholder="777000000"
-                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm outline-emerald-500"
-                      />
-                    </label>
-                  </div>
-
-                  <div>
-                    <label
-                      className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-200 p-4 text-center text-sm font-bold text-slate-500 hover:border-sky-400 hover:bg-sky-50/30 transition ${
-                        preparingFeaturedReceipt
-                          ? "pointer-events-none opacity-70"
-                          : ""
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 max-w-full">
-                        {preparingFeaturedReceipt ? (
-                          <Loader2
-                            size={17}
-                            className="animate-spin text-sky-600"
-                          />
-                        ) : (
-                          <Upload size={17} className="shrink-0" />
-                        )}
-                        <span className="truncate">
-                          {preparingFeaturedReceipt
-                            ? "جارٍ تجهيز وضغط الملف..."
-                            : featuredReceiptFile
-                            ? `${featuredReceiptFile.name} (${formatFileSize(
-                                featuredReceiptFile.size
-                              )})`
-                            : "ارفع صورة أو PDF لسند إيداع التوثيق"}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-normal text-slate-400">
-                        الحد الأقصى 1 ميجابايت (يتم ضغط الصور الكبيرة تلقائياً)
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,.pdf"
-                        disabled={preparingFeaturedReceipt || sendingFeatured}
-                        className="hidden"
-                        onChange={handleFeaturedReceiptSelect}
-                      />
-                    </label>
-                    {featuredReceiptNote && (
-                      <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
-                        {featuredReceiptNote}
-                      </p>
-                    )}
-                  </div>
-
-                  <Button
-                    type="submit"
-                    className="w-full"
-                    disabled={sendingFeatured || preparingFeaturedReceipt}
-                  >
-                    <BadgeCheck size={17} />
-                    {sendingFeatured
-                      ? "جارٍ إرسال طلب التوثيق..."
-                      : `إرسال طلب توثيق المتجر (${
-                          featuredPeriod === "yearly" ? "سنوي" : "شهري"
-                        } · ${selectedFeaturedDays} يوماً — ${selectedFeaturedPrice} ر.س)`}
-                  </Button>
-                </form>
-              )}
+                  <Store size={14} />
+                  بيانات المتجر
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setTab("appearance")}
+                >
+                  <Palette size={14} />
+                  تخصيص المظهر
+                </Button>
+              </div>
             </Card>
-
-            {/* زيادة عدد المنتجات للمشتركين في الباقة المدفوعة */}
-            {canBuyExtraSlots && (
-              <Card className="p-6">
-                <h3 className="text-lg font-black text-slate-900">
-                  زيادة حصة المنتجات
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  أضف {store.extraSlotSize} منتجات إضافية مقابل{" "}
-                  <b>{store.extraSlotPriceSar} ر.س</b> لمرة واحدة (أو ما يعادله بالعملة المحلية) لكل حزمة — تبقى مفعّلة مع كل تجديد سنوي.
-                </p>
-
-                <form onSubmit={submitExtraSlotsRequest} className="mt-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-slate-50 p-4">
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setBundles((b) => Math.max(1, b - 1))}
-                        className="grid h-9 w-9 place-items-center rounded-xl border bg-white text-slate-700 hover:bg-slate-100 cursor-pointer"
-                      >
-                        <Minus size={16} />
-                      </button>
-                      <div className="text-center">
-                        <p className="text-lg font-black text-emerald-700">
-                          +{bundles * store.extraSlotSize} منتج
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          ({bundles} {bundles === 1 ? "حزمة" : "حزم"})
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setBundles((b) => Math.min(20, b + 1))}
-                        className="grid h-9 w-9 place-items-center rounded-xl border bg-white text-slate-700 hover:bg-slate-100 cursor-pointer"
-                      >
-                        <Plus size={16} />
-                      </button>
-                    </div>
-
-                    <div className="text-left">
-                      <p className="text-xl font-black text-slate-900">
-                        {bundles * store.extraSlotPriceSar} ر.س
-                      </p>
-                      <p className="text-[11px] font-bold text-slate-500">
-                        أو ما يعادله بالعملة المحلية
-                      </p>
-                    </div>
-                  </div>
-
-                  <PaymentAccountsBox amountSar={bundles * store.extraSlotPriceSar} />
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs font-bold text-slate-700">
-                      اسم المُودِع / صاحب الحوالة
-                      <input
-                        type="text"
-                        required
-                        value={slotSenderName}
-                        onChange={(e) => setSlotSenderName(e.target.value)}
-                        placeholder="الاسم الثلاثي كما في السند"
-                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
-                      />
-                    </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      رقم الهاتف / المحفظة
-                      <input
-                        type="tel"
-                        required
-                        dir="ltr"
-                        value={slotSenderPhone}
-                        onChange={(e) => setSlotSenderPhone(e.target.value)}
-                        placeholder="777000000"
-                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm outline-emerald-500"
-                      />
-                    </label>
-                  </div>
-
-                  <div>
-                    <label
-                      className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-200 p-4 text-center text-sm font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
-                        preparingReceipt ? "pointer-events-none opacity-70" : ""
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 max-w-full">
-                        {preparingReceipt ? (
-                          <Loader2
-                            size={17}
-                            className="animate-spin text-emerald-600"
-                          />
-                        ) : (
-                          <Upload size={17} className="shrink-0" />
-                        )}
-                        <span className="truncate">
-                          {preparingReceipt
-                            ? "جارٍ تجهيز وضغط الملف..."
-                            : receiptFile
-                            ? `${receiptFile.name} (${formatFileSize(
-                                receiptFile.size
-                              )})`
-                            : "ارفع صورة أو PDF لسند الإيداع"}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-normal text-slate-400">
-                        الحد الأقصى 1 ميجابايت (يتم ضغط الصور الكبيرة تلقائياً)
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,.pdf"
-                        disabled={preparingReceipt || sendingSlots}
-                        className="hidden"
-                        onChange={handleSlotReceiptSelect}
-                      />
-                    </label>
-                    {receiptNote && (
-                      <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
-                        {receiptNote}
-                      </p>
-                    )}
-                  </div>
-
-                  <Button
-                    type="submit"
-                    className="w-full"
-                    disabled={sendingSlots || preparingReceipt}
-                  >
-                    {sendingSlots
-                      ? "جارٍ إرسال الطلب..."
-                      : `إرسال سند إضافة +${bundles * store.extraSlotSize} منتج للمراجعة`}
-                  </Button>
-                </form>
-              </Card>
-            )}
-
-            {/* سجل حزم المنتجات الإضافية المفعلة */}
-            {addons.length > 0 && (
-              <Card className="p-6">
-                <h3 className="font-black text-slate-900">
-                  حزم المنتجات الإضافية
-                </h3>
-                <div className="mt-4 space-y-2.5">
-                  {addons.map((a) => (
-                    <div
-                      key={a.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-slate-800">
-                          +{a.slots_added} منتج إضافي
-                        </p>
-                        <p className="mt-0.5 text-slate-400">
-                          {new Date(a.created_at).toLocaleDateString("ar-YE")} ·{" "}
-                          {a.price_sar} ر.س
-                        </p>
-                      </div>
-                      <span
-                        className={`rounded-full px-3 py-1 font-bold ${
-                          a.status === "active" && store.isExpired
-                            ? "bg-amber-50 text-amber-700"
-                            : a.status === "active"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-slate-100 text-slate-500"
-                        }`}
-                      >
-                        {a.status === "active" && store.isExpired
-                          ? "مجمّدة لحين التجديد"
-                          : a.status === "active"
-                          ? "مفعّلة"
-                          : a.status === "expired"
-                          ? "منتهية"
-                          : "ملغاة"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            )}
-
-            {/* سجل طلبات الإيداع */}
-            {deposits.length > 0 && (
-              <Card className="p-6">
-                <h3 className="font-black text-slate-900">سجل طلبات الإيداع</h3>
-                <div className="mt-4 space-y-2.5">
-                  {deposits.map((d) => (
-                    <div
-                      key={d.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-slate-800">
-                          {d.request_type === "extra_slots"
-                            ? `زيادة +${d.requested_extra_slots} منتج`
-                            : d.request_type === "store_featured"
-                            ? `توثيق وتمييز المتجر (${
-                                d.featured_period === "yearly" ? "سنوي" : "شهري"
-                              }${
-                                d.requested_featured_days
-                                  ? ` · ${d.requested_featured_days} يوماً`
-                                  : ""
-                              })`
-                            : "تفعيل / تجديد الباقة السنوية"}
-                        </p>
-                        <p className="mt-0.5 text-slate-400">
-                          {new Date(d.created_at).toLocaleDateString("ar-YE")} ·{" "}
-                          {d.amount} ر.س (أو ما يعادله بالعملة المحلية)
-                        </p>
-                        {(d.sender_name || d.sender_phone) && (
-                          <p className="mt-0.5 text-slate-500">
-                            المُودِع: {d.sender_name || "—"} ({d.sender_phone || "—"})
-                          </p>
-                        )}
-                        {d.note && (
-                          <p className="mt-1 text-slate-500">ملاحظة: {d.note}</p>
-                        )}
-                      </div>
-                      <span
-                        className={`rounded-full px-3 py-1 font-bold ${
-                          d.status === "approved"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : d.status === "rejected"
-                            ? "bg-rose-50 text-rose-700"
-                            : "bg-amber-50 text-amber-700"
-                        }`}
-                      >
-                        {d.status === "approved"
-                          ? "معتمد"
-                          : d.status === "rejected"
-                          ? "مرفوض"
-                          : "قيد المراجعة"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            )}
           </div>
-        )}
-
-        {/* تبويب الملف الشخصي */}
-        {tab === "profile" && (
-          <Card className="mt-6 max-w-2xl p-6">
-            <h2 className="font-black">بيانات الحساب</h2>
-            <form onSubmit={saveProfile}>
-              <label className="mt-6 block text-sm font-bold">
-                الاسم الكامل
-                <input
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 outline-emerald-500"
-                />
-              </label>
-              <label className="mt-4 block text-sm font-bold">
-                البريد الإلكتروني
-                <input
-                  disabled
-                  value={user.email}
-                  dir="ltr"
-                  className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-left text-slate-400"
-                />
-              </label>
-              <p className="mt-2 text-xs text-slate-400">
-                لا يمكن تعديل البريد الإلكتروني من هنا.
-              </p>
-              <Button type="submit" disabled={savingProfile} className="mt-6">
-                {savingProfile ? "جارٍ الحفظ..." : "حفظ التعديلات"}
-              </Button>
-            </form>
-          </Card>
         )}
       </div>
 
-      <UpgradePlanModal
-        isOpen={upgradeModalOpen}
-        onClose={() => setUpgradeModalOpen(false)}
+      <UnifiedDepositModal
+        request={paymentRequest}
+        onClose={() => setPaymentRequest(null)}
         userId={user.id}
         storeId={store.id}
-        isRenewal={store.isExpired}
         defaultSenderName={user.fullName}
         defaultSenderPhone={store.whatsapp}
         onSuccess={(created) => {
