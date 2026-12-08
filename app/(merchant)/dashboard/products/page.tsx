@@ -8,11 +8,22 @@ import { Card } from "@/components/ui/card";
 import ProductFormModal, {
   type ProductFormData,
 } from "@/components/products/ProductModal";
+import { InventoryLogsModal } from "@/components/products/InventoryLogsModal";
 import ConfirmationModal from "@/components/ui/confirmation";
 import { Toast, type ToastMessage } from "@/components/ui/toast";
 import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 import { Button } from "@/components/ui/button";
-import { Eye, Images, Lock, Package, Plus, Search, Trash2, Edit3 } from "lucide-react";
+import {
+  Eye,
+  History,
+  Images,
+  Lock,
+  Package,
+  Plus,
+  Search,
+  Trash2,
+  Edit3,
+} from "lucide-react";
 import { useMerchantStore } from "@/components/dashboard/store-context";
 import {
   formatPrice,
@@ -91,6 +102,7 @@ export default function ProductsPage() {
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [isReadOnlyModal, setIsReadOnlyModal] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isLogsModalOpen, setIsLogsModalOpen] = useState(false);
   const [isRenewalDialogOpen, setIsRenewalDialogOpen] = useState(false);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
 
@@ -382,28 +394,39 @@ export default function ProductsPage() {
       <div className="p-5 pb-24 md:p-9">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-black">المنتجات</h1>
+            <h1 className="text-3xl font-black">المخزون</h1>
             <p className="mt-2 text-sm text-slate-500">
-              أدر كتالوج متجرك ({products.length} / {store.effectiveProductLimit} منتج).
+              أدر أصناف وكميات مخزون متجرك ({products.length} / {store.effectiveProductLimit} منتج).
             </p>
           </div>
 
-          <Button
-            onClick={handleOpenAddModal}
-            variant={store.isExpired || atProductLimit ? "outline" : "default"}
-            className={
-              store.isExpired || atProductLimit
-                ? "border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100"
-                : ""
-            }
-          >
-            {store.isExpired || atProductLimit ? (
-              <Lock size={16} />
-            ) : (
-              <Plus size={18} />
-            )}
-            إضافة منتج
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsLogsModalOpen(true)}
+            >
+              <History size={16} />
+              سجل المخزون (صادر / وارد)
+            </Button>
+
+            <Button
+              onClick={handleOpenAddModal}
+              variant={store.isExpired || atProductLimit ? "outline" : "default"}
+              className={
+                store.isExpired || atProductLimit
+                  ? "border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100"
+                  : ""
+              }
+            >
+              {store.isExpired || atProductLimit ? (
+                <Lock size={16} />
+              ) : (
+                <Plus size={18} />
+              )}
+              إضافة منتج
+            </Button>
+          </div>
         </div>
 
         {atProductLimit && (
@@ -615,6 +638,13 @@ export default function ProductsPage() {
           allowCurrencySelect={isUnspecifiedCurrency(store.currency)}
           defaultCurrency={resolveProductCurrency(store.currency)}
           error={modalError}
+        />
+
+        <InventoryLogsModal
+          isOpen={isLogsModalOpen}
+          onClose={() => setIsLogsModalOpen(false)}
+          storeId={store.id}
+          storeTimezone={store.timezone}
         />
 
         <ConfirmationModal

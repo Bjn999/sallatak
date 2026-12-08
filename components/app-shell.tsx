@@ -24,7 +24,7 @@ import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 
 const navigation = [
   ["/dashboard", "الرئيسية", BarChart3],
-  ["/dashboard/products", "المنتجات", Package],
+  ["/dashboard/products", "المخزون", Package],
   ["/dashboard/orders", "الطلبات", ClipboardList],
   ["/dashboard/customers", "العملاء", Users],
   ["/dashboard/settings", "الإعدادات", Settings],

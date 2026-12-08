@@ -2,7 +2,7 @@
 -- Sallatak (سلتك) — Complete Fresh-Install Database Schema (v1.0)
 -- Includes all tables, indexes, RLS policies, storage bucket & policies,
 -- security triggers, seed data, and all Public/Merchant/Admin RPC functions
--- consolidated cleanly up to Update #014.
+-- consolidated cleanly up to Update #015.
 --
 -- Usage for a brand-new Supabase project:
 --   1. Copy & run this ENTIRE file ONCE in Supabase SQL Editor.
@@ -283,6 +283,44 @@ create table if not exists public.order_returns (
 create index if not exists order_returns_order_id_idx on public.order_returns (order_id);
 create index if not exists order_returns_store_id_idx on public.order_returns (store_id);
 
+-- 3.11b Inventory Logs (IN / OUT stock movements)
+create table if not exists public.inventory_logs (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  product_id uuid references public.products(id) on delete set null,
+  product_name text not null,
+  movement_type text not null check (movement_type in ('in', 'out')),
+  reason text not null check (
+    reason in (
+      'initial_stock',
+      'manual_restock',
+      'manual_deduct',
+      'product_deleted',
+      'order_sale',
+      'order_cancel_restock',
+      'order_edit_deduct',
+      'order_edit_restock',
+      'order_return_restock'
+    )
+  ),
+  quantity int not null check (quantity > 0),
+  stock_before int not null,
+  stock_after int not null,
+  order_id uuid references public.orders(id) on delete set null,
+  order_code text,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists inventory_logs_store_created_idx
+  on public.inventory_logs (store_id, created_at desc);
+
+create index if not exists inventory_logs_store_type_created_idx
+  on public.inventory_logs (store_id, movement_type, created_at desc);
+
+create index if not exists inventory_logs_product_id_idx
+  on public.inventory_logs (product_id);
+
 -- 3.12 Contact Messages
 create table if not exists public.contact_messages (
   id uuid primary key default gen_random_uuid(),
@@ -461,6 +499,7 @@ alter table public.products enable row level security;
 alter table public.customers enable row level security;
 alter table public.orders enable row level security;
 alter table public.order_returns enable row level security;
+alter table public.inventory_logs enable row level security;
 alter table public.deposit_requests enable row level security;
 alter table public.contact_messages enable row level security;
 alter table public.admin_audit_logs enable row level security;
@@ -600,6 +639,17 @@ create policy "public read platform settings" on public.platform_settings
 drop policy if exists "admins manage platform settings" on public.platform_settings;
 create policy "admins manage platform settings" on public.platform_settings
   for all using (public.is_admin()) with check (public.is_admin());
+
+-- Inventory Logs
+drop policy if exists "owners view inventory logs" on public.inventory_logs;
+create policy "owners view inventory logs" on public.inventory_logs
+  for select to authenticated
+  using (exists (select 1 from public.stores s where s.id = store_id and s.owner_id = auth.uid()));
+
+drop policy if exists "admins view all inventory logs" on public.inventory_logs;
+create policy "admins view all inventory logs" on public.inventory_logs
+  for select to authenticated
+  using (public.is_admin());
 
 -- ============================================================================
 -- 6. TRIGGERS & SECURITY GUARDS
@@ -779,6 +829,117 @@ drop trigger if exists trg_guard_product_mutations on public.products;
 create trigger trg_guard_product_mutations
 before insert or update or delete on public.products
 for each row execute procedure public.guard_product_mutations();
+
+-- 6.5b Auto-log all IN / OUT stock movements on products
+create or replace function public.trg_fn_log_product_stock_movement()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_cfg_reason text;
+  v_cfg_order_id_text text;
+  v_cfg_order_id uuid;
+  v_cfg_order_code text;
+  v_cfg_note text;
+  v_diff int;
+  v_reason text;
+  v_is_order_event boolean := false;
+begin
+  if tg_op = 'INSERT' then
+    if coalesce(new.stock, 0) > 0 then
+      insert into public.inventory_logs (
+        store_id, product_id, product_name, movement_type, reason,
+        quantity, stock_before, stock_after
+      ) values (
+        new.store_id, new.id, new.name, 'in', 'initial_stock',
+        new.stock, 0, new.stock
+      );
+    end if;
+    return new;
+  end if;
+
+  if tg_op = 'DELETE' then
+    if coalesce(old.stock, 0) > 0
+       and exists (select 1 from public.stores s where s.id = old.store_id) then
+      insert into public.inventory_logs (
+        store_id, product_id, product_name, movement_type, reason,
+        quantity, stock_before, stock_after
+      ) values (
+        old.store_id, null, old.name, 'out', 'product_deleted',
+        old.stock, old.stock, 0
+      );
+    end if;
+    return old;
+  end if;
+
+  if new.stock is not distinct from old.stock then
+    return new;
+  end if;
+
+  v_diff := coalesce(new.stock, 0) - coalesce(old.stock, 0);
+  v_cfg_reason := nullif(trim(coalesce(current_setting('dukany.stock_log_reason', true), '')), '');
+  v_cfg_order_id_text := nullif(trim(coalesce(current_setting('dukany.stock_log_order_id', true), '')), '');
+  v_cfg_order_code := nullif(trim(coalesce(current_setting('dukany.stock_log_order_code', true), '')), '');
+  v_cfg_note := nullif(trim(coalesce(current_setting('dukany.stock_log_note', true), '')), '');
+
+  if v_cfg_order_id_text is not null then
+    begin
+      v_cfg_order_id := v_cfg_order_id_text::uuid;
+    exception when others then
+      v_cfg_order_id := null;
+    end;
+  end if;
+
+  if v_diff > 0 then
+    if v_cfg_reason in ('order_cancel_restock', 'order_edit_restock', 'order_return_restock') then
+      v_reason := v_cfg_reason;
+      v_is_order_event := true;
+    else
+      v_reason := 'manual_restock';
+    end if;
+
+    insert into public.inventory_logs (
+      store_id, product_id, product_name, movement_type, reason,
+      quantity, stock_before, stock_after,
+      order_id, order_code, note
+    ) values (
+      new.store_id, new.id, new.name, 'in', v_reason,
+      v_diff, coalesce(old.stock, 0), coalesce(new.stock, 0),
+      case when v_is_order_event then v_cfg_order_id else null end,
+      case when v_is_order_event then v_cfg_order_code else null end,
+      case when v_is_order_event then v_cfg_note else null end
+    );
+  elsif v_diff < 0 then
+    if v_cfg_reason in ('order_sale', 'order_edit_deduct') then
+      v_reason := v_cfg_reason;
+      v_is_order_event := true;
+    else
+      v_reason := 'manual_deduct';
+    end if;
+
+    insert into public.inventory_logs (
+      store_id, product_id, product_name, movement_type, reason,
+      quantity, stock_before, stock_after,
+      order_id, order_code, note
+    ) values (
+      new.store_id, new.id, new.name, 'out', v_reason,
+      abs(v_diff), coalesce(old.stock, 0), coalesce(new.stock, 0),
+      case when v_is_order_event then v_cfg_order_id else null end,
+      case when v_is_order_event then v_cfg_order_code else null end,
+      case when v_is_order_event then v_cfg_note else null end
+    );
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_log_product_stock_movement on public.products;
+create trigger trg_log_product_stock_movement
+after insert or update of stock or delete on public.products
+for each row execute procedure public.trg_fn_log_product_stock_movement();
 
 -- 6.6 Always normalize customers.phone on INSERT/UPDATE
 create or replace function public.trg_fn_normalize_customer_phone()
@@ -1348,6 +1509,10 @@ begin
   if v_order.status = 'new' and p_new_status = 'processing' then
     perform set_config('dukany.bypass_product_guard', 'on', true);
     perform set_config('dukany.order_transition', 'on', true);
+    perform set_config('dukany.stock_log_reason', 'order_sale', true);
+    perform set_config('dukany.stock_log_order_id', v_order.id::text, true);
+    perform set_config('dukany.stock_log_order_code', '#' || upper(substr(replace(v_order.id::text, '-', ''), 1, 6)), true);
+    perform set_config('dukany.stock_log_note', '', true);
 
     for v_item in select * from jsonb_array_elements(coalesce(v_order.items, '[]'::jsonb)) loop
       v_prod_id := coalesce((v_item->>'product_id')::uuid, (v_item->>'id')::uuid);
@@ -1374,6 +1539,8 @@ begin
       end if;
     end loop;
 
+    perform set_config('dukany.stock_log_reason', '', true);
+
     update public.orders
     set status = 'processing', stock_deducted = true
     where id = v_order.id;
@@ -1396,6 +1563,11 @@ begin
     perform set_config('dukany.order_transition', 'on', true);
 
     if v_order.stock_deducted then
+      perform set_config('dukany.stock_log_reason', 'order_cancel_restock', true);
+      perform set_config('dukany.stock_log_order_id', v_order.id::text, true);
+      perform set_config('dukany.stock_log_order_code', '#' || upper(substr(replace(v_order.id::text, '-', ''), 1, 6)), true);
+      perform set_config('dukany.stock_log_note', '', true);
+
       for v_item in select * from jsonb_array_elements(coalesce(v_order.items, '[]'::jsonb)) loop
         v_prod_id := coalesce((v_item->>'product_id')::uuid, (v_item->>'id')::uuid);
         v_qty := coalesce((v_item->>'quantity')::int, 0);
@@ -1406,6 +1578,8 @@ begin
           where id = v_prod_id and store_id = v_order.store_id;
         end if;
       end loop;
+
+      perform set_config('dukany.stock_log_reason', '', true);
     end if;
 
     update public.orders
@@ -1513,6 +1687,9 @@ begin
 
   if v_order.status = 'processing' and v_order.stock_deducted then
     perform set_config('dukany.bypass_product_guard', 'on', true);
+    perform set_config('dukany.stock_log_order_id', v_order.id::text, true);
+    perform set_config('dukany.stock_log_order_code', '#' || upper(substr(replace(v_order.id::text, '-', ''), 1, 6)), true);
+    perform set_config('dukany.stock_log_note', '', true);
 
     for v_all_pid in
       select distinct k
@@ -1543,15 +1720,19 @@ begin
             v_product.name, v_product.stock, v_delta;
         end if;
 
+        perform set_config('dukany.stock_log_reason', 'order_edit_deduct', true);
         update public.products
         set stock = stock - v_delta
         where id = v_product.id;
       elsif v_delta < 0 then
+        perform set_config('dukany.stock_log_reason', 'order_edit_restock', true);
         update public.products
         set stock = stock + abs(v_delta)
         where id = v_all_pid::uuid and store_id = v_order.store_id;
       end if;
     end loop;
+
+    perform set_config('dukany.stock_log_reason', '', true);
   end if;
 
   for v_all_pid in select jsonb_object_keys(v_new_map) loop
@@ -1700,6 +1881,10 @@ begin
 
   if coalesce(p_restock, true) then
     perform set_config('dukany.bypass_product_guard', 'on', true);
+    perform set_config('dukany.stock_log_reason', 'order_return_restock', true);
+    perform set_config('dukany.stock_log_order_id', v_order.id::text, true);
+    perform set_config('dukany.stock_log_order_code', '#' || upper(substr(replace(v_order.id::text, '-', ''), 1, 6)), true);
+    perform set_config('dukany.stock_log_note', coalesce(trim(p_reason), ''), true);
   end if;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
@@ -1753,6 +1938,10 @@ begin
       where id = v_pid::uuid and store_id = v_order.store_id;
     end if;
   end loop;
+
+  if coalesce(p_restock, true) then
+    perform set_config('dukany.stock_log_reason', '', true);
+  end if;
 
   insert into public.order_returns (order_id, store_id, items, total, restocked, reason)
   values (

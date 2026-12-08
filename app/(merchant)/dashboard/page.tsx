@@ -196,7 +196,7 @@ export default function DashboardOverviewPage() {
       sub: "بانتظار التجهيز",
     },
     {
-      label: "المنتجات",
+      label: "المخزون",
       value: `${totalProducts} / ${store.effectiveProductLimit}`,
       Icon: Package,
       sub: lowStock > 0 ? `${lowStock} مخزونها منخفض أو منتهٍ` : "المخزون بحالة جيدة",
@@ -219,7 +219,7 @@ export default function DashboardOverviewPage() {
           </div>
           <Button asChild>
             <Link href="/dashboard/products">
-              <Plus size={18} /> إدارة المنتجات
+              <Plus size={18} /> إدارة المخزون
             </Link>
           </Button>
         </div>
