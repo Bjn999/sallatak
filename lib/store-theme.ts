@@ -9,6 +9,9 @@ export type StoreThemeKey =
 export interface StoreThemePalette {
   key: StoreThemeKey;
   label: string;
+  hexPrimary: string;
+  hexDark: string;
+  hexSoft: string;
   swatch: string;
   swatchRing: string;
   announcementBg: string;
@@ -40,6 +43,9 @@ export const STORE_THEMES: Record<StoreThemeKey, StoreThemePalette> = {
   emerald: {
     key: "emerald",
     label: "زمردي",
+    hexPrimary: "#059669",
+    hexDark: "#064e3b",
+    hexSoft: "#ecfdf5",
     swatch: "bg-emerald-600",
     swatchRing: "ring-emerald-500",
     announcementBg: "bg-emerald-700",
@@ -68,6 +74,9 @@ export const STORE_THEMES: Record<StoreThemeKey, StoreThemePalette> = {
   navy: {
     key: "navy",
     label: "كحلي",
+    hexPrimary: "#1e40af",
+    hexDark: "#172554",
+    hexSoft: "#eff6ff",
     swatch: "bg-blue-900",
     swatchRing: "ring-blue-700",
     announcementBg: "bg-blue-950",
@@ -96,6 +105,9 @@ export const STORE_THEMES: Record<StoreThemeKey, StoreThemePalette> = {
   burgundy: {
     key: "burgundy",
     label: "عنابي",
+    hexPrimary: "#9f1239",
+    hexDark: "#4c0519",
+    hexSoft: "#fff1f2",
     swatch: "bg-rose-800",
     swatchRing: "ring-rose-700",
     announcementBg: "bg-rose-900",
@@ -124,6 +136,9 @@ export const STORE_THEMES: Record<StoreThemeKey, StoreThemePalette> = {
   gold: {
     key: "gold",
     label: "ذهبي",
+    hexPrimary: "#d97706",
+    hexDark: "#451a03",
+    hexSoft: "#fffbeb",
     swatch: "bg-amber-600",
     swatchRing: "ring-amber-500",
     announcementBg: "bg-amber-700",
@@ -152,6 +167,9 @@ export const STORE_THEMES: Record<StoreThemeKey, StoreThemePalette> = {
   violet: {
     key: "violet",
     label: "بنفسجي",
+    hexPrimary: "#6d28d9",
+    hexDark: "#2e1065",
+    hexSoft: "#f5f3ff",
     swatch: "bg-violet-700",
     swatchRing: "ring-violet-600",
     announcementBg: "bg-violet-800",
@@ -180,6 +198,9 @@ export const STORE_THEMES: Record<StoreThemeKey, StoreThemePalette> = {
   slate: {
     key: "slate",
     label: "فحمي",
+    hexPrimary: "#1e293b",
+    hexDark: "#0f172a",
+    hexSoft: "#f1f5f9",
     swatch: "bg-slate-800",
     swatchRing: "ring-slate-700",
     announcementBg: "bg-slate-900",

@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, MessageCircle } from "lucide-react";
+import { CheckCircle2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PhoneInput } from "@/components/ui/PhoneInput";
+import { getStoreTheme } from "@/lib/store-theme";
 import {
   cleanLocalPhone,
   FALLBACK_COUNTRIES,
@@ -80,6 +81,7 @@ interface CustomerCheckoutModalProps {
   countries?: CountryPhoneOption[];
   storeSlug?: string;
   totalFormatted?: string;
+  themeColor?: string | null;
 }
 
 function CheckoutModalBody({
@@ -91,7 +93,9 @@ function CheckoutModalBody({
   countries = FALLBACK_COUNTRIES,
   storeSlug,
   totalFormatted,
+  themeColor,
 }: Omit<CustomerCheckoutModalProps, "isOpen">) {
+  const theme = getStoreTheme(themeColor);
   const [saved] = useState<SavedCustomerCache | null>(() =>
     readSavedCustomer(storeSlug)
   );
@@ -162,7 +166,7 @@ function CheckoutModalBody({
 
         <h3 className="text-2xl font-black text-slate-900">إتمام الطلب</h3>
         <p className="mt-1 text-sm text-slate-500">
-          أدخل بياناتك لتسجيل الطلب وتوجيهك مباشرة إلى واتساب المتجر.
+          أدخل بياناتك لتسجيل طلبك وإصدار فاتورة الطلب الرقمية فوراً.
         </p>
 
         {saved && (
@@ -172,7 +176,7 @@ function CheckoutModalBody({
         )}
 
         {totalFormatted && (
-          <div className="mt-4 flex items-center justify-between rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">
+          <div className={`mt-4 flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-bold ${theme.cartQtyBg} ${theme.cartQtyText}`}>
             <span>إجمالي الطلب</span>
             <span className="text-base font-black">{totalFormatted}</span>
           </div>
@@ -237,10 +241,14 @@ function CheckoutModalBody({
             >
               إلغاء
             </Button>
-            <Button type="submit" disabled={loading} className="flex-[1.6]" size="lg">
-              <MessageCircle size={18} />
-              {loading ? "جارٍ تأكيد الطلب..." : "تأكيد وإرسال عبر واتساب"}
-            </Button>
+            <button
+              type="submit"
+              disabled={loading}
+              className={`flex h-12 flex-[1.6] items-center justify-center gap-2 rounded-xl px-4 text-sm font-black shadow-sm transition cursor-pointer disabled:opacity-60 ${theme.primaryBtn}`}
+            >
+              <CheckCircle2 size={18} />
+              {loading ? "جارٍ تسجيل الطلب..." : "تأكيد وإرسال الطلب"}
+            </button>
           </div>
         </form>
       </div>

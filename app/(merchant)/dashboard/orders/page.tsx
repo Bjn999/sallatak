@@ -16,7 +16,10 @@ import {
 } from "@/components/orders/OrderDetailsModal";
 import { ClipboardList, Eye } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { useMerchantStore } from "@/components/dashboard/store-context";
+import {
+  ORDERS_UPDATED_EVENT,
+  useMerchantStore,
+} from "@/components/dashboard/store-context";
 import { formatOrderTotal, resolveProductCurrency } from "@/lib/currency";
 import { formatDisplayPhone } from "@/lib/phone";
 import { getErrorMessage } from "@/lib/utils";
@@ -120,7 +123,7 @@ async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
 }
 
 export default function OrdersPage() {
-  const { store } = useMerchantStore();
+  const { store, refreshNewOrdersCount } = useMerchantStore();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProductOption[]>(
     []
@@ -156,10 +159,17 @@ export default function OrdersPage() {
       }
       setLoading(false);
     });
+
+    const handleLiveOrderUpdate = () => {
+      void refreshData();
+    };
+    window.addEventListener(ORDERS_UPDATED_EVENT, handleLiveOrderUpdate);
+
     return () => {
       active = false;
+      window.removeEventListener(ORDERS_UPDATED_EVENT, handleLiveOrderUpdate);
     };
-  }, [store.id, store.currency]);
+  }, [store.id, store.currency, refreshData]);
 
   const clearOrderError = (orderId: string) => {
     setOrderErrors((prev) => {
@@ -186,7 +196,7 @@ export default function OrdersPage() {
 
       if (error) throw error;
 
-      await refreshData();
+      await Promise.all([refreshData(), refreshNewOrdersCount()]);
       setToast({
         id: Date.now(),
         text:
@@ -222,7 +232,7 @@ export default function OrdersPage() {
 
       if (error) throw error;
 
-      await refreshData();
+      await Promise.all([refreshData(), refreshNewOrdersCount()]);
       setToast({
         id: Date.now(),
         text: "تم تحديث أصناف الطلب وإعادة حساب الإجمالي والمخزون بنجاح.",
@@ -260,7 +270,7 @@ export default function OrdersPage() {
 
       if (error) throw error;
 
-      await refreshData();
+      await Promise.all([refreshData(), refreshNewOrdersCount()]);
       setToast({
         id: Date.now(),
         text: payload.restock

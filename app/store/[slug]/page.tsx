@@ -21,6 +21,7 @@ import {
   Package,
   PackageSearch,
   Plus,
+  Receipt,
   Search,
   Share2,
   ShoppingBag,
@@ -46,6 +47,10 @@ import {
   OrderTrackingModal,
   saveRecentOrderForStore,
 } from "@/components/store/OrderTrackingModal";
+import {
+  OrderReceiptModal,
+  type OrderReceiptData,
+} from "@/components/store/OrderReceiptModal";
 import { createClient } from "@/lib/supabase/client";
 import {
   formatCurrencyTotals,
@@ -168,10 +173,11 @@ export default function PublicStorePage() {
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackingInitialCode, setTrackingInitialCode] = useState("");
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
-  const [lastOrderBanner, setLastOrderBanner] = useState<{
-    code: string;
-    whatsappUrl: string;
-  } | null>(null);
+  const [activeReceipt, setActiveReceipt] = useState<OrderReceiptData | null>(
+    null
+  );
+  const [lastOrderReceipt, setLastOrderReceipt] =
+    useState<OrderReceiptData | null>(null);
 
   useEffect(() => {
     async function loadStore() {
@@ -474,15 +480,22 @@ export default function PublicStorePage() {
         orderResult?.store_whatsapp || store.whatsapp
       ).replace(/\D/g, "");
 
-      const linesText = verifiedItems
-        .map((item) => {
-          const itemCurr = resolveProductCurrency(storeCurr, item.currency);
-          return `• ${item.name} × ${item.quantity} = ${formatPrice(
-            item.line_total ?? item.price * item.quantity,
-            itemCurr
-          )}`;
-        })
-        .join("\n");
+      const receiptItems = verifiedItems.map((item) => {
+        const itemCurr = resolveProductCurrency(storeCurr, item.currency);
+        const unitPrice = Number(item.price ?? 0);
+        const qty = Number(item.quantity ?? 1);
+        const lineTotal =
+          item.line_total !== undefined && item.line_total !== null
+            ? Number(item.line_total)
+            : unitPrice * qty;
+        return {
+          name: item.name,
+          quantity: qty,
+          price: unitPrice,
+          currency: itemCurr,
+          lineTotal,
+        };
+      });
 
       const totalDisplay = isUnspecifiedCurrency(storeCurr)
         ? formatCurrencyTotals(
@@ -491,32 +504,46 @@ export default function PublicStorePage() {
           )
         : formatPrice(Number(orderResult?.total ?? 0), storeCurr);
 
-      const whatsappText = [
-        `مرحباً، أريد تأكيد طلبي ${orderCode} من متجر ${store.name}:`,
-        linesText,
-        "",
-        `الإجمالي: ${totalDisplay}`,
-        "",
-        "بيانات العميل:",
+      // رسالة واتساب اختيارية مختصرة في حال رغب العميل بالتواصل مع المتجر
+      const optionalWhatsappText = [
+        `مرحباً ${store.name}، قمت بتسجيل الطلب رقم ${orderCode} بقيمة ${totalDisplay}.`,
         `الاسم: ${customerData.name}`,
-        `رقم الهاتف: ${verifiedCustomerPhone}`,
         customerData.address ? `العنوان: ${customerData.address}` : "",
       ]
         .filter(Boolean)
         .join("\n");
 
-      const whatsappUrl = `https://wa.me/${storeWhatsapp}?text=${encodeURIComponent(
-        whatsappText
-      )}`;
+      const whatsappUrl = storeWhatsapp
+        ? `https://wa.me/${storeWhatsapp}?text=${encodeURIComponent(
+            optionalWhatsappText
+          )}`
+        : null;
+
+      const receipt: OrderReceiptData = {
+        orderCode: orderCode || "#ORDER",
+        createdAt: new Date().toISOString(),
+        storeName: store.name,
+        storeCategory: store.category,
+        storeLogoUrl: store.logo_url,
+        storeThemeColor: store.theme_color,
+        isVerifiedStore: isStoreFeaturedActive(
+          store.is_featured,
+          store.featured_until
+        ),
+        customerName: customerData.name,
+        customerPhoneDisplay: verifiedCustomerPhone,
+        customerAddress: customerData.address,
+        items: receiptItems,
+        totalDisplay,
+        whatsappUrl,
+      };
 
       setCart({});
       setCheckoutOpen(false);
       setCartOpen(false);
-      if (orderCode) {
-        setLastOrderBanner({ code: orderCode, whatsappUrl });
-      }
+      setLastOrderReceipt(receipt);
+      setActiveReceipt(receipt);
       toast.success(`تم تسجيل طلبك ${orderCode} بنجاح!`);
-      window.open(whatsappUrl, "_blank");
     } catch (err: unknown) {
       setCheckoutError(getErrorMessage(err, "حدث خطأ أثناء إرسال الطلب."));
     } finally {
@@ -913,23 +940,23 @@ export default function PublicStorePage() {
 
       {/* قسم الكتالوج والمنتجات */}
       <section className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-8 md:px-8 md:pt-10">
-        {/* شريط تأكيد آخر طلب مع زر التتبع السريع */}
-        {lastOrderBanner && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3.5 text-sm shadow-xs">
+        {/* شريط تأكيد آخر طلب مع زر عرض الفاتورة والتتبع السريع */}
+        {lastOrderReceipt && (
+          <div className={`mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-sm shadow-xs ${theme.cartQtyBg}`}>
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white ${theme.avatarBg}`}>
                 <CheckCircle2 size={18} />
               </span>
               <div className="min-w-0">
-                <p className="font-black text-emerald-950">
+                <p className="font-black text-slate-900">
                   تم تسجيل طلبك رقم{" "}
-                  <span dir="ltr" className="font-mono text-emerald-700">
-                    {lastOrderBanner.code}
+                  <span dir="ltr" className={`font-mono ${theme.priceText}`}>
+                    {lastOrderReceipt.orderCode}
                   </span>{" "}
                   بنجاح!
                 </p>
-                <p className="text-xs text-emerald-800/80">
-                  احتفظ برقم الطلب لمتابعة حالته في أي وقت من زر «تتبع طلبك».
+                <p className="text-xs text-slate-600">
+                  يمكنك عرض فاتورة طلبك أو حفظها كصورة أو متابعة حالتها في أي وقت.
                 </p>
               </div>
             </div>
@@ -937,28 +964,27 @@ export default function PublicStorePage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setTrackingInitialCode(lastOrderBanner.code);
-                  setTrackingOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-black text-white hover:bg-emerald-700 transition cursor-pointer"
+                onClick={() => setActiveReceipt(lastOrderReceipt)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black transition cursor-pointer ${theme.primaryBtn}`}
               >
-                <PackageSearch size={15} />
-                تتبع حالة الطلب
+                <Receipt size={15} />
+                عرض الفاتورة
               </button>
-              <a
-                href={lastOrderBanner.whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 transition"
-              >
-                <MessageCircle size={14} />
-                فتح واتساب
-              </a>
               <button
                 type="button"
-                onClick={() => setLastOrderBanner(null)}
-                className="rounded-lg p-1.5 text-emerald-700/70 hover:bg-emerald-100 hover:text-emerald-900 cursor-pointer"
+                onClick={() => {
+                  setTrackingInitialCode(lastOrderReceipt.orderCode);
+                  setTrackingOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <PackageSearch size={14} />
+                تتبع الطلب
+              </button>
+              <button
+                type="button"
+                onClick={() => setLastOrderReceipt(null)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-white/70 hover:text-slate-800 cursor-pointer"
                 aria-label="إخفاء الإشعار"
               >
                 <X size={16} />
@@ -1562,7 +1588,7 @@ export default function PublicStorePage() {
                   </div>
                   <p className="mb-4 flex items-center gap-1 text-[11px] text-slate-400">
                     <CheckCircle2 size={12} className={theme.accentIcon} />
-                    سيتم تأكيد الطلب مباشرة مع {store.name} عبر واتساب
+                    سيتم تسجيل طلبك فوراً وإصدار فاتورة إلكترونية باسم {store.name}
                   </p>
                   <button
                     type="button"
@@ -1572,7 +1598,7 @@ export default function PublicStorePage() {
                     }}
                     className={`flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-black shadow-sm transition cursor-pointer ${theme.primaryBtn}`}
                   >
-                    <MessageCircle size={18} /> إتمام الطلب عبر واتساب
+                    <ShoppingBag size={18} /> إتمام الطلب الآن
                   </button>
                 </div>
               </>
@@ -1605,6 +1631,18 @@ export default function PublicStorePage() {
         countries={countries}
         storeSlug={store.slug}
         totalFormatted={cartTotalsFormatted}
+        themeColor={store.theme_color}
+      />
+
+      {/* بطاقة تأكيد وفاتورة الطلب الرقمية */}
+      <OrderReceiptModal
+        receipt={activeReceipt}
+        onClose={() => setActiveReceipt(null)}
+        onTrackOrder={(orderCode) => {
+          setActiveReceipt(null);
+          setTrackingInitialCode(orderCode);
+          setTrackingOpen(true);
+        }}
       />
 
       {/* نافذة تتبع حالة الطلب */}

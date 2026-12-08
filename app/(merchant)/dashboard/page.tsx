@@ -14,7 +14,10 @@ import {
   Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { useMerchantStore } from "@/components/dashboard/store-context";
+import {
+  ORDERS_UPDATED_EVENT,
+  useMerchantStore,
+} from "@/components/dashboard/store-context";
 import {
   formatCurrencyTotals,
   formatOrderTotal,
@@ -180,6 +183,13 @@ export default function DashboardOverviewPage() {
     }
 
     loadStats();
+    const handleLiveOrderUpdate = () => {
+      void loadStats();
+    };
+    window.addEventListener(ORDERS_UPDATED_EVENT, handleLiveOrderUpdate);
+    return () => {
+      window.removeEventListener(ORDERS_UPDATED_EVENT, handleLiveOrderUpdate);
+    };
   }, [store.id, store.currency]);
 
   const stats = [

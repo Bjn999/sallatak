@@ -8,6 +8,7 @@ import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { BrandLogo } from "@/components/brand-logo";
+import { PromoExplainerPlayer } from "@/components/landing/PromoExplainerPlayer";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getStoreTheme } from "@/lib/store-theme";
@@ -440,6 +441,24 @@ function Landing({
               ))}
             </div>
           </div>
+        </div>
+
+        {/* الفيديو التوضيحي التفاعلي لخطوات إنشاء المتجر */}
+        <div className="mt-10">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <span className="text-sm font-bold text-emerald-600">
+                جولة مرئية سريعة
+              </span>
+              <h3 className="mt-1 text-2xl font-black text-slate-900 md:text-3xl">
+                شاهد خطوات إنشاء متجرك في 32 ثانية
+              </h3>
+            </div>
+            <p className="text-xs font-bold text-slate-500">
+              من إنشاء الحساب وتخصيص الهوية حتى استلام أول طلب وفاتورته الرقمية
+            </p>
+          </div>
+          <PromoExplainerPlayer defaultAspect="16:9" allowAspectToggle autoPlayOnView />
         </div>
       </section>
 

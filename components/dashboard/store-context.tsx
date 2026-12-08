@@ -1,6 +1,13 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { CurrencyCode } from "@/lib/currency";
 import { getStoreTheme } from "@/lib/store-theme";
@@ -10,13 +17,61 @@ import {
   type MerchantStore,
   type MerchantUser,
 } from "@/lib/store-utils";
+import { useToast } from "@/components/ui/toast";
 
 export type { MerchantStore, MerchantUser };
+
+export const ORDERS_UPDATED_EVENT = "sallatak:orders-updated";
 
 export interface MerchantContextValue {
   user: MerchantUser;
   store: MerchantStore;
   refreshStore: () => Promise<void>;
+  newOrdersCount: number;
+  refreshNewOrdersCount: () => Promise<void>;
+  soundEnabled: boolean;
+  toggleSound: () => void;
+}
+
+function playOrderAlertChime() {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const notes = [
+      { freq: 659.25, start: 0, duration: 0.14 }, // E5
+      { freq: 880.0, start: 0.13, duration: 0.24 }, // A5
+    ];
+
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+      gain.gain.setValueAtTime(0.001, now + note.start);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + note.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        now + note.start + note.duration
+      );
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.duration + 0.02);
+    }
+
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // تجاهل قيود التشغيل التلقائي للصوت في المتصفح
+  }
 }
 
 const StoreContext = createContext<MerchantContextValue | null>(null);
@@ -52,6 +107,116 @@ export function StoreProvider({
 }) {
   const [user, setUser] = useState<MerchantUser>(initialUser);
   const [store, setStore] = useState<MerchantStore>(initialStore);
+  const [newOrdersCount, setNewOrdersCount] = useState<number>(0);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return window.localStorage.getItem("sallatak_order_sound") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const soundEnabledRef = useRef(soundEnabled);
+  const toast = useToast();
+  const toastRef = useRef(toast);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(
+          "sallatak_order_sound",
+          next ? "on" : "off"
+        );
+      } catch {
+        // تجاهل
+      }
+      if (next) {
+        playOrderAlertChime();
+      }
+      return next;
+    });
+  }, []);
+
+  const refreshNewOrdersCount = useCallback(async () => {
+    try {
+      const db = createClient();
+      const { count } = await db
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("store_id", store.id)
+        .eq("status", "new");
+      setNewOrdersCount(count || 0);
+    } catch {
+      // تجاهل
+    }
+  }, [store.id]);
+
+  useEffect(() => {
+    let active = true;
+    const db = createClient();
+
+    db.from("orders")
+      .select("id", { count: "exact", head: true })
+      .eq("store_id", store.id)
+      .eq("status", "new")
+      .then(({ count }) => {
+        if (active) setNewOrdersCount(count || 0);
+      });
+
+    const channel = db
+      .channel(`merchant-orders-${store.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "orders",
+          filter: `store_id=eq.${store.id}`,
+        },
+        (payload) => {
+          if (!active) return;
+
+          if (payload.eventType === "INSERT") {
+            const newRow = payload.new as { id?: string } | null;
+            const orderCode = newRow?.id
+              ? "#" + String(newRow.id).replace(/-/g, "").slice(0, 6).toUpperCase()
+              : "";
+            if (soundEnabledRef.current) {
+              playOrderAlertChime();
+            }
+            toastRef.current.success(
+              orderCode
+                ? `وصل طلب جديد ${orderCode} الآن! يمكنك معاينته من صفحة الطلبات.`
+                : "وصل طلب جديد إلى متجرك الآن!"
+            );
+          }
+
+          void refreshNewOrdersCount();
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent(ORDERS_UPDATED_EVENT, {
+                detail: { eventType: payload.eventType },
+              })
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      void db.removeChannel(channel);
+    };
+  }, [store.id, refreshNewOrdersCount]);
 
   const refreshStore = useCallback(async () => {
     const db = createClient();
@@ -180,7 +345,17 @@ export function StoreProvider({
   }, []);
 
   return (
-    <StoreContext.Provider value={{ user, store, refreshStore }}>
+    <StoreContext.Provider
+      value={{
+        user,
+        store,
+        refreshStore,
+        newOrdersCount,
+        refreshNewOrdersCount,
+        soundEnabled,
+        toggleSound,
+      }}
+    >
       {children}
     </StoreContext.Provider>
   );

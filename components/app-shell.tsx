@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   Ban,
   BarChart3,
+  Bell,
   Check,
   ClipboardList,
   Copy,
@@ -16,6 +17,8 @@ import {
   Package,
   Settings,
   Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { useToast } from "@/components/ui/toast";
@@ -41,7 +44,8 @@ export function AppShell({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { user, store } = useMerchantStore();
+  const { user, store, newOrdersCount, soundEnabled, toggleSound } =
+    useMerchantStore();
   const { canInstall, promptInstall } = usePwaInstall();
   const [copied, setCopied] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
@@ -75,6 +79,42 @@ export function AppShell({
         </Link>
 
         <div className="flex items-center gap-2 sm:gap-3 text-sm font-bold text-slate-600">
+          <Link
+            href="/dashboard/orders"
+            className="relative grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-emerald-700 transition"
+            title={
+              newOrdersCount > 0
+                ? `لديك ${newOrdersCount} طلبات جديدة`
+                : "الطلبات الجديدة"
+            }
+            aria-label="الطلبات الجديدة"
+          >
+            <Bell size={16} />
+            {newOrdersCount > 0 && (
+              <span className="absolute -top-1 -left-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white shadow-xs">
+                {newOrdersCount > 99 ? "99+" : newOrdersCount}
+              </span>
+            )}
+          </Link>
+
+          <button
+            type="button"
+            onClick={toggleSound}
+            className={`hidden h-9 w-9 place-items-center rounded-xl border transition sm:grid cursor-pointer ${
+              soundEnabled
+                ? "border-slate-200 bg-white text-emerald-600 hover:bg-emerald-50"
+                : "border-slate-200 bg-slate-50 text-slate-400 hover:bg-slate-100"
+            }`}
+            title={
+              soundEnabled
+                ? "صوت تنبيه الطلبات الجديدة: مفعّل (اضغط للكتم)"
+                : "صوت تنبيه الطلبات الجديدة: مكتوم (اضغط للتفعيل)"
+            }
+            aria-label="تبديل صوت تنبيه الطلبات"
+          >
+            {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+          </button>
+
           {canInstall && (
             <button
               type="button"
@@ -187,20 +227,30 @@ export function AppShell({
         <aside className="hidden sticky top-16 h-[calc(100vh-64px)] w-64 shrink-0 flex-col justify-between overflow-y-auto border-l border-slate-100 bg-white p-4 lg:flex">
           <div>
             <nav className="space-y-1">
-              {navigation.map(([href, label, Icon]) => (
-                <Link
-                  key={href}
-                  href={href}
-                  className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-bold transition ${
-                    active === href
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "text-slate-500 hover:bg-slate-50"
-                  }`}
-                >
-                  <Icon size={18} />
-                  {label}
-                </Link>
-              ))}
+              {navigation.map(([href, label, Icon]) => {
+                const isOrders = href === "/dashboard/orders";
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-bold transition ${
+                      active === href
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "text-slate-500 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon size={18} />
+                      {label}
+                    </span>
+                    {isOrders && newOrdersCount > 0 && (
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-rose-600 px-1.5 text-[10px] font-black text-white">
+                        {newOrdersCount > 99 ? "99+" : newOrdersCount}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
             </nav>
 
             <div className="mt-8 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs">
@@ -237,18 +287,28 @@ export function AppShell({
       </div>
 
       <nav className="fixed bottom-0 right-0 left-0 z-20 flex justify-around border-t border-slate-100 bg-white p-2 lg:hidden">
-        {navigation.map(([href, label, Icon]) => (
-          <Link
-            key={href}
-            href={href}
-            className={`grid place-items-center gap-1 px-2 py-1 text-[10px] font-bold ${
-              active === href ? "text-emerald-600" : "text-slate-400"
-            }`}
-          >
-            <Icon size={18} />
-            {label}
-          </Link>
-        ))}
+        {navigation.map(([href, label, Icon]) => {
+          const isOrders = href === "/dashboard/orders";
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={`relative grid place-items-center gap-1 px-2 py-1 text-[10px] font-bold ${
+                active === href ? "text-emerald-600" : "text-slate-400"
+              }`}
+            >
+              <span className="relative">
+                <Icon size={18} />
+                {isOrders && newOrdersCount > 0 && (
+                  <span className="absolute -top-1.5 -left-2.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[9px] font-black text-white">
+                    {newOrdersCount > 99 ? "99+" : newOrdersCount}
+                  </span>
+                )}
+              </span>
+              {label}
+            </Link>
+          );
+        })}
       </nav>
       <UpgradePlanModal
         isOpen={upgradeOpen}

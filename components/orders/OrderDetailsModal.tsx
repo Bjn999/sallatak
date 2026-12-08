@@ -163,6 +163,20 @@ function OrderDetailsModalBody({
   const meta = ORDER_STATUS_META[order.status];
   const cleanPhone = order.customerPhone.replace(/\D/g, "");
   const canModify = order.status === "new" || order.status === "processing";
+  const orderTotalDisplay = formatOrderTotal(order, storeCurrency);
+
+  const customerWhatsappMessage = (() => {
+    if (order.status === "new") {
+      return `مرحباً ${order.customerName}، تم استلام طلبك رقم ${order.code} من متجر ${storeName} (الإجمالي: ${orderTotalDisplay}) بنجاح، ونود التنسيق معك بخصوص تجهيزه وتوصيله.`;
+    }
+    if (order.status === "processing") {
+      return `مرحباً ${order.customerName}، نحيطك علماً بأن طلبك رقم ${order.code} من متجر ${storeName} قيد التجهيز حالياً وسنبلغك فور جاهزيته للتوصيل.`;
+    }
+    if (order.status === "completed") {
+      return `مرحباً ${order.customerName}، شكراً لتسوقك من متجر ${storeName}! تم إكمال طلبك رقم ${order.code} بنجاح ونسعد بخدمتك دائماً.`;
+    }
+    return `مرحباً ${order.customerName}، بخصوص طلبك رقم ${order.code} من متجر ${storeName}.`;
+  })();
 
   const returnedQtyByProduct = useMemo(() => {
     const map: Record<string, number> = {};
@@ -512,18 +526,17 @@ function OrderDetailsModalBody({
                   </div>
 
                   {cleanPhone && (
-                    <Button variant="outline" size="sm" asChild>
-                      <a
-                        target="_blank"
-                        rel="noreferrer"
-                        href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(
-                          `مرحباً ${order.customerName}، بخصوص طلبك ${order.code} من متجر ${storeName}`
-                        )}`}
-                      >
-                        <MessageCircle size={15} />
-                        واتساب
-                      </a>
-                    </Button>
+                    <a
+                      target="_blank"
+                      rel="noreferrer"
+                      href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(
+                        customerWhatsappMessage
+                      )}`}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-700 hover:bg-emerald-100 transition"
+                    >
+                      <MessageCircle size={15} />
+                      تواصل عبر واتساب
+                    </a>
                   )}
                 </div>
               </div>
