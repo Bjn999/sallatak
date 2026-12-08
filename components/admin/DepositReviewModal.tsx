@@ -23,9 +23,11 @@ export type AdminDepositItem = {
   store_name: string;
   store_slug: string;
   store_whatsapp: string;
-  request_type: "plan_upgrade" | "extra_slots";
+  request_type: "plan_upgrade" | "extra_slots" | "store_featured";
   plan_name: string;
   requested_extra_slots: number;
+  featured_period: "monthly" | "yearly" | null;
+  requested_featured_days: number;
   amount: number;
   sender_name: string | null;
   sender_phone: string | null;
@@ -131,6 +133,10 @@ function DepositReviewModalBody({
       onActionSuccess(
         deposit.request_type === "plan_upgrade"
           ? `تم اعتماد السند وتفعيل الباقة السنوية لمتجر "${deposit.store_name}" بنجاح.`
+          : deposit.request_type === "store_featured"
+          ? `تم اعتماد السند وتوثيق متجر "${deposit.store_name}" (${
+              deposit.featured_period === "yearly" ? "سنوي" : "شهري"
+            } · ${deposit.requested_featured_days || 30} يوماً) بنجاح.`
           : `تم اعتماد السند وإضافة +${deposit.requested_extra_slots} منتج لمتجر "${deposit.store_name}" بنجاح.`
       );
     } catch (err: unknown) {
@@ -273,6 +279,12 @@ function DepositReviewModalBody({
                     <p className="mt-0.5 font-black text-slate-800">
                       {deposit.request_type === "plan_upgrade"
                         ? "ترقية / تجديد الباقة السنوية"
+                        : deposit.request_type === "store_featured"
+                        ? `توثيق وتمييز المتجر (${
+                            deposit.featured_period === "yearly"
+                              ? "سنوي"
+                              : "شهري"
+                          } · ${deposit.requested_featured_days || 30} يوماً)`
                         : `حزمة +${deposit.requested_extra_slots} منتج إضافي`}
                     </p>
                   </div>

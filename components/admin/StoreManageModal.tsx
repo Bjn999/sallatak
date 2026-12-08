@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  BadgeCheck,
   Ban,
   CheckCircle2,
   Crown,
@@ -11,7 +12,6 @@ import {
   Package,
   Plus,
   ShoppingCart,
-  Star,
   Trash2,
   Users,
   X,
@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import { isStoreFeaturedActive } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 export type AdminStoreRow = {
@@ -31,6 +32,8 @@ export type AdminStoreRow = {
   status: "active" | "suspended" | "inactive";
   status_reason: string | null;
   is_featured: boolean;
+  featured_until?: string | null;
+  is_featured_active?: boolean;
   created_at: string;
   owner_id: string;
   owner_name: string;
@@ -118,8 +121,17 @@ function StoreManageModalBody({
   const [loadingAddons, setLoadingAddons] = useState(true);
   const [grantSlots, setGrantSlots] = useState("10");
   const [grantPrice, setGrantPrice] = useState("0");
+  const [featuredUntilDate, setFeaturedUntilDate] = useState(() =>
+    store.featured_until
+      ? new Date(store.featured_until).toISOString().slice(0, 10)
+      : ""
+  );
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const isFeaturedActive =
+    store.is_featured_active !== undefined
+      ? store.is_featured_active
+      : isStoreFeaturedActive(store.is_featured, store.featured_until);
 
   useEffect(() => {
     let active = true;
@@ -139,27 +151,47 @@ function StoreManageModalBody({
     };
   }, [store.id]);
 
-  async function handleToggleFeatured() {
+  async function handleSaveFeatured(nextFeatured: boolean, customDate?: string) {
     setBusyAction("featured");
     try {
       const db = createClient();
-      const nextValue = !store.is_featured;
+      const dateStr = customDate !== undefined ? customDate : featuredUntilDate;
+      const untilIso =
+        nextFeatured && dateStr
+          ? new Date(`${dateStr}T23:59:59Z`).toISOString()
+          : null;
+
       const { error: rpcErr } = await db.rpc("admin_toggle_store_featured", {
         p_store_id: store.id,
-        p_featured: nextValue,
+        p_featured: nextFeatured,
+        p_featured_until: untilIso,
       });
       if (rpcErr) throw rpcErr;
+      if (!nextFeatured) {
+        setFeaturedUntilDate("");
+      } else if (customDate !== undefined) {
+        setFeaturedUntilDate(customDate);
+      }
       await onChanged();
       toast.success(
-        nextValue
-          ? "تم تمييز المتجر لعرضه في الصفحة الرئيسية."
-          : "تم إلغاء تمييز المتجر."
+        nextFeatured
+          ? "تم توثيق وتمييز المتجر بنجاح."
+          : "تم إلغاء توثيق وتمييز المتجر."
       );
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, "تعذر تحديث حالة التمييز."));
+      toast.error(getErrorMessage(err, "تعذر تحديث حالة التوثيق."));
     } finally {
       setBusyAction(null);
     }
+  }
+
+  function addDaysIsoDate(days: number): string {
+    const base =
+      store.featured_until && new Date(store.featured_until).getTime() > Date.now()
+        ? new Date(store.featured_until)
+        : new Date();
+    base.setDate(base.getDate() + days);
+    return base.toISOString().slice(0, 10);
   }
 
   async function handleSetStatus(nextStatus: "active" | "suspended") {
@@ -303,9 +335,9 @@ function StoreManageModalBody({
                 موقوف
               </span>
             )}
-            {store.is_featured && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-black text-amber-700">
-                <Star size={12} fill="currentColor" /> مميز
+            {isFeaturedActive && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-black text-sky-700">
+                <BadgeCheck size={13} /> موثّق ومميز
               </span>
             )}
           </div>
@@ -402,33 +434,81 @@ function StoreManageModalBody({
               </div>
             </div>
 
-            {/* تمييز المتجر */}
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-              <div>
-                <p className="flex items-center gap-1.5 text-sm font-black text-slate-900">
-                  <Star size={16} className="text-amber-500" />
-                  متجر مميز في الصفحة الرئيسية
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  يظهر المتجر ضمن قسم «أشهر المتاجر» في الموقع العام.
-                </p>
+            {/* توثيق وتمييز المتجر */}
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="flex items-center gap-1.5 text-sm font-black text-slate-900">
+                    <BadgeCheck size={17} className="text-sky-600" />
+                    توثيق وتمييز المتجر
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    يمنح شارة «متجر موثّق ✓» ويعرض المتجر في شريط المتاجر الموثّقة
+                    بالصفحة الرئيسية.
+                  </p>
+                  {isFeaturedActive && (
+                    <p className="mt-1 text-[11px] font-bold text-sky-700">
+                      {store.featured_until
+                        ? `سارٍ حتى: ${formatDateAr(store.featured_until)}`
+                        : "مُفعّل بشكل مفتوح (بدون تاريخ انتهاء)"}
+                    </p>
+                  )}
+                </div>
+
+                {isFeaturedActive && (
+                  <button
+                    type="button"
+                    onClick={() => handleSaveFeatured(false)}
+                    disabled={busyAction !== null}
+                    className="shrink-0 rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                  >
+                    إلغاء التوثيق
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={handleToggleFeatured}
-                disabled={busyAction !== null}
-                className={`rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-                  store.is_featured
-                    ? "bg-amber-100 text-amber-800 hover:bg-amber-200"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                {busyAction === "featured"
-                  ? "جارٍ الحفظ..."
-                  : store.is_featured
-                  ? "إلغاء التمييز"
-                  : "تمييز المتجر"}
-              </button>
+
+              <div className="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3">
+                <label className="flex-1 min-w-[140px] text-[11px] font-bold text-slate-600">
+                  تاريخ انتهاء التوثيق (اتركه فارغاً للتفعيل الدائم)
+                  <input
+                    type="date"
+                    value={featuredUntilDate}
+                    onChange={(e) => setFeaturedUntilDate(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold outline-emerald-500"
+                    dir="ltr"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => setFeaturedUntilDate(addDaysIsoDate(30))}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  +30 يوم
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => setFeaturedUntilDate(addDaysIsoDate(365))}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  +سنة
+                </button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busyAction !== null}
+                  onClick={() => handleSaveFeatured(true)}
+                >
+                  {busyAction === "featured"
+                    ? "جارٍ الحفظ..."
+                    : isFeaturedActive
+                    ? "تحديث التوثيق"
+                    : "توثيق المتجر"}
+                </Button>
+              </div>
             </div>
 
             {/* حزم المنتجات الإضافية */}

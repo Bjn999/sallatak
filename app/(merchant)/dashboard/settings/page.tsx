@@ -14,11 +14,13 @@ import {
 } from "@/components/dashboard/UpgradePlanModal";
 import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import {
+  BadgeCheck,
   Check,
   Clock,
   Copy,
   CreditCard,
   Loader2,
+  Lock,
   MapPin,
   Megaphone,
   Minus,
@@ -46,7 +48,12 @@ import {
   MAX_UPLOAD_BYTES,
   prepareDepositReceiptFile,
 } from "@/lib/upload";
-import { normalizeSocialUrl } from "@/lib/store-utils";
+import {
+  DEFAULT_FEATURED_PRICING,
+  normalizeSocialUrl,
+  parseFeaturedPricing,
+  type FeaturedPricingConfig,
+} from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 const CATEGORIES = [
@@ -135,6 +142,22 @@ function SettingsContent() {
   const [receiptNote, setReceiptNote] = useState("");
   const [sendingSlots, setSendingSlots] = useState(false);
 
+  // بيانات توثيق وتمييز المتجر (شهري / سنوي — لمشتركي الباقة المدفوعة فقط)
+  const [featuredPricing, setFeaturedPricing] =
+    useState<FeaturedPricingConfig>(DEFAULT_FEATURED_PRICING);
+  const [featuredPeriod, setFeaturedPeriod] = useState<"monthly" | "yearly">(
+    "monthly"
+  );
+  const [featuredSenderName, setFeaturedSenderName] = useState(user.fullName);
+  const [featuredSenderPhone, setFeaturedSenderPhone] = useState(store.whatsapp);
+  const [featuredReceiptFile, setFeaturedReceiptFile] = useState<File | null>(
+    null
+  );
+  const [preparingFeaturedReceipt, setPreparingFeaturedReceipt] =
+    useState(false);
+  const [featuredReceiptNote, setFeaturedReceiptNote] = useState("");
+  const [sendingFeatured, setSendingFeatured] = useState(false);
+
   useEffect(() => {
     const db = createClient();
     async function loadAuxiliary() {
@@ -143,6 +166,7 @@ function SettingsContent() {
         { count },
         { data: addonsData },
         { data: depositsData },
+        { data: featuredSettingsData },
       ] = await Promise.all([
         db
           .from("countries")
@@ -162,11 +186,16 @@ function SettingsContent() {
         db
           .from("deposit_requests")
           .select(
-            "id, request_type, requested_extra_slots, amount, currency, sender_name, sender_phone, status, note, created_at"
+            "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, status, note, created_at"
           )
           .eq("store_id", store.id)
           .order("created_at", { ascending: false })
-          .limit(10),
+          .limit(15),
+        db
+          .from("platform_settings")
+          .select("value")
+          .eq("key", "featured_pricing")
+          .maybeSingle(),
       ]);
 
       if (countriesData && countriesData.length > 0) {
@@ -175,6 +204,9 @@ function SettingsContent() {
       setProductCount(count || 0);
       if (addonsData) setAddons(addonsData as ProductAddonRow[]);
       if (depositsData) setDeposits(depositsData as DepositRow[]);
+      if (featuredSettingsData?.value) {
+        setFeaturedPricing(parseFeaturedPricing(featuredSettingsData.value));
+      }
     }
 
     loadAuxiliary();
@@ -396,6 +428,127 @@ function SettingsContent() {
     }
   }
 
+  async function handleFeaturedReceiptSelect(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const raw = e.target.files?.[0];
+    e.target.value = "";
+    if (!raw) return;
+
+    setPreparingFeaturedReceipt(true);
+    setFeaturedReceiptNote("");
+    try {
+      const { file: readyFile, wasCompressed } =
+        await prepareDepositReceiptFile(raw);
+      setFeaturedReceiptFile(readyFile);
+      if (wasCompressed) {
+        setFeaturedReceiptNote(
+          `تم ضغط الصورة تلقائياً إلى ${formatFileSize(readyFile.size)} لتسريع الرفع.`
+        );
+      }
+    } catch (err: unknown) {
+      setFeaturedReceiptFile(null);
+      toast.warning(
+        getErrorMessage(
+          err,
+          "يرجى اختيار صورة أو ملف PDF بحجم لا يتجاوز 1 ميجابايت."
+        )
+      );
+    } finally {
+      setPreparingFeaturedReceipt(false);
+    }
+  }
+
+  async function submitFeaturedRequest(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (featuredSenderName.trim().length < 2) {
+      toast.warning("يرجى إدخال اسم المُودِع أو صاحب الحوالة.");
+      return;
+    }
+
+    if (featuredSenderPhone.trim().length < 6) {
+      toast.warning("يرجى إدخال رقم الهاتف أو المحفظة المُحوَّل منها.");
+      return;
+    }
+
+    if (!featuredReceiptFile) {
+      toast.warning("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
+      return;
+    }
+
+    if (featuredReceiptFile.size > MAX_UPLOAD_BYTES) {
+      toast.warning("حجم سند الإيداع يجب ألا يتجاوز 1 ميجابايت.");
+      return;
+    }
+
+    setSendingFeatured(true);
+    const db = createClient();
+    let uploadedPath: string | null = null;
+
+    try {
+      const rawExt =
+        featuredReceiptFile.name.split(".").pop()?.toLowerCase() || "jpg";
+      const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "jpg";
+      uploadedPath = `${user.id}/${Date.now()}-featured-${featuredPeriod}.${safeExt}`;
+
+      const { error: uploadErr } = await db.storage
+        .from(BANK_RECEIPTS_BUCKET)
+        .upload(uploadedPath, featuredReceiptFile, {
+          contentType: featuredReceiptFile.type || undefined,
+        });
+      if (uploadErr) throw uploadErr;
+
+      const selectedPrice =
+        featuredPeriod === "yearly"
+          ? featuredPricing.yearly_price_sar
+          : featuredPricing.monthly_price_sar;
+      const selectedDays =
+        featuredPeriod === "yearly"
+          ? featuredPricing.yearly_days
+          : featuredPricing.monthly_days;
+
+      const { data: created, error: insertErr } = await db
+        .from("deposit_requests")
+        .insert({
+          store_id: store.id,
+          request_type: "store_featured",
+          featured_period: featuredPeriod,
+          requested_featured_days: selectedDays,
+          requested_extra_slots: 0,
+          amount: selectedPrice,
+          currency: "SAR",
+          sender_name: featuredSenderName.trim(),
+          sender_phone: featuredSenderPhone.trim(),
+          receipt_path: uploadedPath,
+        })
+        .select(
+          "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, status, note, created_at"
+        )
+        .single();
+
+      if (insertErr) {
+        await db.storage.from(BANK_RECEIPTS_BUCKET).remove([uploadedPath]);
+        throw insertErr;
+      }
+
+      if (created) {
+        setDeposits((prev) => [created as DepositRow, ...prev]);
+      }
+      setFeaturedReceiptFile(null);
+      setFeaturedReceiptNote("");
+      toast.success(
+        `تم إرسال طلب توثيق وتمييز المتجر (${
+          featuredPeriod === "yearly" ? "سنوي" : "شهري"
+        }) للمراجعة بنجاح.`
+      );
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر إرسال طلب التوثيق."));
+    } finally {
+      setSendingFeatured(false);
+    }
+  }
+
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(
@@ -418,6 +571,20 @@ function SettingsContent() {
     store.allowsExtraSlots &&
     store.subscriptionStatus === "active" &&
     !store.isExpired;
+
+  const canRequestFeatured =
+    store.planCode !== "free" &&
+    store.subscriptionStatus === "active" &&
+    !store.isExpired;
+
+  const selectedFeaturedPrice =
+    featuredPeriod === "yearly"
+      ? featuredPricing.yearly_price_sar
+      : featuredPricing.monthly_price_sar;
+  const selectedFeaturedDays =
+    featuredPeriod === "yearly"
+      ? featuredPricing.yearly_days
+      : featuredPricing.monthly_days;
 
   return (
     <AppShell active="/dashboard/settings">
@@ -819,6 +986,224 @@ function SettingsContent() {
               </div>
             </Card>
 
+            {/* توثيق وتمييز المتجر (حصرية لمشتركي الباقة المدفوعة) */}
+            <Card className="p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
+                    <BadgeCheck size={22} />
+                  </span>
+                  <div>
+                    <h3 className="text-lg font-black text-slate-900">
+                      توثيق وتمييز المتجر
+                    </h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">
+                      احصل على <b>شارة «متجر موثّق ✓»</b> داخل صفحة متجرك، واعرض متجرك في
+                      الشريط المتحرك للمتاجر الموثّقة بالصفحة الرئيسية لمنصة سلتك.
+                    </p>
+                  </div>
+                </div>
+
+                {store.isFeaturedActive ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-black text-sky-700">
+                    <BadgeCheck size={14} />
+                    متجر موثّق
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">
+                    غير موثّق
+                  </span>
+                )}
+              </div>
+
+              {store.isFeaturedActive && (
+                <div className="mt-4 rounded-2xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-xs font-bold text-sky-900">
+                  {store.featuredUntil ? (
+                    <>
+                      متجرك موثّق ومميز حالياً حتى تاريخ{" "}
+                      <b>
+                        {new Date(store.featuredUntil).toLocaleDateString("ar-YE", {
+                          year: "numeric",
+                          month: "long",
+                          day: "numeric",
+                        })}
+                      </b>
+                      . يمكنك التمديد المبكر في أي وقت وستُضاف المدة الجديدة تلقائياً.
+                    </>
+                  ) : (
+                    "متجرك موثّق ومميز حالياً بشكل مفتوح من قِبل إدارة المنصة."
+                  )}
+                </div>
+              )}
+
+              {!canRequestFeatured ? (
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                  <div className="flex items-start gap-2.5 text-xs font-bold text-amber-900">
+                    <Lock size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                    <span>
+                      ميزة توثيق وتمييز المتجر حصرية لمشتركي <b>الباقة المدفوعة السارية</b>. قم
+                      بالترقية أو التجديد أولاً للاستفادة منها.
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setUpgradeModalOpen(true)}
+                  >
+                    <Sparkles size={14} />
+                    {store.isExpired ? "تجديد الاشتراك" : "ترقية للباقة السنوية"}
+                  </Button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={submitFeaturedRequest}
+                  className="mt-5 space-y-4 border-t border-slate-100 pt-5"
+                >
+                  {/* اختيار المدة (شهري / سنوي) */}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => setFeaturedPeriod("monthly")}
+                      className={`rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
+                        featuredPeriod === "monthly"
+                          ? "border-sky-500 bg-sky-50/50"
+                          : "border-slate-200 bg-white hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-black text-slate-900">
+                          توثيق شهري
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                          {featuredPricing.monthly_days} يوماً
+                        </span>
+                      </div>
+                      <p className="mt-2 text-2xl font-black text-sky-700">
+                        {featuredPricing.monthly_price_sar} ر.س
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        أو ما يعادله بالعملة المحلية
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFeaturedPeriod("yearly")}
+                      className={`relative rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
+                        featuredPeriod === "yearly"
+                          ? "border-emerald-500 bg-emerald-50/50"
+                          : "border-slate-200 bg-white hover:border-slate-300"
+                      }`}
+                    >
+                      <span className="absolute -top-2.5 left-3 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                        الأوفر
+                      </span>
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-black text-slate-900">
+                          توثيق سنوي
+                        </span>
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                          {featuredPricing.yearly_days} يوماً
+                        </span>
+                      </div>
+                      <p className="mt-2 text-2xl font-black text-emerald-700">
+                        {featuredPricing.yearly_price_sar} ر.س
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        أو ما يعادله بالعملة المحلية
+                      </p>
+                    </button>
+                  </div>
+
+                  <PaymentAccountsBox amountSar={selectedFeaturedPrice} />
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-xs font-bold text-slate-700">
+                      اسم المُودِع / صاحب الحوالة
+                      <input
+                        type="text"
+                        required
+                        value={featuredSenderName}
+                        onChange={(e) => setFeaturedSenderName(e.target.value)}
+                        placeholder="الاسم الثلاثي كما في السند"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
+                      />
+                    </label>
+                    <label className="text-xs font-bold text-slate-700">
+                      رقم الهاتف / المحفظة
+                      <input
+                        type="tel"
+                        required
+                        dir="ltr"
+                        value={featuredSenderPhone}
+                        onChange={(e) => setFeaturedSenderPhone(e.target.value)}
+                        placeholder="777000000"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm outline-emerald-500"
+                      />
+                    </label>
+                  </div>
+
+                  <div>
+                    <label
+                      className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-200 p-4 text-center text-sm font-bold text-slate-500 hover:border-sky-400 hover:bg-sky-50/30 transition ${
+                        preparingFeaturedReceipt
+                          ? "pointer-events-none opacity-70"
+                          : ""
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 max-w-full">
+                        {preparingFeaturedReceipt ? (
+                          <Loader2
+                            size={17}
+                            className="animate-spin text-sky-600"
+                          />
+                        ) : (
+                          <Upload size={17} className="shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {preparingFeaturedReceipt
+                            ? "جارٍ تجهيز وضغط الملف..."
+                            : featuredReceiptFile
+                            ? `${featuredReceiptFile.name} (${formatFileSize(
+                                featuredReceiptFile.size
+                              )})`
+                            : "ارفع صورة أو PDF لسند إيداع التوثيق"}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-normal text-slate-400">
+                        الحد الأقصى 1 ميجابايت (يتم ضغط الصور الكبيرة تلقائياً)
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,.pdf"
+                        disabled={preparingFeaturedReceipt || sendingFeatured}
+                        className="hidden"
+                        onChange={handleFeaturedReceiptSelect}
+                      />
+                    </label>
+                    {featuredReceiptNote && (
+                      <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
+                        {featuredReceiptNote}
+                      </p>
+                    )}
+                  </div>
+
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={sendingFeatured || preparingFeaturedReceipt}
+                  >
+                    <BadgeCheck size={17} />
+                    {sendingFeatured
+                      ? "جارٍ إرسال طلب التوثيق..."
+                      : `إرسال طلب توثيق المتجر (${
+                          featuredPeriod === "yearly" ? "سنوي" : "شهري"
+                        } · ${selectedFeaturedDays} يوماً — ${selectedFeaturedPrice} ر.س)`}
+                  </Button>
+                </form>
+              )}
+            </Card>
+
             {/* زيادة عدد المنتجات للمشتركين في الباقة المدفوعة */}
             {canBuyExtraSlots && (
               <Card className="p-6">
@@ -1009,6 +1394,14 @@ function SettingsContent() {
                         <p className="font-bold text-slate-800">
                           {d.request_type === "extra_slots"
                             ? `زيادة +${d.requested_extra_slots} منتج`
+                            : d.request_type === "store_featured"
+                            ? `توثيق وتمييز المتجر (${
+                                d.featured_period === "yearly" ? "سنوي" : "شهري"
+                              }${
+                                d.requested_featured_days
+                                  ? ` · ${d.requested_featured_days} يوماً`
+                                  : ""
+                              })`
                             : "تفعيل / تجديد الباقة السنوية"}
                         </p>
                         <p className="mt-0.5 text-slate-400">

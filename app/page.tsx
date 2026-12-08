@@ -13,12 +13,14 @@ import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 import {
   ArrowLeft,
+  BadgeCheck,
   BarChart3,
   Boxes,
   CheckCircle2,
   ClipboardList,
   Coins,
   Mail,
+  MapPin,
   Package,
   Send,
   ShoppingBag,
@@ -28,9 +30,14 @@ import {
 } from "lucide-react";
 
 type FeaturedStore = {
+  id: string;
   name: string;
   category: string;
   slug: string;
+  city: string | null;
+  description: string | null;
+  cover_image_url: string | null;
+  products_count: number;
 };
 
 const CONTACT_SUBJECTS = [
@@ -114,18 +121,21 @@ function Landing({
   useEffect(() => {
     async function loadFeaturedStores() {
       const db = createClient();
-      const { data } = await db
-        .from("stores")
-        .select("name, category, slug, is_featured")
-        .eq("status", "active")
-        .not("slug", "is", null)
-        .order("is_featured", { ascending: false })
-        .limit(20);
+      const { data } = await db.rpc("get_public_featured_stores");
 
-      if (data && data.length > 0) {
-        const featured = data.filter((s) => s.is_featured);
-        const pool = featured.length >= 3 ? featured : data;
-        setFeaturedStores(pool.slice(0, 3));
+      if (Array.isArray(data) && data.length > 0) {
+        setFeaturedStores(
+          (data as Array<Partial<FeaturedStore>>).map((s) => ({
+            id: s.id || s.slug || "",
+            name: s.name || "",
+            category: s.category || "",
+            slug: s.slug || "",
+            city: s.city ?? null,
+            description: s.description ?? null,
+            cover_image_url: s.cover_image_url ?? null,
+            products_count: Number(s.products_count ?? 0),
+          }))
+        );
       } else {
         setFeaturedStores([]);
       }
@@ -520,43 +530,135 @@ function Landing({
         </div>
       </section>
 
-      <section className="bg-emerald-50 py-16">
-        <div className="mx-auto max-w-7xl px-5 md:px-8">
-          <div className="flex items-end justify-between">
-            <div>
-              <span className="text-sm font-bold text-emerald-600">
-                اكتشف سلتك
-              </span>
-              <h2 className="mt-2 text-3xl font-black">أشهر المتاجر</h2>
-            </div>
+      {featuredStores.length > 0 && (() => {
+        const repeatCount = Math.max(1, Math.ceil(6 / featuredStores.length));
+        const trackItems: Array<{ store: FeaturedStore; key: string }> = [];
+        for (let r = 0; r < repeatCount; r++) {
+          for (const st of featuredStores) {
+            trackItems.push({ store: st, key: `${st.id}-${r}` });
+          }
+        }
+        const durationSec = Math.max(32, trackItems.length * 7);
+
+        const renderStoreCard = (item: { store: FeaturedStore; key: string }, prefix: string) => {
+          const st = item.store;
+          const initial = st.name.trim().charAt(0) || "م";
+          return (
             <Link
-              href="/stores"
-              className="text-sm font-bold text-emerald-700 hover:underline"
+              href={`/store/${st.slug}`}
+              key={`${prefix}-${item.key}`}
+              dir="rtl"
+              className="group/card flex w-72 shrink-0 flex-col overflow-hidden rounded-3xl border border-emerald-100/90 bg-white shadow-xs transition duration-300 hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg sm:w-80"
             >
-              عرض كل المتاجر ←
-            </Link>
-          </div>
-          <div className="mt-7 grid gap-4 sm:grid-cols-3">
-            {featuredStores && featuredStores.length > 0 ? (
-              featuredStores.map((x, i) => (
-                <Link
-                  href={`/store/${x.slug}`}
-                  key={x.slug}
-                  className="rounded-2xl bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-                >
-                  <span className="text-4xl">{["🌷", "🍰", "✨"][i % 3]}</span>
-                  <h3 className="mt-4 font-black">{x.name}</h3>
-                  <p className="mt-1 text-xs text-slate-500">{x.category}</p>
-                </Link>
-              ))
-            ) : (
-              <div className="col-span-full text-sm text-slate-500">
-                لا توجد متاجر حالياً.
+              <div className="relative h-36 w-full overflow-hidden bg-gradient-to-br from-emerald-50 via-teal-50 to-sky-50">
+                {st.cover_image_url ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={st.cover_image_url}
+                    alt={st.name}
+                    className="h-full w-full object-cover transition duration-500 group-hover/card:scale-105"
+                  />
+                ) : (
+                  <div className="grid h-full w-full place-items-center">
+                    <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 text-2xl font-black text-white shadow-md shadow-emerald-600/20">
+                      {initial}
+                    </span>
+                  </div>
+                )}
+
+                <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-sky-600/95 px-2.5 py-1 text-[10px] font-black text-white shadow-sm backdrop-blur-xs">
+                  <BadgeCheck size={12} />
+                  متجر موثّق
+                </span>
+
+                {st.products_count > 0 && (
+                  <span className="absolute bottom-2.5 left-2.5 rounded-full bg-slate-900/70 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                    {st.products_count} منتج متوفر
+                  </span>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      </section>
+
+              <div className="flex flex-1 flex-col justify-between p-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="truncate text-base font-black text-slate-900 group-hover/card:text-emerald-700 transition">
+                      {st.name}
+                    </h3>
+                  </div>
+
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500">
+                    <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                      {st.category}
+                    </span>
+                    {st.city && (
+                      <span className="inline-flex items-center gap-1 text-slate-500">
+                        <MapPin size={11} className="text-slate-400" />
+                        {st.city}
+                      </span>
+                    )}
+                  </div>
+
+                  {st.description && (
+                    <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-500">
+                      {st.description}
+                    </p>
+                  )}
+                </div>
+
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-black text-emerald-700">
+                  زيارة المتجر
+                  <ArrowLeft size={13} />
+                </span>
+              </div>
+            </Link>
+          );
+        };
+
+        return (
+          <section className="overflow-hidden bg-emerald-50/80 py-16">
+            <div className="mx-auto max-w-7xl px-5 md:px-8">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-sky-700">
+                    <BadgeCheck size={16} />
+                    متاجر معتمدة وموثّقة على سلتك
+                  </span>
+                  <h2 className="mt-2 text-3xl font-black text-slate-900">
+                    المتاجر الموثّقة والمميزة
+                  </h2>
+                </div>
+                <p className="text-xs font-bold text-slate-500">
+                  مرّر المؤشر للإيقاف المؤقت واضغط لزيارة أي متجر
+                </p>
+              </div>
+            </div>
+
+            <div
+              dir="ltr"
+              className="group relative mt-8 overflow-hidden py-2"
+            >
+              {/* تلاشي ناعم على الأطراف */}
+              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-emerald-50 to-transparent sm:w-20" />
+              <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-emerald-50 to-transparent sm:w-20" />
+
+              <div
+                className="flex w-max animate-featured-marquee group-hover:[animation-play-state:paused]"
+                style={{ animationDuration: `${durationSec}s` }}
+              >
+                <div className="flex shrink-0 items-stretch gap-5 pr-5">
+                  {trackItems.map((item) => renderStoreCard(item, "a"))}
+                </div>
+                <div
+                  className="flex shrink-0 items-stretch gap-5 pr-5"
+                  aria-hidden="true"
+                >
+                  {trackItems.map((item) => renderStoreCard(item, "b"))}
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* قسم تواصل معنا */}
       <section id="contact" className="border-t border-slate-100 bg-white py-20">

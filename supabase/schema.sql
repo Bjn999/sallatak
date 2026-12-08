@@ -2,7 +2,7 @@
 -- Sallatak (سلتك) — Complete Fresh-Install Database Schema (v1.0)
 -- Includes all tables, indexes, RLS policies, storage bucket & policies,
 -- security triggers, seed data, and all Public/Merchant/Admin RPC functions
--- consolidated cleanly up to Update #016.
+-- consolidated cleanly up to Update #017.
 --
 -- Usage for a brand-new Supabase project:
 --   1. Copy & run this ENTIRE file ONCE in Supabase SQL Editor.
@@ -170,6 +170,7 @@ create table if not exists public.stores (
   status_reason text,
   suspended_at timestamptz,
   is_featured boolean not null default false,
+  featured_until timestamptz,
   created_at timestamptz not null default now()
 );
 
@@ -198,8 +199,10 @@ create table if not exists public.deposit_requests (
   store_id uuid not null references public.stores(id) on delete cascade,
   subscription_id uuid references public.store_subscriptions(id) on delete set null,
   plan_id uuid references public.plans(id),
-  request_type text not null default 'plan_upgrade' check (request_type in ('plan_upgrade', 'extra_slots')),
+  request_type text not null default 'plan_upgrade' check (request_type in ('plan_upgrade', 'extra_slots', 'store_featured')),
   requested_extra_slots int not null default 0 check (requested_extra_slots >= 0),
+  featured_period text check (featured_period is null or featured_period in ('monthly', 'yearly')),
+  requested_featured_days int not null default 0 check (requested_featured_days >= 0),
   amount numeric(10,2) not null,
   currency text not null default 'SAR',
   sender_name text,
@@ -708,6 +711,18 @@ create trigger trg_protect_profile_role
 before update on public.profiles
 for each row execute procedure public.protect_profile_role();
 
+create or replace function public.is_store_featured_active(
+  p_is_featured boolean,
+  p_featured_until timestamptz
+)
+returns boolean
+language sql
+stable
+as $$
+  select coalesce(p_is_featured, false)
+     and (p_featured_until is null or p_featured_until > now());
+$$;
+
 -- 6.3 Protect admin-managed columns on stores
 create or replace function public.protect_store_admin_fields()
 returns trigger
@@ -731,6 +746,7 @@ begin
     end if;
     if not v_is_admin then
       new.is_featured := false;
+      new.featured_until := null;
       new.status := 'active';
       new.status_reason := null;
       new.suspended_at := null;
@@ -741,6 +757,7 @@ begin
   if tg_op = 'UPDATE' and not v_is_admin then
     if new.owner_id is distinct from old.owner_id
        or new.is_featured is distinct from old.is_featured
+       or new.featured_until is distinct from old.featured_until
        or new.status is distinct from old.status
        or new.status_reason is distinct from old.status_reason
        or new.suspended_at is distinct from old.suspended_at then
@@ -1022,6 +1039,11 @@ declare
   v_sub record;
   v_plan record;
   v_pro_plan record;
+  v_pricing jsonb;
+  v_monthly_price numeric(10,2);
+  v_monthly_days int;
+  v_yearly_price numeric(10,2);
+  v_yearly_days int;
 begin
   if not exists (select 1 from public.stores where id = new.store_id) then
     raise exception 'المتجر غير موجود.';
@@ -1045,6 +1067,8 @@ begin
     end if;
     new.amount := v_plan.price_sar;
     new.requested_extra_slots := 0;
+    new.featured_period := null;
+    new.requested_featured_days := 0;
     new.currency := 'SAR';
     new.subscription_id := v_sub.sub_id;
   elsif new.request_type = 'extra_slots' then
@@ -1060,8 +1084,49 @@ begin
     end if;
     new.plan_id := v_sub.plan_id;
     new.subscription_id := v_sub.sub_id;
+    new.featured_period := null;
+    new.requested_featured_days := 0;
     new.amount := (new.requested_extra_slots / coalesce(v_pro_plan.extra_slot_size, 10))
                   * coalesce(v_pro_plan.extra_slot_price_sar, 5);
+    new.currency := 'SAR';
+  elsif new.request_type = 'store_featured' then
+    if v_sub.sub_id is null
+       or coalesce(v_sub.plan_code, 'free') = 'free'
+       or v_sub.status <> 'active'
+       or public.is_store_subscription_expired(new.store_id) then
+      raise exception 'ميزة توثيق وتمييز المتجر متاحة فقط لمشتركي الباقة المدفوعة السارية.';
+    end if;
+    if coalesce(new.featured_period, '') not in ('monthly', 'yearly') then
+      raise exception 'يرجى اختيار مدة التوثيق (شهري أو سنوي).';
+    end if;
+
+    select value into v_pricing
+    from public.platform_settings
+    where key = 'featured_pricing'
+    limit 1;
+
+    v_monthly_price := coalesce((v_pricing->>'monthly_price_sar')::numeric, 15);
+    v_monthly_days := greatest(coalesce((v_pricing->>'monthly_days')::int, 30), 1);
+    v_yearly_price := coalesce((v_pricing->>'yearly_price_sar')::numeric, 50);
+    v_yearly_days := greatest(coalesce((v_pricing->>'yearly_days')::int, 365), 1);
+
+    if new.featured_period = 'monthly' then
+      if v_monthly_price <= 0 then
+        raise exception 'باقة التوثيق الشهرية غير مفعلة حالياً.';
+      end if;
+      new.amount := v_monthly_price;
+      new.requested_featured_days := v_monthly_days;
+    else
+      if v_yearly_price <= 0 then
+        raise exception 'باقة التوثيق السنوية غير مفعلة حالياً.';
+      end if;
+      new.amount := v_yearly_price;
+      new.requested_featured_days := v_yearly_days;
+    end if;
+
+    new.plan_id := v_sub.plan_id;
+    new.subscription_id := v_sub.sub_id;
+    new.requested_extra_slots := 0;
     new.currency := 'SAR';
   end if;
 
@@ -2029,6 +2094,57 @@ $$;
 
 grant execute on function public.submit_contact_message(text, text, text, text, text) to anon, authenticated;
 
+-- 7.7 Public Verified/Featured Stores (for homepage slow horizontal marquee)
+drop function if exists public.get_public_featured_stores();
+create or replace function public.get_public_featured_stores()
+returns table (
+  id uuid,
+  name text,
+  slug text,
+  category text,
+  city text,
+  description text,
+  cover_image_url text,
+  products_count int
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    s.id,
+    s.name,
+    s.slug,
+    s.category,
+    s.city,
+    s.description,
+    (
+      select coalesce(nullif(p.images[1], ''), p.image_url)
+      from public.products p
+      where p.store_id = s.id
+        and p.is_active = true
+        and coalesce(nullif(p.images[1], ''), p.image_url) is not null
+      order by p.created_at desc
+      limit 1
+    ) as cover_image_url,
+    (
+      select count(*)::int
+      from public.products p
+      where p.store_id = s.id
+        and p.is_active = true
+        and p.stock > 0
+    ) as products_count
+  from public.stores s
+  where s.status = 'active'
+    and s.slug is not null
+    and public.is_store_featured_active(s.is_featured, s.featured_until)
+  order by s.featured_until desc nulls first, s.created_at desc
+  limit 30;
+$$;
+
+grant execute on function public.get_public_featured_stores() to anon, authenticated;
+
 -- ============================================================================
 -- 8. ADMIN RPC FUNCTIONS
 -- ============================================================================
@@ -2048,6 +2164,9 @@ declare
   v_new_sub_id uuid;
   v_cur_sub_id uuid;
   v_addon_id uuid;
+  v_cur_featured_until timestamptz;
+  v_new_featured_until timestamptz;
+  v_days int;
 begin
   if not public.is_admin() then
     raise exception 'هذه العملية مخصصة للإدارة فقط.';
@@ -2146,6 +2265,49 @@ begin
     );
 
     return jsonb_build_object('status', 'approved', 'addon_id', v_addon_id);
+
+  elsif v_dep.request_type = 'store_featured' then
+    select featured_until into v_cur_featured_until
+    from public.stores
+    where id = v_dep.store_id
+    for update;
+
+    if not found then
+      raise exception 'المتجر غير موجود.';
+    end if;
+
+    v_days := greatest(coalesce(v_dep.requested_featured_days, 30), 1);
+    v_new_featured_until := greatest(coalesce(v_cur_featured_until, now()), now()) + make_interval(days => v_days);
+
+    update public.stores
+    set is_featured = true,
+        featured_until = v_new_featured_until
+    where id = v_dep.store_id;
+
+    update public.deposit_requests
+    set status = 'approved',
+        reviewed_by = auth.uid(),
+        reviewed_at = now(),
+        note = coalesce(nullif(trim(coalesce(p_note, '')), ''), note)
+    where id = v_dep.id;
+
+    insert into public.admin_audit_logs(admin_id, action, target_type, target_id, details)
+    values (
+      auth.uid(),
+      'approve_store_featured',
+      'deposit_request',
+      v_dep.id,
+      jsonb_build_object(
+        'store_id', v_dep.store_id,
+        'featured_period', v_dep.featured_period,
+        'days', v_days,
+        'featured_until', v_new_featured_until,
+        'amount', v_dep.amount,
+        'note', p_note
+      )
+    );
+
+    return jsonb_build_object('status', 'approved', 'featured_until', v_new_featured_until);
   end if;
 
   raise exception 'نوع الطلب غير معروف.';
@@ -2265,23 +2427,30 @@ $$;
 
 grant execute on function public.admin_set_store_status(uuid, text, text) to authenticated;
 
--- 8.4 Toggle store featured flag
+-- 8.4 Toggle store featured flag (with optional expiry date)
+drop function if exists public.admin_toggle_store_featured(uuid, boolean);
+drop function if exists public.admin_toggle_store_featured(uuid, boolean, timestamptz);
 create or replace function public.admin_toggle_store_featured(
   p_store_id uuid,
-  p_featured boolean
+  p_featured boolean,
+  p_featured_until timestamptz default null
 )
 returns jsonb
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_featured boolean := coalesce(p_featured, false);
+  v_until timestamptz := case when coalesce(p_featured, false) then p_featured_until else null end;
 begin
   if not public.is_admin() then
     raise exception 'هذه العملية مخصصة للإدارة فقط.';
   end if;
 
   update public.stores
-  set is_featured = coalesce(p_featured, false)
+  set is_featured = v_featured,
+      featured_until = v_until
   where id = p_store_id;
 
   if not found then
@@ -2294,14 +2463,14 @@ begin
     'toggle_store_featured',
     'store',
     p_store_id,
-    jsonb_build_object('is_featured', coalesce(p_featured, false))
+    jsonb_build_object('is_featured', v_featured, 'featured_until', v_until)
   );
 
-  return jsonb_build_object('store_id', p_store_id, 'is_featured', coalesce(p_featured, false));
+  return jsonb_build_object('store_id', p_store_id, 'is_featured', v_featured, 'featured_until', v_until);
 end;
 $$;
 
-grant execute on function public.admin_toggle_store_featured(uuid, boolean) to authenticated;
+grant execute on function public.admin_toggle_store_featured(uuid, boolean, timestamptz) to authenticated;
 
 -- 8.5 Admin manual subscription management
 create or replace function public.admin_manage_store_subscription(
@@ -2524,6 +2693,7 @@ $$;
 grant execute on function public.get_admin_dashboard_stats() to authenticated;
 
 -- 8.8 Admin stores list
+drop function if exists public.get_admin_stores_list();
 create or replace function public.get_admin_stores_list()
 returns table (
   id uuid,
@@ -2535,6 +2705,8 @@ returns table (
   status text,
   status_reason text,
   is_featured boolean,
+  featured_until timestamptz,
+  is_featured_active boolean,
   created_at timestamptz,
   owner_id uuid,
   owner_name text,
@@ -2571,6 +2743,8 @@ begin
     s.status,
     s.status_reason,
     s.is_featured,
+    s.featured_until,
+    public.is_store_featured_active(s.is_featured, s.featured_until) as is_featured_active,
     s.created_at,
     s.owner_id,
     coalesce(pr.full_name, '') as owner_name,
@@ -2941,12 +3115,22 @@ where not exists (select 1 from public.payment_accounts);
 
 -- 10.4 Default Platform Settings (editable from /admin/settings)
 insert into public.platform_settings (key, value)
-values (
-  'general',
-  jsonb_build_object(
-    'support_whatsapp', '',
-    'support_email', '',
-    'deposit_instructions', 'يرجى التحويل إلى أحد الحسابات المعتمدة ثم رفع صورة واضحة لسند الإيداع ليتم التفعيل.'
+values
+  (
+    'general',
+    jsonb_build_object(
+      'support_whatsapp', '',
+      'support_email', '',
+      'deposit_instructions', 'يرجى التحويل إلى أحد الحسابات المعتمدة ثم رفع صورة واضحة لسند الإيداع ليتم التفعيل.'
+    )
+  ),
+  (
+    'featured_pricing',
+    jsonb_build_object(
+      'monthly_price_sar', 15,
+      'monthly_days', 30,
+      'yearly_price_sar', 50,
+      'yearly_days', 365
+    )
   )
-)
 on conflict (key) do nothing;

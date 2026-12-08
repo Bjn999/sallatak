@@ -107,7 +107,9 @@ export default function AdminStoresPage() {
       paid: stores.filter((s) => s.plan_code !== "free" && !s.is_expired).length,
       free: stores.filter((s) => s.plan_code === "free").length,
       expired: stores.filter((s) => s.is_expired).length,
-      featured: stores.filter((s) => s.is_featured).length,
+      featured: stores.filter((s) =>
+        s.is_featured_active !== undefined ? s.is_featured_active : s.is_featured
+      ).length,
     };
   }, [stores]);
 
@@ -120,7 +122,13 @@ export default function AdminStoresPage() {
         return false;
       if (filter === "free" && s.plan_code !== "free") return false;
       if (filter === "expired" && !s.is_expired) return false;
-      if (filter === "featured" && !s.is_featured) return false;
+      if (
+        filter === "featured" &&
+        !(s.is_featured_active !== undefined
+          ? s.is_featured_active
+          : s.is_featured)
+      )
+        return false;
 
       if (!q) return true;
       return (
@@ -245,10 +253,12 @@ export default function AdminStoresPage() {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5 font-black text-slate-900">
                           <span>{s.name}</span>
-                          {s.is_featured && (
+                          {(s.is_featured_active !== undefined
+                            ? s.is_featured_active
+                            : s.is_featured) && (
                             <Star
                               size={14}
-                              className="shrink-0 text-amber-500"
+                              className="shrink-0 text-sky-500"
                               fill="currentColor"
                             />
                           )}

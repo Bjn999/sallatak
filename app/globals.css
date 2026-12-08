@@ -20,3 +20,23 @@ button, input, select { font: inherit; }
 .animate-toast-in {
   animation: toast-slide-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@keyframes featured-marquee {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+.animate-featured-marquee {
+  animation: featured-marquee 38s linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-featured-marquee {
+    animation: none;
+  }
+}

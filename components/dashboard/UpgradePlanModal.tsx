@@ -18,6 +18,8 @@ export interface SubmittedDeposit {
   id: string;
   request_type: string;
   requested_extra_slots: number;
+  featured_period?: "monthly" | "yearly" | null;
+  requested_featured_days?: number;
   amount: number;
   currency: string;
   sender_name: string | null;

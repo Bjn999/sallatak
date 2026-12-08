@@ -24,7 +24,7 @@ import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 
 type StatusFilter = "pending" | "approved" | "rejected" | "all";
-type TypeFilter = "all" | "plan_upgrade" | "extra_slots";
+type TypeFilter = "all" | "plan_upgrade" | "extra_slots" | "store_featured";
 
 function formatDateAr(value: string) {
   return new Date(value).toLocaleDateString("ar-YE", {
@@ -39,7 +39,7 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
   const { data, error } = await db
     .from("deposit_requests")
     .select(
-      "id, store_id, request_type, requested_extra_slots, amount, sender_name, sender_phone, receipt_path, status, note, created_at, reviewed_at, stores(name, slug, whatsapp), plans(name)"
+      "id, store_id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, sender_name, sender_phone, receipt_path, status, note, created_at, reviewed_at, stores(name, slug, whatsapp), plans(name)"
     )
     .order("created_at", { ascending: false });
 
@@ -48,8 +48,10 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
   type RawRow = {
     id: string;
     store_id: string;
-    request_type: "plan_upgrade" | "extra_slots";
+    request_type: "plan_upgrade" | "extra_slots" | "store_featured";
     requested_extra_slots: number | null;
+    featured_period: "monthly" | "yearly" | null;
+    requested_featured_days: number | null;
     amount: number | string;
     sender_name: string | null;
     sender_phone: string | null;
@@ -78,6 +80,8 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
       request_type: row.request_type,
       plan_name: planObj?.name || "الباقة السنوية",
       requested_extra_slots: Number(row.requested_extra_slots ?? 0),
+      featured_period: row.featured_period ?? null,
+      requested_featured_days: Number(row.requested_featured_days ?? 0),
       amount: Number(row.amount ?? 0),
       sender_name: row.sender_name,
       sender_phone: row.sender_phone,
@@ -172,7 +176,7 @@ export default function AdminDepositsPage() {
               مراجعة طلبات الإيداع
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              معاينة سندات التحويل البنكي واعتماد ترقيات الباقة السنوية وحزم المنتجات الإضافية.
+              معاينة سندات التحويل البنكي واعتماد ترقيات الباقة السنوية، حزم المنتجات الإضافية، وطلبات توثيق المتاجر.
             </p>
           </div>
           <button
@@ -218,6 +222,7 @@ export default function AdminDepositsPage() {
                 ["all", "الكل"],
                 ["plan_upgrade", "الباقة السنوية"],
                 ["extra_slots", "حزم إضافية"],
+                ["store_featured", "توثيق متجر"],
               ] as Array<[TypeFilter, string]>
             ).map(([key, label]) => (
               <button
@@ -277,6 +282,10 @@ export default function AdminDepositsPage() {
                         {dep.request_type === "plan_upgrade" ? (
                           <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-700">
                             ترقية / تجديد سنوي
+                          </span>
+                        ) : dep.request_type === "store_featured" ? (
+                          <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-amber-800">
+                            توثيق ({dep.featured_period === "yearly" ? "سنوي" : "شهري"})
                           </span>
                         ) : (
                           <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-sky-700">

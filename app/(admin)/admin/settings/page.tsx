@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  BadgeCheck,
   Edit3,
   Landmark,
   Plus,
@@ -22,6 +23,11 @@ import {
 } from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import {
+  DEFAULT_FEATURED_PRICING,
+  parseFeaturedPricing,
+  type FeaturedPricingConfig,
+} from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 type PaymentAccountRow = {
@@ -42,28 +48,37 @@ type GeneralSettings = {
   deposit_instructions: string;
 };
 
-type SettingsTab = "payments" | "general";
+type SettingsTab = "payments" | "featured" | "general";
 
 async function fetchSettingsData(): Promise<{
   accounts: PaymentAccountRow[];
   general: GeneralSettings;
+  featuredPricing: FeaturedPricingConfig;
 }> {
   const db = createClient();
-  const [{ data: accData, error: accErr }, { data: settingsData }] =
-    await Promise.all([
-      db
-        .from("payment_accounts")
-        .select(
-          "id, bank_name, account_type, account_holder, account_number, currency, notes, is_active, sort_order"
-        )
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: true }),
-      db
-        .from("platform_settings")
-        .select("value")
-        .eq("key", "general")
-        .maybeSingle(),
-    ]);
+  const [
+    { data: accData, error: accErr },
+    { data: settingsData },
+    { data: featuredData },
+  ] = await Promise.all([
+    db
+      .from("payment_accounts")
+      .select(
+        "id, bank_name, account_type, account_holder, account_number, currency, notes, is_active, sort_order"
+      )
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    db
+      .from("platform_settings")
+      .select("value")
+      .eq("key", "general")
+      .maybeSingle(),
+    db
+      .from("platform_settings")
+      .select("value")
+      .eq("key", "featured_pricing")
+      .maybeSingle(),
+  ]);
 
   if (accErr) throw accErr;
 
@@ -83,6 +98,7 @@ async function fetchSettingsData(): Promise<{
       sort_order: Number(a.sort_order ?? 0),
     })),
     general,
+    featuredPricing: parseFeaturedPricing(featuredData?.value),
   };
 }
 
@@ -350,9 +366,12 @@ export default function AdminSettingsPage() {
     support_email: "",
     deposit_instructions: "",
   });
+  const [featuredPricing, setFeaturedPricing] =
+    useState<FeaturedPricingConfig>(DEFAULT_FEATURED_PRICING);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
+  const [savingFeatured, setSavingFeatured] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -371,6 +390,7 @@ export default function AdminSettingsPage() {
         if (!active) return;
         setAccounts(res.accounts);
         setGeneral(res.general);
+        setFeaturedPricing(res.featuredPricing);
       })
       .catch((err: unknown) => {
         if (active) toast.error(getErrorMessage(err, "تعذر تحميل الإعدادات."));
@@ -390,6 +410,7 @@ export default function AdminSettingsPage() {
       const res = await fetchSettingsData();
       setAccounts(res.accounts);
       setGeneral(res.general);
+      setFeaturedPricing(res.featuredPricing);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر تحديث الإعدادات."));
     } finally {
@@ -459,6 +480,55 @@ export default function AdminSettingsPage() {
     }
   }
 
+  async function handleSaveFeaturedPricing(e: React.FormEvent) {
+    e.preventDefault();
+
+    const mPrice = Number(featuredPricing.monthly_price_sar);
+    const mDays = Math.round(Number(featuredPricing.monthly_days));
+    const yPrice = Number(featuredPricing.yearly_price_sar);
+    const yDays = Math.round(Number(featuredPricing.yearly_days));
+
+    if (!Number.isFinite(mPrice) || mPrice <= 0 || !Number.isFinite(mDays) || mDays < 1) {
+      toast.warning("يرجى إدخال سعر ومدة صحيحة للتوثيق الشهري.");
+      return;
+    }
+    if (!Number.isFinite(yPrice) || yPrice <= 0 || !Number.isFinite(yDays) || yDays < 1) {
+      toast.warning("يرجى إدخال سعر ومدة صحيحة للتوثيق السنوي.");
+      return;
+    }
+
+    setSavingFeatured(true);
+    try {
+      const db = createClient();
+      const payload: FeaturedPricingConfig = {
+        monthly_price_sar: mPrice,
+        monthly_days: mDays,
+        yearly_price_sar: yPrice,
+        yearly_days: yDays,
+      };
+
+      const { error } = await db.from("platform_settings").upsert({
+        key: "featured_pricing",
+        value: payload,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+
+      setFeaturedPricing(payload);
+      await db.rpc("log_admin_action", {
+        p_action: "update_featured_pricing",
+        p_target_type: "platform_settings",
+        p_target_id: null,
+        p_details: payload,
+      });
+      toast.success("تم حفظ أسعار ومدة توثيق المتاجر بنجاح.");
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر حفظ إعدادات التوثيق."));
+    } finally {
+      setSavingFeatured(false);
+    }
+  }
+
   async function handleSaveGeneral(e: React.FormEvent) {
     e.preventDefault();
     setSavingGeneral(true);
@@ -524,6 +594,7 @@ export default function AdminSettingsPage() {
           {(
             [
               ["payments", "حسابات الدفع والإيداع", Landmark],
+              ["featured", "توثيق وتمييز المتاجر", BadgeCheck],
               ["general", "الإعدادات العامة", Settings],
             ] as const
           ).map(([key, label, Icon]) => (
@@ -693,6 +764,122 @@ export default function AdminSettingsPage() {
               )}
             </Card>
           </div>
+        )}
+
+        {tab === "featured" && (
+          <Card className="mt-6 max-w-2xl p-6">
+            <div className="flex items-start gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
+                <BadgeCheck size={22} />
+              </span>
+              <div>
+                <h2 className="text-lg font-black text-slate-900">
+                  تسعير ومدة توثيق وتمييز المتاجر
+                </h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  تحكّم في أسعار ومدد التوثيق (شهري / سنوي) الظاهرة لمشتركي الباقة
+                  المدفوعة السارية. أي تعديل يُطبّق فوراً على الطلبات الجديدة.
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveFeaturedPricing}
+              className="mt-6 space-y-5"
+            >
+              <div className="rounded-2xl border border-sky-100 bg-sky-50/40 p-4">
+                <h3 className="text-sm font-black text-slate-900">
+                  خيار التوثيق الشهري
+                </h3>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    السعر (ريال سعودي)
+                    <input
+                      type="number"
+                      min={1}
+                      step="0.5"
+                      required
+                      value={featuredPricing.monthly_price_sar}
+                      onChange={(e) =>
+                        setFeaturedPricing((prev) => ({
+                          ...prev,
+                          monthly_price_sar: Number(e.target.value),
+                        }))
+                      }
+                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
+                      dir="ltr"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    المدة (بالأيام)
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      required
+                      value={featuredPricing.monthly_days}
+                      onChange={(e) =>
+                        setFeaturedPricing((prev) => ({
+                          ...prev,
+                          monthly_days: Number(e.target.value),
+                        }))
+                      }
+                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
+                      dir="ltr"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
+                <h3 className="text-sm font-black text-slate-900">
+                  خيار التوثيق السنوي
+                </h3>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    السعر (ريال سعودي)
+                    <input
+                      type="number"
+                      min={1}
+                      step="0.5"
+                      required
+                      value={featuredPricing.yearly_price_sar}
+                      onChange={(e) =>
+                        setFeaturedPricing((prev) => ({
+                          ...prev,
+                          yearly_price_sar: Number(e.target.value),
+                        }))
+                      }
+                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
+                      dir="ltr"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    المدة (بالأيام)
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      required
+                      value={featuredPricing.yearly_days}
+                      onChange={(e) =>
+                        setFeaturedPricing((prev) => ({
+                          ...prev,
+                          yearly_days: Number(e.target.value),
+                        }))
+                      }
+                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
+                      dir="ltr"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <Button type="submit" disabled={savingFeatured}>
+                {savingFeatured ? "جارٍ الحفظ..." : "حفظ أسعار ومدة التوثيق"}
+              </Button>
+            </form>
+          </Card>
         )}
 
         {tab === "general" && (

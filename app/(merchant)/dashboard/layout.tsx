@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { StoreProvider } from "@/components/dashboard/store-context";
 import {
   computeStoreDerived,
+  isStoreFeaturedActive,
   type MerchantStore,
   type MerchantUser,
 } from "@/lib/store-utils";
@@ -52,7 +53,7 @@ export default async function MerchantDashboardLayout({
     supabase
       .from("stores")
       .select(
-        "id, name, slug, category, whatsapp, description, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, countries(name_ar, dial_code, timezone)"
+        "id, name, slug, category, whatsapp, description, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, is_featured, featured_until, countries(name_ar, dial_code, timezone)"
       )
       .eq("owner_id", user.id)
       .maybeSingle(),
@@ -147,6 +148,12 @@ export default async function MerchantDashboardLayout({
     currency: (storeRow.currency || "YER") as CurrencyCode,
     status: (storeRow.status || "active") as MerchantStore["status"],
     statusReason: storeRow.status_reason ?? null,
+    isFeatured: Boolean(storeRow.is_featured),
+    featuredUntil: storeRow.featured_until ?? null,
+    isFeaturedActive: isStoreFeaturedActive(
+      storeRow.is_featured,
+      storeRow.featured_until
+    ),
     subscriptionStatus,
     subscriptionExpiresAt,
     extraProductSlots,

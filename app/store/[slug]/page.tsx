@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowUpDown,
+  BadgeCheck,
   Ban,
   CheckCircle2,
   ChevronLeft,
@@ -60,7 +61,7 @@ import {
   type CountryPhoneOption,
 } from "@/lib/phone";
 import { normalizeProductImages } from "@/lib/upload";
-import { normalizeSocialUrl } from "@/lib/store-utils";
+import { isStoreFeaturedActive, normalizeSocialUrl } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 function InstagramIcon({ size = 16 }: { size?: number }) {
@@ -126,6 +127,8 @@ type StoreInfo = {
   instagram_url: string | null;
   tiktok_url: string | null;
   facebook_url: string | null;
+  is_featured: boolean;
+  featured_until: string | null;
   currency: string;
   status: string;
   owner_id: string;
@@ -176,7 +179,7 @@ export default function PublicStorePage() {
             db
               .from("stores")
               .select(
-                "id, name, slug, category, whatsapp, description, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, currency, status, owner_id, countries(dial_code)"
+                "id, name, slug, category, whatsapp, description, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, is_featured, featured_until, currency, status, owner_id, countries(dial_code)"
               )
               .eq("slug", slug)
               .single(),
@@ -215,6 +218,8 @@ export default function PublicStorePage() {
           instagram_url: storeData.instagram_url ?? null,
           tiktok_url: storeData.tiktok_url ?? null,
           facebook_url: storeData.facebook_url ?? null,
+          is_featured: Boolean(storeData.is_featured),
+          featured_until: storeData.featured_until ?? null,
           currency: storeData.currency || "YER",
           status: storeData.status || "active",
           owner_id: storeData.owner_id,
@@ -537,10 +542,10 @@ export default function PublicStorePage() {
         <Store size={48} className="text-slate-300" />
         <h1 className="text-2xl font-black text-slate-800">المتجر غير موجود</h1>
         <p className="text-sm text-slate-500">
-          تأكد من صحة الرابط أو تصفّح المتاجر المتاحة على سلتك.
+          تأكد من صحة الرابط أو عد إلى الصفحة الرئيسية لمنصة سلتك.
         </p>
         <Button asChild>
-          <Link href="/stores">تصفح المتاجر</Link>
+          <Link href="/">العودة للرئيسية</Link>
         </Button>
       </main>
     );
@@ -559,12 +564,11 @@ export default function PublicStorePage() {
           هذا المتجر موقوف مؤقتاً
         </h1>
         <p className="max-w-md text-sm leading-6 text-slate-500">
-          عذراً، متجر <b>{store.name}</b> غير متاح للطلب حالياً. يمكنك تصفّح
-          المتاجر الأخرى على سلتك.
+          عذراً، متجر <b>{store.name}</b> غير متاح للطلب حالياً.
         </p>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
           <Button asChild>
-            <Link href="/stores">تصفح المتاجر</Link>
+            <Link href="/">العودة للرئيسية</Link>
           </Button>
           {isOwner && (
             <Button variant="outline" asChild>
@@ -583,6 +587,11 @@ export default function PublicStorePage() {
         `مرحباً ${store.name}، لدي استفسار بخصوص منتجاتكم.`
       )}`
     : null;
+
+  const isVerifiedStore = isStoreFeaturedActive(
+    store.is_featured,
+    store.featured_until
+  );
 
   const announcementMessage = store.announcement_text?.trim() || "";
   const showAnnouncement =
@@ -634,8 +643,17 @@ export default function PublicStorePage() {
               {storeInitial}
             </span>
             <div className="min-w-0">
-              <p className="truncate text-sm font-black text-slate-900 sm:text-base">
-                {store.name}
+              <p className="flex items-center gap-1.5 text-sm font-black text-slate-900 sm:text-base">
+                <span className="truncate">{store.name}</span>
+                {isVerifiedStore && (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-black text-sky-700 ring-1 ring-sky-200/80"
+                    title="متجر موثّق ومعتمد على سلتك"
+                  >
+                    <BadgeCheck size={13} className="text-sky-600" />
+                    <span className="hidden sm:inline">موثّق</span>
+                  </span>
+                )}
               </p>
               <p className="truncate text-[11px] font-bold text-emerald-700">
                 {store.category}
@@ -711,6 +729,12 @@ export default function PublicStorePage() {
                 <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-bold text-slate-200">
                   {store.category}
                 </span>
+                {isVerifiedStore && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/20 px-3 py-1 text-xs font-black text-sky-200">
+                    <BadgeCheck size={14} className="text-sky-300" />
+                    متجر موثّق
+                  </span>
+                )}
               </div>
 
               <h1 className="mt-4 text-3xl font-black tracking-tight text-white md:text-5xl">
@@ -1291,15 +1315,14 @@ export default function PublicStorePage() {
         )}
 
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-6 text-xs text-slate-500 sm:flex-row md:px-8">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <span className="font-black text-slate-800">{store.name}</span>
-            <span className="text-slate-300">•</span>
-            <Link
-              href="/stores"
-              className="font-bold text-emerald-700 hover:underline"
-            >
-              تصفح المزيد من المتاجر
-            </Link>
+            {isVerifiedStore && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-black text-sky-700">
+                <BadgeCheck size={12} />
+                متجر موثّق
+              </span>
+            )}
           </div>
           <Link
             href="/"
