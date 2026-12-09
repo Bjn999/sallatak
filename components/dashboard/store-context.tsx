@@ -234,7 +234,7 @@ export function StoreProvider({
       db
         .from("stores")
         .select(
-          "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, is_featured, featured_until, created_at, countries(name_ar, dial_code, timezone)"
+          "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, announcement_starts_at, announcement_ends_at, announcement_show_countdown, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, is_featured, featured_until, created_at, countries(name_ar, dial_code, timezone)"
         )
         .eq("owner_id", authUser.id)
         .maybeSingle(),
@@ -311,6 +311,9 @@ export function StoreProvider({
         themeColor: getStoreTheme(storeRow.theme_color).key,
         announcementText: storeRow.announcement_text || "",
         announcementEnabled: Boolean(storeRow.announcement_enabled),
+        announcementStartsAt: storeRow.announcement_starts_at ?? null,
+        announcementEndsAt: storeRow.announcement_ends_at ?? null,
+        announcementShowCountdown: Boolean(storeRow.announcement_show_countdown),
         workingHours: storeRow.working_hours || "",
         city: storeRow.city || "",
         address: storeRow.address || "",

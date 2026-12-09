@@ -16,6 +16,7 @@ import {
 import {
   ArrowLeft,
   BadgeCheck,
+  CalendarClock,
   Check,
   CheckCircle2,
   Clock,
@@ -34,9 +35,11 @@ import {
   Share2,
   Sparkles,
   Store,
+  Timer,
   Trash2,
   Upload,
   User,
+  X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useMerchantStore } from "@/components/dashboard/store-context";
@@ -65,8 +68,12 @@ import {
 import {
   DEFAULT_FEATURED_PRICING,
   evaluateVerificationEligibility,
+  formatAnnouncementCountdown,
+  fromDateTimeLocalInput,
+  getAnnouncementState,
   normalizeSocialUrl,
   parseFeaturedPricing,
+  toDateTimeLocalInput,
   type FeaturedPricingConfig,
 } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
@@ -154,6 +161,23 @@ function SettingsContent() {
   const [announcementText, setAnnouncementText] = useState(
     store.announcementText
   );
+  const [announcementMode, setAnnouncementMode] = useState<
+    "permanent" | "scheduled"
+  >(() =>
+    store.announcementStartsAt || store.announcementEndsAt
+      ? "scheduled"
+      : "permanent"
+  );
+  const [announcementStartsAt, setAnnouncementStartsAt] = useState(() =>
+    toDateTimeLocalInput(store.announcementStartsAt)
+  );
+  const [announcementEndsAt, setAnnouncementEndsAt] = useState(() =>
+    toDateTimeLocalInput(store.announcementEndsAt)
+  );
+  const [announcementShowCountdown, setAnnouncementShowCountdown] = useState(
+    () => Boolean(store.announcementShowCountdown)
+  );
+  const [settingsNowMs, setSettingsNowMs] = useState<number>(() => Date.now());
   const [workingHours, setWorkingHours] = useState(store.workingHours);
   const [city, setCity] = useState(store.city);
   const [address, setAddress] = useState(store.address);
@@ -177,6 +201,14 @@ function SettingsContent() {
   const [savingStore, setSavingStore] = useState(false);
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    if (!announcementEnabled || announcementMode !== "scheduled") return;
+    const id = window.setInterval(() => {
+      setSettingsNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [announcementEnabled, announcementMode]);
 
   useEffect(() => {
     return () => {
@@ -511,6 +543,36 @@ function SettingsContent() {
       return;
     }
 
+    const nextStartsAtIso =
+      announcementMode === "scheduled"
+        ? fromDateTimeLocalInput(announcementStartsAt)
+        : null;
+    const nextEndsAtIso =
+      announcementMode === "scheduled"
+        ? fromDateTimeLocalInput(announcementEndsAt)
+        : null;
+
+    if (announcementEnabled && announcementMode === "scheduled") {
+      if (!nextEndsAtIso) {
+        toast.warning(
+          "يرجى تحديد تاريخ ووقت انتهاء الإعلان المؤقت أو اختيار الوضع الدائم."
+        );
+        return;
+      }
+      const endMs = new Date(nextEndsAtIso).getTime();
+      const startMs = nextStartsAtIso ? new Date(nextStartsAtIso).getTime() : null;
+      if (startMs !== null && endMs <= startMs) {
+        toast.warning("يجب أن يكون وقت انتهاء الإعلان بعد وقت البداية.");
+        return;
+      }
+      if (endMs <= Date.now()) {
+        toast.warning(
+          "وقت انتهاء الإعلان قد مضى بالفعل. اختر وقتاً مستقبلياً أو أوقف الإعلان."
+        );
+        return;
+      }
+    }
+
     if (pendingLogoFile && pendingLogoFile.size > MAX_UPLOAD_BYTES) {
       toast.warning("حجم الشعار يجب ألا يتجاوز 1 ميجابايت.");
       return;
@@ -578,6 +640,10 @@ function SettingsContent() {
           theme_color: themeColor,
           announcement_enabled: announcementEnabled,
           announcement_text: cleanAnnouncement || null,
+          announcement_starts_at: nextStartsAtIso,
+          announcement_ends_at: nextEndsAtIso,
+          announcement_show_countdown:
+            announcementMode === "scheduled" ? announcementShowCountdown : false,
         })
         .eq("id", store.id)
         .eq("owner_id", user.id);
@@ -1244,48 +1310,320 @@ function SettingsContent() {
               </Card>
 
               {/* شريط الإعلان العلوي */}
-              <Card className="p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-600">
-                      <Megaphone size={18} />
-                    </span>
-                    <div>
-                      <h2 className="text-base font-black text-slate-900">
-                        شريط الإعلان العلوي
-                      </h2>
-                      <p className="text-xs text-slate-400">
-                        شريط خفيف في أعلى المتجر لعرض عرض سريع أو تنبيه مهم للعملاء.
-                      </p>
+              {(() => {
+                const startIso =
+                  announcementMode === "scheduled"
+                    ? fromDateTimeLocalInput(announcementStartsAt)
+                    : null;
+                const endIso =
+                  announcementMode === "scheduled"
+                    ? fromDateTimeLocalInput(announcementEndsAt)
+                    : null;
+                const annState = getAnnouncementState(
+                  {
+                    enabled: announcementEnabled,
+                    text: announcementText,
+                    startsAt: startIso,
+                    endsAt: endIso,
+                  },
+                  settingsNowMs
+                );
+
+                const applyQuickDuration = (hours: number) => {
+                  const now = Date.now();
+                  setSettingsNowMs(now);
+                  const baseMs =
+                    startIso && new Date(startIso).getTime() > now
+                      ? new Date(startIso).getTime()
+                      : now;
+                  const target = new Date(baseMs + hours * 3600 * 1000);
+                  setAnnouncementMode("scheduled");
+                  setAnnouncementEndsAt(
+                    toDateTimeLocalInput(target.toISOString())
+                  );
+                };
+
+                const formatShortDateTime = (ms: number | null) => {
+                  if (!ms) return "";
+                  try {
+                    return new Intl.DateTimeFormat("ar-YE", {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: store.timezone || "Asia/Aden",
+                    }).format(new Date(ms));
+                  } catch {
+                    return new Date(ms).toLocaleString("ar");
+                  }
+                };
+
+                return (
+                  <Card className="p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                      <div className="flex items-center gap-2.5">
+                        <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-600">
+                          <Megaphone size={18} />
+                        </span>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base font-black text-slate-900">
+                              شريط الإعلان العلوي
+                            </h2>
+                            {annState.status === "active" && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                ظاهر الآن
+                              </span>
+                            )}
+                            {annState.status === "scheduled" && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-black text-sky-700">
+                                <CalendarClock size={11} />
+                                مجدول
+                              </span>
+                            )}
+                            {annState.status === "expired" && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-black text-amber-800">
+                                <Clock size={11} />
+                                منتهي تلقائياً
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-400">
+                            شريط خفيف في أعلى المتجر لعرض عرض سريع أو تنبيه مهم للعملاء.
+                          </p>
+                        </div>
+                      </div>
+
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
+                        <input
+                          type="checkbox"
+                          checked={announcementEnabled}
+                          onChange={(e) =>
+                            setAnnouncementEnabled(e.target.checked)
+                          }
+                          className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                        />
+                        <span>{announcementEnabled ? "مُفعّل" : "مخفي"}</span>
+                      </label>
                     </div>
-                  </div>
 
-                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
-                    <input
-                      type="checkbox"
-                      checked={announcementEnabled}
-                      onChange={(e) => setAnnouncementEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-emerald-600 cursor-pointer"
-                    />
-                    <span>{announcementEnabled ? "مُفعّل" : "مخفي"}</span>
-                  </label>
-                </div>
+                    <div className="mt-4 space-y-4">
+                      <div>
+                        <input
+                          type="text"
+                          maxLength={160}
+                          value={announcementText}
+                          onChange={(e) => setAnnouncementText(e.target.value)}
+                          placeholder="مثال: توصيل مجاني للطلبات فوق 15,000 ر.ي 🎉"
+                          className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
+                        />
+                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                          <span>
+                            اكتب عبارة مختصرة وجذّابة تظهر في أعلى واجهة المتجر.
+                          </span>
+                          <span>{announcementText.length} / 160</span>
+                        </div>
+                      </div>
 
-                <div className="mt-4">
-                  <input
-                    type="text"
-                    maxLength={160}
-                    value={announcementText}
-                    onChange={(e) => setAnnouncementText(e.target.value)}
-                    placeholder="مثال: توصيل مجاني للطلبات فوق 15,000 ر.ي 🎉"
-                    className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
-                  />
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-                    <span>اكتب عبارة مختصرة وجذّابة تظهر في أعلى واجهة المتجر.</span>
-                    <span>{announcementText.length} / 160</span>
-                  </div>
-                </div>
-              </Card>
+                      {/* إعداد مدة الإعلان: دائم أو مؤقت / مجدول */}
+                      {announcementEnabled && (
+                        <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-xs font-black text-slate-700">
+                              <CalendarClock
+                                size={15}
+                                className="text-emerald-600"
+                              />
+                              مدة عرض الإعلان
+                            </span>
+
+                            <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 text-xs font-bold">
+                              <button
+                                type="button"
+                                onClick={() => setAnnouncementMode("permanent")}
+                                className={`rounded-lg px-3 py-1 transition cursor-pointer ${
+                                  announcementMode === "permanent"
+                                    ? "bg-emerald-600 text-white shadow-xs"
+                                    : "text-slate-600 hover:text-slate-900"
+                                }`}
+                              >
+                                دائم
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAnnouncementMode("scheduled");
+                                  if (!announcementEndsAt) {
+                                    applyQuickDuration(24);
+                                  }
+                                }}
+                                className={`rounded-lg px-3 py-1 transition cursor-pointer ${
+                                  announcementMode === "scheduled"
+                                    ? "bg-emerald-600 text-white shadow-xs"
+                                    : "text-slate-600 hover:text-slate-900"
+                                }`}
+                              >
+                                مؤقت / مجدول
+                              </button>
+                            </div>
+                          </div>
+
+                          {announcementMode === "scheduled" && (
+                            <>
+                              {/* أزرار مدة سريعة بضغطة واحدة */}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-bold text-slate-500 ml-1">
+                                  مدة سريعة:
+                                </span>
+                                {(
+                                  [
+                                    [24, "24 ساعة"],
+                                    [72, "3 أيام"],
+                                    [168, "أسبوع"],
+                                    [336, "أسبوعين"],
+                                  ] as const
+                                ).map(([hours, label]) => (
+                                  <button
+                                    key={hours}
+                                    type="button"
+                                    onClick={() => applyQuickDuration(hours)}
+                                    className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer"
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {/* حقول تاريخ البداية والانتهاء */}
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                  <div className="mb-1 flex items-center justify-between">
+                                    <label className="text-[11px] font-black text-slate-700">
+                                      تاريخ البداية{" "}
+                                      <span className="font-medium text-slate-400">
+                                        (اختياري — فوري إذا تُرك فارغاً)
+                                      </span>
+                                    </label>
+                                    {announcementStartsAt && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setAnnouncementStartsAt("")
+                                        }
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-bold text-slate-400 hover:text-rose-600 cursor-pointer"
+                                      >
+                                        <X size={11} /> مسح
+                                      </button>
+                                    )}
+                                  </div>
+                                  <input
+                                    type="datetime-local"
+                                    dir="ltr"
+                                    value={announcementStartsAt}
+                                    onChange={(e) =>
+                                      setAnnouncementStartsAt(e.target.value)
+                                    }
+                                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-800 outline-emerald-500"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="mb-1 block text-[11px] font-black text-slate-700">
+                                    تاريخ ووقت الانتهاء{" "}
+                                    <span className="text-rose-500">*</span>
+                                  </label>
+                                  <input
+                                    type="datetime-local"
+                                    dir="ltr"
+                                    value={announcementEndsAt}
+                                    onChange={(e) =>
+                                      setAnnouncementEndsAt(e.target.value)
+                                    }
+                                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-800 outline-emerald-500"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* خيار إظهار العدّاد التنازلي للعملاء */}
+                              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+                                <input
+                                  type="checkbox"
+                                  checked={announcementShowCountdown}
+                                  onChange={(e) =>
+                                    setAnnouncementShowCountdown(
+                                      e.target.checked
+                                    )
+                                  }
+                                  className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                                />
+                                <Timer
+                                  size={14}
+                                  className="shrink-0 text-emerald-600"
+                                />
+                                <span>
+                                  إظهار عدّاد تنازلي للوقت المتبقي داخل شريط
+                                  الإعلان للعملاء
+                                </span>
+                              </label>
+
+                              {/* ملخص حالة الجدولة */}
+                              {annState.status === "scheduled" &&
+                                annState.startsAtMs && (
+                                  <p className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-bold text-sky-800">
+                                    سيبدأ ظهور الإعلان تلقائياً في{" "}
+                                    <b>
+                                      {formatShortDateTime(annState.startsAtMs)}
+                                    </b>
+                                    {annState.endsAtMs
+                                      ? ` وينتهي في ${formatShortDateTime(
+                                          annState.endsAtMs
+                                        )}.`
+                                      : "."}
+                                  </p>
+                                )}
+
+                              {annState.status === "active" &&
+                                annState.endsAtMs &&
+                                annState.remainingMs !== null && (
+                                  <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800">
+                                    الإعلان نشط حالياً — يتبقى{" "}
+                                    <b dir="ltr" className="font-mono">
+                                      {formatAnnouncementCountdown(
+                                        annState.remainingMs
+                                      )}
+                                    </b>{" "}
+                                    وسيختفي تلقائياً في{" "}
+                                    {formatShortDateTime(annState.endsAtMs)}.
+                                  </p>
+                                )}
+
+                              {annState.status === "expired" && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
+                                  <span>
+                                    انتهى موعد هذا الإعلان تلقائياً ولا يظهر
+                                    للعملاء حالياً.
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAnnouncementStartsAt("");
+                                      applyQuickDuration(24);
+                                    }}
+                                    className="rounded-lg bg-amber-600 px-2.5 py-1 text-[10px] font-black text-white hover:bg-amber-700 cursor-pointer"
+                                  >
+                                    تمديد 24 ساعة
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </Card>
+                );
+              })()}
             </div>
 
             {/* العمود الأيسر الثابت: معاينة مباشرة حية لواجهة المتجر + زر الحفظ */}
@@ -1304,10 +1642,33 @@ function SettingsContent() {
                 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
                   {announcementEnabled && announcementText.trim() && (
                     <div
-                      className={`flex items-center justify-center gap-1.5 px-3 py-1.5 text-center text-[11px] font-bold text-white ${activeTheme.announcementBg}`}
+                      className={`flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 text-center text-[11px] font-bold text-white ${activeTheme.announcementBg}`}
                     >
                       <Megaphone size={11} className="shrink-0" />
                       <span className="truncate">{announcementText.trim()}</span>
+                      {announcementMode === "scheduled" &&
+                        announcementShowCountdown &&
+                        announcementEndsAt &&
+                        (() => {
+                          const endIso =
+                            fromDateTimeLocalInput(announcementEndsAt);
+                          const endMs = endIso
+                            ? new Date(endIso).getTime()
+                            : NaN;
+                          if (Number.isNaN(endMs) || endMs <= settingsNowMs) {
+                            return null;
+                          }
+                          return (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-black text-white">
+                              <Timer size={10} />
+                              <span dir="ltr" className="font-mono">
+                                {formatAnnouncementCountdown(
+                                  endMs - settingsNowMs
+                                )}
+                              </span>
+                            </span>
+                          );
+                        })()}
                     </div>
                   )}
 

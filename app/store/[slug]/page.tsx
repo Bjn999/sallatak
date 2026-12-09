@@ -28,6 +28,7 @@ import {
   ShoppingBag,
   Sparkles,
   Store,
+  Timer,
   Trash2,
   Zap,
   X,
@@ -67,7 +68,12 @@ import {
   type CountryPhoneOption,
 } from "@/lib/phone";
 import { normalizeProductImages } from "@/lib/upload";
-import { isStoreFeaturedActive, normalizeSocialUrl } from "@/lib/store-utils";
+import {
+  formatAnnouncementCountdown,
+  getAnnouncementState,
+  isStoreFeaturedActive,
+  normalizeSocialUrl,
+} from "@/lib/store-utils";
 import { getStoreTheme } from "@/lib/store-theme";
 import { getErrorMessage } from "@/lib/utils";
 
@@ -131,6 +137,9 @@ type StoreInfo = {
   theme_color: string | null;
   announcement_text: string | null;
   announcement_enabled: boolean;
+  announcement_starts_at: string | null;
+  announcement_ends_at: string | null;
+  announcement_show_countdown: boolean;
   working_hours: string | null;
   city: string | null;
   address: string | null;
@@ -180,6 +189,9 @@ export default function PublicStorePage() {
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackingInitialCode, setTrackingInitialCode] = useState("");
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+  const [announcementNowMs, setAnnouncementNowMs] = useState<number>(() =>
+    Date.now()
+  );
   const [activeReceipt, setActiveReceipt] = useState<OrderReceiptData | null>(
     null
   );
@@ -196,7 +208,7 @@ export default function PublicStorePage() {
             db
               .from("stores")
               .select(
-                "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, is_featured, featured_until, currency, status, owner_id, countries(dial_code)"
+                "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, announcement_starts_at, announcement_ends_at, announcement_show_countdown, working_hours, city, address, instagram_url, tiktok_url, facebook_url, is_featured, featured_until, currency, status, owner_id, countries(dial_code)"
               )
               .eq("slug", slug)
               .single(),
@@ -232,6 +244,11 @@ export default function PublicStorePage() {
           theme_color: storeData.theme_color ?? null,
           announcement_text: storeData.announcement_text ?? null,
           announcement_enabled: Boolean(storeData.announcement_enabled),
+          announcement_starts_at: storeData.announcement_starts_at ?? null,
+          announcement_ends_at: storeData.announcement_ends_at ?? null,
+          announcement_show_countdown: Boolean(
+            storeData.announcement_show_countdown
+          ),
           working_hours: storeData.working_hours ?? null,
           city: storeData.city ?? null,
           address: storeData.address ?? null,
@@ -350,6 +367,34 @@ export default function PublicStorePage() {
 
     if (slug) loadStore();
   }, [slug]);
+
+  // مؤقت خفيف لتحديث العدّاد التنازلي وإظهار/إخفاء الإعلان المجدول تلقائياً في وقته المحدد
+  useEffect(() => {
+    if (
+      !store ||
+      !store.announcement_enabled ||
+      (!store.announcement_starts_at && !store.announcement_ends_at)
+    ) {
+      return;
+    }
+
+    const endMs = store.announcement_ends_at
+      ? new Date(store.announcement_ends_at).getTime()
+      : null;
+    if (endMs !== null && !Number.isNaN(endMs) && Date.now() >= endMs) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      const now = Date.now();
+      setAnnouncementNowMs(now);
+      if (endMs !== null && !Number.isNaN(endMs) && now >= endMs) {
+        window.clearInterval(intervalId);
+      }
+    }, 1000);
+
+    return () => window.clearInterval(intervalId);
+  }, [store]);
 
   const changeQty = (product: StorefrontProduct, delta: number) => {
     if (product.stock <= 0 && delta > 0) return;
@@ -792,10 +837,23 @@ export default function PublicStorePage() {
   );
 
   const announcementMessage = store.announcement_text?.trim() || "";
+  const announcementState = getAnnouncementState(
+    {
+      enabled: store.announcement_enabled,
+      text: announcementMessage,
+      startsAt: store.announcement_starts_at,
+      endsAt: store.announcement_ends_at,
+    },
+    announcementNowMs
+  );
   const showAnnouncement =
-    store.announcement_enabled &&
-    Boolean(announcementMessage) &&
-    !announcementDismissed;
+    announcementState.isVisible && !announcementDismissed;
+  const announcementCountdown =
+    store.announcement_show_countdown &&
+    announcementState.remainingMs !== null &&
+    announcementState.remainingMs > 0
+      ? formatAnnouncementCountdown(announcementState.remainingMs)
+      : null;
 
   const instagramHref = normalizeSocialUrl(store.instagram_url, "instagram");
   const tiktokHref = normalizeSocialUrl(store.tiktok_url, "tiktok");
@@ -818,9 +876,20 @@ export default function PublicStorePage() {
       {/* شريط الإعلان العلوي الخفيف */}
       {showAnnouncement && (
         <div className={`relative text-white ${theme.announcementBg}`}>
-          <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-10 py-2.5 text-center text-xs font-bold sm:text-sm">
-            <Megaphone size={15} className="shrink-0 text-white/85" />
-            <p className="leading-5">{announcementMessage}</p>
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-10 py-2.5 text-center text-xs font-bold sm:text-sm">
+            <span className="inline-flex items-center gap-1.5">
+              <Megaphone size={15} className="shrink-0 text-white/85" />
+              <span className="leading-5">{announcementMessage}</span>
+            </span>
+            {announcementCountdown && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/20 bg-white/15 px-2.5 py-0.5 text-[11px] font-black text-white backdrop-blur-xs">
+                <Timer size={12} className="shrink-0" />
+                <span>ينتهي خلال</span>
+                <span dir="ltr" className="font-mono">
+                  {announcementCountdown}
+                </span>
+              </span>
+            )}
           </div>
           <button
             type="button"

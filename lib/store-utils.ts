@@ -13,6 +13,9 @@ export interface MerchantStore {
   themeColor: StoreThemeKey;
   announcementText: string;
   announcementEnabled: boolean;
+  announcementStartsAt: string | null;
+  announcementEndsAt: string | null;
+  announcementShowCountdown: boolean;
   workingHours: string;
   city: string;
   address: string;
@@ -100,6 +103,123 @@ export function isStoreFeaturedActive(
   if (!featuredUntil) return true;
   const ms = new Date(featuredUntil).getTime();
   return !Number.isNaN(ms) && ms > Date.now();
+}
+
+export type AnnouncementScheduleStatus =
+  | "disabled"
+  | "active"
+  | "scheduled"
+  | "expired";
+
+export interface AnnouncementScheduleState {
+  status: AnnouncementScheduleStatus;
+  isVisible: boolean;
+  startsAtMs: number | null;
+  endsAtMs: number | null;
+  remainingMs: number | null;
+  startsInMs: number | null;
+}
+
+export function getAnnouncementState(
+  params: {
+    enabled: boolean;
+    text?: string | null;
+    startsAt?: string | null;
+    endsAt?: string | null;
+  },
+  nowMs: number = Date.now()
+): AnnouncementScheduleState {
+  const cleanText = (params.text || "").trim();
+  const parsedStart = params.startsAt ? new Date(params.startsAt).getTime() : NaN;
+  const parsedEnd = params.endsAt ? new Date(params.endsAt).getTime() : NaN;
+  const startsAtMs = !Number.isNaN(parsedStart) ? parsedStart : null;
+  const endsAtMs = !Number.isNaN(parsedEnd) ? parsedEnd : null;
+
+  if (!params.enabled || !cleanText) {
+    return {
+      status: "disabled",
+      isVisible: false,
+      startsAtMs,
+      endsAtMs,
+      remainingMs: null,
+      startsInMs: null,
+    };
+  }
+
+  if (endsAtMs !== null && nowMs >= endsAtMs) {
+    return {
+      status: "expired",
+      isVisible: false,
+      startsAtMs,
+      endsAtMs,
+      remainingMs: 0,
+      startsInMs: null,
+    };
+  }
+
+  if (startsAtMs !== null && nowMs < startsAtMs) {
+    return {
+      status: "scheduled",
+      isVisible: false,
+      startsAtMs,
+      endsAtMs,
+      remainingMs: endsAtMs !== null ? Math.max(0, endsAtMs - startsAtMs) : null,
+      startsInMs: Math.max(0, startsAtMs - nowMs),
+    };
+  }
+
+  return {
+    status: "active",
+    isVisible: true,
+    startsAtMs,
+    endsAtMs,
+    remainingMs: endsAtMs !== null ? Math.max(0, endsAtMs - nowMs) : null,
+    startsInMs: null,
+  };
+}
+
+export function formatAnnouncementCountdown(remainingMs: number): string {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+    return "00:00:00";
+  }
+
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (days >= 1) {
+    const dayLabel =
+      days === 1 ? "يوم" : days === 2 ? "يومان" : days <= 10 ? `${days} أيام` : `${days} يوماً`;
+    if (hours > 0) {
+      return `${dayLabel} و ${hours} س`;
+    }
+    return dayLabel;
+  }
+
+  const hh = String(hours).padStart(2, "0");
+  const mm = String(minutes).padStart(2, "0");
+  const ss = String(seconds).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
+}
+
+export function toDateTimeLocalInput(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+export function fromDateTimeLocalInput(localVal: string): string | null {
+  const clean = localVal.trim();
+  if (!clean) return null;
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
 }
 
 export interface FeaturedPricingConfig {
