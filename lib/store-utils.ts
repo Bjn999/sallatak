@@ -40,6 +40,7 @@ export interface MerchantStore {
   extraSlotPriceSar: number;
   isExpired: boolean;
   effectiveProductLimit: number;
+  maxCategories: number;
   createdAt: string;
 }
 
@@ -69,7 +70,26 @@ export function computeStoreDerived(raw: {
     ? raw.baseMaxProducts + raw.extraProductSlots
     : raw.baseMaxProducts;
 
-  return { isExpired, effectiveProductLimit };
+  const maxCategories = raw.planCode === "free" ? 3 : 30;
+
+  return { isExpired, effectiveProductLimit, maxCategories };
+}
+
+export function getCategorySuggestionsForStore(storeCategory?: string | null): string[] {
+  switch ((storeCategory || "").trim()) {
+    case "أزياء وملابس":
+      return ["عبايات", "فساتين", "حقائب", "أحذية", "إكسسوارات"];
+    case "أطعمة ومشروبات":
+      return ["وجبات رئيسية", "حلويات", "مشروبات", "مقبلات", "عروض خاصة"];
+    case "تجميل وعناية":
+      return ["عطور", "عناية بالبشرة", "عناية بالشعر", "مكياج", "مجموعات هدايا"];
+    case "هدايا ومنوعات":
+      return ["باقات هدايا", "هدايا نسائية", "هدايا رجالية", "توزيعات", "إكسسوارات"];
+    case "إلكترونيات":
+      return ["جوالات", "سماعات", "شواحن وكابلات", "ساعات ذكية", "إكسسوارات"];
+    default:
+      return ["وصل حديثاً", "عروض وتخفيضات", "مختاراتنا", "أصناف مميزة"];
+  }
 }
 
 export function isStoreFeaturedActive(

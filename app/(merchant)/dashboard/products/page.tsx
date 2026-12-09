@@ -8,6 +8,10 @@ import { Card } from "@/components/ui/card";
 import ProductFormModal, {
   type ProductFormData,
 } from "@/components/products/ProductModal";
+import {
+  ProductCategoriesModal,
+  type ProductCategoryItem,
+} from "@/components/products/ProductCategoriesModal";
 import { InventoryLogsModal } from "@/components/products/InventoryLogsModal";
 import ConfirmationModal from "@/components/ui/confirmation";
 import { Toast, type ToastMessage } from "@/components/ui/toast";
@@ -15,6 +19,8 @@ import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 import { Button } from "@/components/ui/button";
 import {
   Eye,
+  FolderKanban,
+  Hash,
   History,
   Images,
   Lock,
@@ -41,10 +47,12 @@ import { getErrorMessage } from "@/lib/utils";
 
 type RawProductRow = {
   id: string;
+  product_code?: string | null;
   name: string;
   price: number | string | null;
   currency?: string | null;
   stock: number | null;
+  category_id?: string | null;
   description: string | null;
   image_url: string | null;
   images?: string[] | null;
@@ -52,31 +60,46 @@ type RawProductRow = {
 };
 
 type ProductRow = ProductFormData & {
+  product_code: string;
   created_at: string;
 };
 
-async function queryStoreProducts(storeId: string) {
+async function queryStoreInventory(storeId: string) {
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("products")
-    .select(
-      "id, name, price, currency, stock, description, image_url, images, created_at"
-    )
-    .eq("store_id", storeId)
-    .order("created_at", { ascending: false });
+  const [productsRes, categoriesRes] = await Promise.all([
+    supabase
+      .from("products")
+      .select(
+        "id, product_code, name, price, currency, stock, category_id, description, image_url, images, created_at"
+      )
+      .eq("store_id", storeId)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("product_categories")
+      .select("id, name, sort_order, is_active, created_at")
+      .eq("store_id", storeId)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+  ]);
 
-  if (error) {
-    return { rows: [] as ProductRow[], error: error.message };
+  if (productsRes.error) {
+    return {
+      rows: [] as ProductRow[],
+      categories: [] as ProductCategoryItem[],
+      error: productsRes.error.message,
+    };
   }
 
-  const rows = ((data || []) as RawProductRow[]).map((p) => {
+  const rows = ((productsRes.data || []) as RawProductRow[]).map((p) => {
     const normalizedImages = normalizeProductImages(p.images, p.image_url);
     return {
       id: p.id,
+      product_code: p.product_code || "—",
       name: p.name,
       price: Number(p.price ?? 0),
       currency: resolveProductCurrency("UNSPECIFIED", p.currency),
       stock: Number(p.stock ?? 0),
+      category_id: p.category_id ?? null,
       description: p.description || "",
       image_url: normalizedImages[0] || "",
       images: normalizedImages,
@@ -84,22 +107,30 @@ async function queryStoreProducts(storeId: string) {
     };
   });
 
-  return { rows, error: "" };
+  const categories = (
+    categoriesRes.error ? [] : (categoriesRes.data || [])
+  ) as ProductCategoryItem[];
+
+  return { rows, categories, error: "" };
 }
 
 export default function ProductsPage() {
   const router = useRouter();
   const { user, store } = useMerchantStore();
   const [search, setSearch] = useState("");
+  const [selectedCategoryFilter, setSelectedCategoryFilter] =
+    useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [products, setProducts] = useState<ProductRow[]>([]);
+  const [categories, setCategories] = useState<ProductCategoryItem[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
   const [modalError, setModalError] = useState("");
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   // المودالات
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [isCategoriesModalOpen, setIsCategoriesModalOpen] = useState(false);
   const [isReadOnlyModal, setIsReadOnlyModal] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isLogsModalOpen, setIsLogsModalOpen] = useState(false);
@@ -129,23 +160,25 @@ export default function ProductsPage() {
   const reloadProducts = useCallback(async () => {
     setLoading(true);
     setErrorMsg("");
-    const result = await queryStoreProducts(store.id);
+    const result = await queryStoreInventory(store.id);
     if (result.error) {
       setErrorMsg(result.error);
     } else {
       setProducts(result.rows);
+      setCategories(result.categories);
     }
     setLoading(false);
   }, [store.id]);
 
   useEffect(() => {
     let active = true;
-    queryStoreProducts(store.id).then((result) => {
+    queryStoreInventory(store.id).then((result) => {
       if (!active) return;
       if (result.error) {
         setErrorMsg(result.error);
       } else {
         setProducts(result.rows);
+        setCategories(result.categories);
       }
       setLoading(false);
     });
@@ -153,6 +186,52 @@ export default function ProductsPage() {
       active = false;
     };
   }, [store.id]);
+
+  const handleQuickCreateCategory = useCallback(
+    async (rawName: string): Promise<ProductCategoryItem | null> => {
+      if (store.isExpired) {
+        throw new Error(
+          "انتهت صلاحية اشتراك المتجر. يرجى تجديد الاشتراك لإدارة الأقسام."
+        );
+      }
+      const clean = rawName.trim();
+      const duplicate = categories.some(
+        (c) => c.name.trim().toLowerCase() === clean.toLowerCase()
+      );
+      if (duplicate) {
+        throw new Error("يوجد قسم بهذا الاسم بالفعل.");
+      }
+
+      const nextSort =
+        categories.length > 0
+          ? Math.max(...categories.map((c) => c.sort_order)) + 1
+          : 0;
+
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("product_categories")
+        .insert([
+          {
+            store_id: store.id,
+            name: clean,
+            sort_order: nextSort,
+            is_active: true,
+          },
+        ])
+        .select("id, name, sort_order, is_active, created_at")
+        .single();
+
+      if (error) {
+        throw error;
+      }
+
+      const created = data as ProductCategoryItem;
+      setCategories((prev) => [...prev, created]);
+      showToast(`تم إنشاء القسم "${created.name}" واختياره للمنتج.`, "success");
+      return created;
+    },
+    [categories, showToast, store.id, store.isExpired]
+  );
 
   // تحديد المنتجات المقيدة (أكثر من أول 50 منتجاً حسب تاريخ الإنشاء عند انتهاء الاشتراك)
   const lockedProductIds = useMemo(() => {
@@ -274,6 +353,7 @@ export default function ProductsPage() {
             price: data.price,
             currency: effectiveCurrency,
             stock: data.stock,
+            category_id: data.category_id || null,
             description: data.description.trim() || null,
             image_url: primaryImageUrl,
             images: cleanImages,
@@ -313,6 +393,7 @@ export default function ProductsPage() {
             price: data.price,
             currency: effectiveCurrency,
             stock: data.stock,
+            category_id: data.category_id || null,
             description: data.description.trim() || null,
             image_url: primaryImageUrl,
             images: cleanImages,
@@ -383,9 +464,51 @@ export default function ProductsPage() {
     setIsDeleteModalOpen(false);
   };
 
-  const filteredProducts = products.filter((p) =>
-    p.name.toLowerCase().includes(search.trim().toLowerCase())
-  );
+  const categoryNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of categories) {
+      map[c.id] = c.name;
+    }
+    return map;
+  }, [categories]);
+
+  const productCountByCategory = useMemo(() => {
+    const map: Record<string, number> = {};
+    let uncategorized = 0;
+    for (const p of products) {
+      if (p.category_id && categoryNameMap[p.category_id]) {
+        map[p.category_id] = (map[p.category_id] || 0) + 1;
+      } else {
+        uncategorized += 1;
+      }
+    }
+    return { map, uncategorized };
+  }, [products, categoryNameMap]);
+
+  const effectiveCategoryFilter =
+    selectedCategoryFilter === "all" ||
+    selectedCategoryFilter === "uncategorized" ||
+    Boolean(categoryNameMap[selectedCategoryFilter])
+      ? selectedCategoryFilter
+      : "all";
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      if (effectiveCategoryFilter === "uncategorized") {
+        if (p.category_id && categoryNameMap[p.category_id]) return false;
+      } else if (effectiveCategoryFilter !== "all") {
+        if (p.category_id !== effectiveCategoryFilter) return false;
+      }
+
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.product_code.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+      );
+    });
+  }, [products, search, effectiveCategoryFilter, categoryNameMap]);
 
   return (
     <AppShell active="/dashboard/products">
@@ -401,6 +524,20 @@ export default function ProductsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsCategoriesModalOpen(true)}
+            >
+              <FolderKanban size={16} />
+              إدارة الأقسام
+              {categories.length > 0 && (
+                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">
+                  {categories.length}
+                </span>
+              )}
+            </Button>
+
             <Button
               type="button"
               variant="outline"
@@ -468,10 +605,59 @@ export default function ProductsPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ابحث عن منتج..."
+            placeholder="ابحث باسم المنتج أو رقمه (مثل P-1001)..."
             className="h-11 w-full text-sm outline-none"
           />
         </div>
+
+        {/* شريط فلترة سريع بالأقسام داخل لوحة المخزون */}
+        {categories.length > 0 && (
+          <div className="mt-4 flex items-center gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryFilter("all")}
+              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                effectiveCategoryFilter === "all"
+                  ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              الكل ({products.length})
+            </button>
+            {categories.map((cat) => {
+              const active = effectiveCategoryFilter === cat.id;
+              const count = productCountByCategory.map[cat.id] || 0;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategoryFilter(cat.id)}
+                  className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    active
+                      ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {cat.name}
+                  {!cat.is_active ? " · مخفي" : ""} ({count})
+                </button>
+              );
+            })}
+            {productCountByCategory.uncategorized > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryFilter("uncategorized")}
+                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                  effectiveCategoryFilter === "uncategorized"
+                    ? "border-slate-800 bg-slate-800 text-white shadow-xs"
+                    : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                }`}
+              >
+                بدون قسم ({productCountByCategory.uncategorized})
+              </button>
+            )}
+          </div>
+        )}
 
         {loading ? (
           <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -543,7 +729,22 @@ export default function ProductsPage() {
                   </div>
 
                   <div className="mt-4 flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                        <span
+                          dir="ltr"
+                          className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-700"
+                          title="رقم المنتج"
+                        >
+                          <Hash size={10} className="text-slate-400" />
+                          {p.product_code}
+                        </span>
+                        {p.category_id && categoryNameMap[p.category_id] && (
+                          <span className="truncate rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            {categoryNameMap[p.category_id]}
+                          </span>
+                        )}
+                      </div>
                       <h2 className="truncate font-black text-slate-900">
                         {p.name}
                       </h2>
@@ -632,12 +833,34 @@ export default function ProductsPage() {
           initialData={selectedProduct}
           userId={user.id}
           storeId={store.id}
+          categories={categories}
+          maxCategories={store.maxCategories}
+          planCode={store.planCode}
+          onQuickCreateCategory={handleQuickCreateCategory}
           isLoading={saving}
           readOnly={isReadOnlyModal}
           currencySymbol={getCurrencySymbol(store.currency)}
           allowCurrencySelect={isUnspecifiedCurrency(store.currency)}
           defaultCurrency={resolveProductCurrency(store.currency)}
           error={modalError}
+        />
+
+        <ProductCategoriesModal
+          isOpen={isCategoriesModalOpen}
+          onClose={() => setIsCategoriesModalOpen(false)}
+          storeId={store.id}
+          storeCategory={store.category}
+          planCode={store.planCode}
+          maxCategories={store.maxCategories}
+          isExpired={store.isExpired}
+          categories={categories}
+          products={products}
+          onChanged={reloadProducts}
+          onRequestUpgrade={() => setIsUpgradeModalOpen(true)}
+          onRequestRenewal={() => {
+            setIsCategoriesModalOpen(false);
+            setIsRenewalDialogOpen(true);
+          }}
         />
 
         <InventoryLogsModal

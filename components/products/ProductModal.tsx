@@ -2,14 +2,19 @@
 
 import React, { useRef, useState } from "react";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  FolderKanban,
+  Hash,
   ImagePlus,
   Loader2,
   Lock,
+  Plus,
   Star,
   Trash2,
 } from "lucide-react";
+import type { ProductCategoryItem } from "@/components/products/ProductCategoriesModal";
 import {
   DEFAULT_CURRENCY,
   PRODUCT_CURRENCIES,
@@ -28,10 +33,12 @@ import { getErrorMessage } from "@/lib/utils";
 
 export interface ProductFormData {
   id: string;
+  product_code?: string;
   name: string;
   price: number;
   currency: ProductCurrencyCode;
   stock: number;
+  category_id: string | null;
   description: string;
   image_url: string;
   images: string[];
@@ -45,6 +52,10 @@ interface ProductFormModalProps {
   initialData?: ProductFormData | null;
   userId: string;
   storeId: string;
+  categories?: ProductCategoryItem[];
+  maxCategories?: number;
+  planCode?: string;
+  onQuickCreateCategory?: (name: string) => Promise<ProductCategoryItem | null>;
   isLoading?: boolean;
   readOnly?: boolean;
   currencySymbol?: string;
@@ -59,6 +70,10 @@ function ProductFormBody({
   initialData = null,
   userId,
   storeId,
+  categories = [],
+  maxCategories = 3,
+  planCode = "free",
+  onQuickCreateCategory,
   isLoading = false,
   readOnly = false,
   currencySymbol = "ر.ي",
@@ -76,6 +91,13 @@ function ProductFormBody({
   const [stockStr, setStockStr] = useState(() =>
     initialData ? String(initialData.stock ?? "") : "10"
   );
+  const [categoryId, setCategoryId] = useState<string>(
+    () => initialData?.category_id || ""
+  );
+  const [quickCatOpen, setQuickCatOpen] = useState(false);
+  const [quickCatName, setQuickCatName] = useState("");
+  const [quickCatSaving, setQuickCatSaving] = useState(false);
+  const [quickCatError, setQuickCatError] = useState("");
   const [description, setDescription] = useState(
     () => initialData?.description || ""
   );
@@ -265,14 +287,54 @@ function ProductFormBody({
 
     onSubmit({
       id: initialData?.id || "",
+      product_code: initialData?.product_code,
       name,
       price: parsedPrice,
       currency: allowCurrencySelect ? currency : defaultCurrency,
       stock: parsedStock,
+      category_id: categoryId || null,
       description,
       image_url: cleanImages[0] || "",
       images: cleanImages,
     });
+  };
+
+  const atCategoryLimit = categories.length >= maxCategories;
+
+  const handleQuickCreateCategory = async () => {
+    if (!onQuickCreateCategory || readOnly || quickCatSaving) return;
+    setQuickCatError("");
+    const clean = quickCatName.trim();
+    if (!clean) {
+      setQuickCatError("أدخل اسم القسم أولاً.");
+      return;
+    }
+    if (clean.length > 40) {
+      setQuickCatError("الحد الأقصى لاسم القسم 40 حرفاً.");
+      return;
+    }
+    if (atCategoryLimit) {
+      setQuickCatError(
+        planCode === "free"
+          ? `وصلت للحد الأقصى للأقسام في الباقة المجانية (${maxCategories} أقسام).`
+          : `وصلت للحد الأقصى للأقسام (${maxCategories} قسماً).`
+      );
+      return;
+    }
+
+    setQuickCatSaving(true);
+    try {
+      const created = await onQuickCreateCategory(clean);
+      if (created) {
+        setCategoryId(created.id);
+        setQuickCatName("");
+        setQuickCatOpen(false);
+      }
+    } catch (err: unknown) {
+      setQuickCatError(getErrorMessage(err, "تعذر إنشاء القسم."));
+    } finally {
+      setQuickCatSaving(false);
+    }
   };
 
   const displayError = localError || error;
@@ -289,13 +351,25 @@ function ProductFormBody({
         dir="rtl"
       >
         <div className="flex justify-between items-center mb-4 border-b pb-3">
-          <h3 className="text-xl font-black text-slate-900">
-            {readOnly
-              ? "عرض بيانات المنتج (للقراءة فقط)"
-              : initialData
-              ? "تعديل منتج"
-              : "إضافة منتج جديد"}
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-xl font-black text-slate-900">
+              {readOnly
+                ? "عرض بيانات المنتج (للقراءة فقط)"
+                : initialData
+                ? "تعديل منتج"
+                : "إضافة منتج جديد"}
+            </h3>
+            {initialData?.product_code && (
+              <span
+                dir="ltr"
+                title="رقم المنتج التلقائي الثابت (غير قابل للتعديل)"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-black text-slate-700"
+              >
+                <Hash size={11} className="text-slate-400" />
+                {initialData.product_code}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={handleCancelClose}
@@ -323,6 +397,19 @@ function ProductFormBody({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {!initialData && !readOnly && (
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-500">
+              <Hash size={13} className="shrink-0 text-emerald-600" />
+              <span>
+                سيُخصَّص للمنتج رقم مميز تلقائي ثابت (مثل{" "}
+                <span dir="ltr" className="font-mono text-slate-700">
+                  P-1001
+                </span>
+                ) فور الحفظ لاعتماده في السجلات وحركات المخزون.
+              </span>
+            </div>
+          )}
+
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1">
               اسم المنتج
@@ -336,6 +423,93 @@ function ProductFormBody({
               className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
               placeholder="أدخل اسم المنتج"
             />
+          </div>
+
+          {/* قسم المنتج (اختياري) مع إنشاء فوري بدون مغادرة النافذة */}
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-sm font-bold text-slate-700">
+                <FolderKanban size={14} className="text-slate-400" />
+                القسم (اختياري)
+              </label>
+              {!readOnly && onQuickCreateCategory && (
+                <button
+                  type="button"
+                  disabled={atCategoryLimit}
+                  onClick={() => {
+                    setQuickCatError("");
+                    setQuickCatOpen((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:text-slate-400 disabled:hover:bg-transparent transition cursor-pointer disabled:cursor-not-allowed"
+                  title={
+                    atCategoryLimit
+                      ? `وصلت للحد الأقصى للأقسام (${maxCategories})`
+                      : "إنشاء قسم جديد فوراً"
+                  }
+                >
+                  <Plus size={12} />
+                  {atCategoryLimit
+                    ? `الحد الأقصى (${maxCategories})`
+                    : quickCatOpen
+                    ? "إغلاق"
+                    : "قسم جديد"}
+                </button>
+              )}
+            </div>
+
+            <select
+              disabled={readOnly}
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              className="w-full border border-slate-200 bg-white rounded-xl p-2.5 text-sm font-medium text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
+            >
+              <option value="">بدون قسم (يظهر في الكل)</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                  {!cat.is_active ? " (مخفي في المتجر)" : ""}
+                </option>
+              ))}
+            </select>
+
+            {quickCatOpen && !readOnly && onQuickCreateCategory && (
+              <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={quickCatName}
+                    onChange={(e) => setQuickCatName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleQuickCreateCategory();
+                      }
+                    }}
+                    placeholder="اكتب اسم القسم الجديد..."
+                    className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={quickCatSaving || !quickCatName.trim()}
+                    onClick={() => void handleQuickCreateCategory()}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {quickCatSaving ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Check size={13} />
+                    )}
+                    إضافة
+                  </button>
+                </div>
+                {quickCatError && (
+                  <p className="mt-1.5 text-[11px] font-bold text-rose-600">
+                    {quickCatError}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div

@@ -2,9 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Flame,
+  FolderKanban,
+  Hash,
   MessageCircle,
   Minus,
   Package,
@@ -16,10 +21,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatPrice, type ProductCurrencyCode } from "@/lib/currency";
+import { getStoreTheme } from "@/lib/store-theme";
 import { normalizeProductImages } from "@/lib/upload";
 
 export type StorefrontProduct = {
   id: string;
+  product_code: string;
   name: string;
   price: number;
   currency: ProductCurrencyCode;
@@ -27,6 +34,10 @@ export type StorefrontProduct = {
   description: string | null;
   image_url: string | null;
   images: string[];
+  category_id: string | null;
+  category_name: string | null;
+  category_sort_order: number | null;
+  sold_count: number;
   created_at: string | null;
   isNew: boolean;
 };
@@ -35,29 +46,40 @@ interface ProductQuickViewModalProps {
   product: StorefrontProduct | null;
   storeName: string;
   storeWhatsapp: string;
+  themeColor?: string | null;
+  isBestSeller?: boolean;
   inCartQty: number;
   initialImageIndex?: number;
   onClose: () => void;
   onAddQuantity: (product: StorefrontProduct, qtyToAdd: number) => void;
+  onSelectCategory?: (categoryId: string) => void;
 }
 
 function ProductQuickViewBody({
   product,
   storeName,
   storeWhatsapp,
+  themeColor,
+  isBestSeller = false,
   inCartQty,
   initialImageIndex = 0,
   onClose,
   onAddQuantity,
+  onSelectCategory,
 }: {
   product: StorefrontProduct;
   storeName: string;
   storeWhatsapp: string;
+  themeColor?: string | null;
+  isBestSeller?: boolean;
   inCartQty: number;
   initialImageIndex?: number;
   onClose: () => void;
   onAddQuantity: (product: StorefrontProduct, qtyToAdd: number) => void;
+  onSelectCategory?: (categoryId: string) => void;
 }) {
+  const theme = getStoreTheme(themeColor);
+  const [copiedCode, setCopiedCode] = useState(false);
   const gallery = useMemo(
     () => normalizeProductImages(product.images, product.image_url),
     [product.images, product.image_url]
@@ -128,13 +150,25 @@ function ProductQuickViewBody({
   const isLowStock = product.stock > 0 && product.stock <= 5;
   const cleanWhatsapp = storeWhatsapp.replace(/\D/g, "");
 
-  const inquiryText = `مرحباً ${storeName}، أريد الاستفسار عن المنتج: ${product.name} (${formatPrice(
+  const codeSnippet = product.product_code ? ` (رقم: ${product.product_code})` : "";
+  const inquiryText = `مرحباً ${storeName}، أريد الاستفسار عن المنتج: ${product.name}${codeSnippet} — السعر: ${formatPrice(
     product.price,
     product.currency
-  )})`;
+  )}`;
   const whatsappInquiryUrl = cleanWhatsapp
     ? `https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(inquiryText)}`
     : null;
+
+  const handleCopyCode = async () => {
+    if (!product.product_code) return;
+    try {
+      await navigator.clipboard.writeText(product.product_code);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // تجاهل
+    }
+  };
 
   function handleAdd() {
     if (isOutOfStock) return;
@@ -187,6 +221,11 @@ function ProductQuickViewBody({
 
               {/* الشارات فوق الصورة */}
               <div className="pointer-events-none absolute top-4 right-4 z-10 flex flex-wrap gap-1.5">
+                {isBestSeller && !isOutOfStock && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-orange-500 px-3 py-1 text-[11px] font-black text-white shadow-sm">
+                    <Flame size={12} /> الأكثر مبيعاً
+                  </span>
+                )}
                 {product.isNew && !isOutOfStock && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-black text-white shadow-sm">
                     <Sparkles size={12} /> جديد
@@ -317,7 +356,48 @@ function ProductQuickViewBody({
                 {product.name}
               </h2>
 
-              <p className="mt-3 text-2xl font-black text-emerald-600">
+              {/* رقم المنتج والقسم */}
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                {product.product_code && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCode()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                    title="اضغط لنسخ رقم المنتج"
+                  >
+                    <Hash size={12} className="text-slate-400" />
+                    <span className="text-slate-500">رقم المنتج:</span>
+                    <span dir="ltr" className="font-mono font-black text-slate-900">
+                      {product.product_code}
+                    </span>
+                    {copiedCode ? (
+                      <Check size={12} className="text-emerald-600" />
+                    ) : (
+                      <Copy size={11} className="text-slate-400" />
+                    )}
+                  </button>
+                )}
+
+                {product.category_id && product.category_name && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onSelectCategory && product.category_id) {
+                        onSelectCategory(product.category_id);
+                        onClose();
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                      onSelectCategory ? "cursor-pointer" : "cursor-default"
+                    } ${theme.primaryBtnSoft}`}
+                  >
+                    <FolderKanban size={12} />
+                    <span>{product.category_name}</span>
+                  </button>
+                )}
+              </div>
+
+              <p className={`mt-3 text-2xl font-black ${theme.priceText}`}>
                 {formatPrice(product.price, product.currency)}
               </p>
 

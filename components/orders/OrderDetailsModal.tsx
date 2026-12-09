@@ -35,6 +35,7 @@ import { formatDisplayPhone } from "@/lib/phone";
 
 export interface OrderItem {
   product_id?: string;
+  product_code?: string | null;
   id?: string;
   name: string;
   price: number;
@@ -68,6 +69,7 @@ export interface OrderRecord {
 
 export interface CatalogProductOption {
   id: string;
+  product_code?: string;
   name: string;
   price: number;
   currency: ProductCurrencyCode;
@@ -126,6 +128,7 @@ type ModalMode = "view" | "edit" | "return";
 
 interface DraftItem {
   product_id: string;
+  product_code?: string;
   name: string;
   price: number;
   currency: ProductCurrencyCode;
@@ -177,6 +180,14 @@ function OrderDetailsModalBody({
     }
     return `مرحباً ${order.customerName}، بخصوص طلبك رقم ${order.code} من متجر ${storeName}.`;
   })();
+
+  const catalogCodeMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of catalogProducts) {
+      if (p.product_code) map[p.id] = p.product_code;
+    }
+    return map;
+  }, [catalogProducts]);
 
   const returnedQtyByProduct = useMemo(() => {
     const map: Record<string, number> = {};
@@ -290,13 +301,17 @@ function OrderDetailsModalBody({
     setLocalError("");
     setDraftItems(
       order.items
-        .map((item) => ({
-          product_id: getItemProductId(item),
-          name: item.name,
-          price: Number(item.price || 0),
-          currency: resolveProductCurrency(storeCurrency, item.currency),
-          quantity: Number(item.quantity || 1),
-        }))
+        .map((item) => {
+          const pid = getItemProductId(item);
+          return {
+            product_id: pid,
+            product_code: item.product_code || (pid ? catalogCodeMap[pid] : "") || "",
+            name: item.name,
+            price: Number(item.price || 0),
+            currency: resolveProductCurrency(storeCurrency, item.currency),
+            quantity: Number(item.quantity || 1),
+          };
+        })
         .filter((item) => item.product_id)
     );
     setAddProductId("");
@@ -354,6 +369,7 @@ function OrderDetailsModalBody({
         ...prev,
         {
           product_id: prod.id,
+          product_code: prod.product_code || "",
           name: prod.name,
           price: prod.price,
           currency: resolveProductCurrency(storeCurrency, prod.currency),
@@ -569,6 +585,10 @@ function OrderDetailsModalBody({
                       <div className="divide-y divide-slate-100">
                         {order.items.map((item, idx) => {
                           const pid = getItemProductId(item);
+                          const prodCode =
+                            item.product_code ||
+                            (pid ? catalogCodeMap[pid] : "") ||
+                            "";
                           const returnedCount = pid
                             ? returnedQtyByProduct[pid] || 0
                             : 0;
@@ -587,6 +607,14 @@ function OrderDetailsModalBody({
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
+                                  {prodCode && (
+                                    <span
+                                      dir="ltr"
+                                      className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-700"
+                                    >
+                                      {prodCode}
+                                    </span>
+                                  )}
                                   <p className="font-bold text-slate-800">
                                     {item.name}
                                   </p>
@@ -687,7 +715,19 @@ function OrderDetailsModalBody({
                         className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="font-bold text-slate-800">{item.name}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {item.product_code && (
+                              <span
+                                dir="ltr"
+                                className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-700"
+                              >
+                                {item.product_code}
+                              </span>
+                            )}
+                            <p className="font-bold text-slate-800">
+                              {item.name}
+                            </p>
+                          </div>
                           <p className="text-xs text-slate-400">
                             {formatPrice(item.price, item.currency)} للقطعة
                           </p>
@@ -740,6 +780,7 @@ function OrderDetailsModalBody({
                         <option value="">اختر منتجاً لإضافته...</option>
                         {catalogProducts.map((p) => (
                           <option key={p.id} value={p.id}>
+                            {p.product_code ? `[${p.product_code}] ` : ""}
                             {p.name} —{" "}
                             {formatPrice(
                               p.price,

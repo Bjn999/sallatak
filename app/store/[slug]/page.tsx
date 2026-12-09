@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock,
   Eye,
+  Flame,
   Images,
   LayoutDashboard,
   MapPin,
@@ -145,7 +146,10 @@ type StoreInfo = {
 };
 
 type AvailabilityFilter = "all" | "in_stock";
-type SortOption = "newest" | "price_asc" | "price_desc";
+type SortOption = "newest" | "best_selling" | "price_asc" | "price_desc";
+const CATEGORY_ALL = "all";
+const CATEGORY_BESTSELLERS = "__bestsellers__";
+const CATEGORY_OTHER = "__other__";
 
 export default function PublicStorePage() {
   const { slug } = useParams<{ slug: string }>();
@@ -163,12 +167,15 @@ export default function PublicStorePage() {
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // أدوات التصفح التفاعلية (بحث + فلتر + ترتيب + معاينة سريعة)
+  // أدوات التصفح التفاعلية (بحث + أقسام + فلتر + ترتيب + معاينة سريعة)
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string>(CATEGORY_ALL);
   const [availability, setAvailability] = useState<AvailabilityFilter>("all");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [quickViewProduct, setQuickViewProduct] =
     useState<StorefrontProduct | null>(null);
+  const catalogTopRef = useRef<HTMLDivElement | null>(null);
+  const categoriesScrollRef = useRef<HTMLDivElement | null>(null);
   const [cardImageIdx, setCardImageIdx] = useState<Record<string, number>>({});
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackingInitialCode, setTrackingInitialCode] = useState("");
@@ -252,12 +259,22 @@ export default function PublicStorePage() {
         }
 
         if (typeof window !== "undefined") {
-          const trackParam = new URLSearchParams(window.location.search).get(
-            "track"
-          );
+          const urlParams = new URLSearchParams(window.location.search);
+          const trackParam = urlParams.get("track");
           if (trackParam && trackParam.trim()) {
             setTrackingInitialCode(trackParam.trim());
             setTrackingOpen(true);
+          }
+          const catParam = urlParams.get("cat");
+          if (catParam && catParam.trim()) {
+            const cleanCat = catParam.trim();
+            if (cleanCat === "bestsellers") {
+              setSelectedCategory(CATEGORY_BESTSELLERS);
+            } else if (cleanCat === "other") {
+              setSelectedCategory(CATEGORY_OTHER);
+            } else {
+              setSelectedCategory(cleanCat);
+            }
           }
         }
 
@@ -271,6 +288,7 @@ export default function PublicStorePage() {
 
           type RawPublicProduct = {
             id: string;
+            product_code?: string | null;
             name: string;
             price: number | string;
             currency?: string | null;
@@ -278,6 +296,10 @@ export default function PublicStorePage() {
             description?: string | null;
             image_url?: string | null;
             images?: string[] | null;
+            category_id?: string | null;
+            category_name?: string | null;
+            category_sort_order?: number | null;
+            sold_count?: number | null;
             created_at?: string | null;
           };
           setProducts(
@@ -291,6 +313,7 @@ export default function PublicStorePage() {
               );
               return {
                 id: p.id,
+                product_code: p.product_code || "",
                 name: p.name,
                 price: Number(p.price),
                 currency: resolveProductCurrency(
@@ -301,6 +324,14 @@ export default function PublicStorePage() {
                 description: p.description ?? null,
                 image_url: normalizedImages[0] ?? null,
                 images: normalizedImages,
+                category_id: p.category_id ?? null,
+                category_name: p.category_name ?? null,
+                category_sort_order:
+                  p.category_sort_order !== undefined &&
+                  p.category_sort_order !== null
+                    ? Number(p.category_sort_order)
+                    : null,
+                sold_count: Math.max(0, Number(p.sold_count ?? 0)),
                 created_at: p.created_at ?? null,
                 isNew:
                   createdMs > 0 &&
@@ -376,13 +407,126 @@ export default function PublicStorePage() {
     [products]
   );
 
+  // استخراج الأقسام غير الفارغة مرتبة كما حددها التاجر
+  const storeCategories = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; name: string; sortOrder: number; count: number }
+    >();
+    for (const p of products) {
+      if (!p.category_id || !p.category_name) continue;
+      const existing = map.get(p.category_id);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(p.category_id, {
+          id: p.category_id,
+          name: p.category_name,
+          sortOrder: p.category_sort_order ?? 0,
+          count: 1,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.sortOrder !== b.sortOrder
+        ? a.sortOrder - b.sortOrder
+        : a.name.localeCompare(b.name, "ar")
+    );
+  }, [products]);
+
+  const uncategorizedCount = useMemo(
+    () => products.filter((p) => !p.category_id || !p.category_name).length,
+    [products]
+  );
+
+  // الأكثر مبيعاً (تلقائي من طلبات المتجر غير الملغاة)
+  const bestSellersList = useMemo(
+    () =>
+      products
+        .filter((p) => p.sold_count > 0)
+        .sort((a, b) => b.sold_count - a.sold_count),
+    [products]
+  );
+
+  const bestSellersCount = bestSellersList.length;
+
+  // أعلى 3 منتجات مبيعاً تحمل شارة "الأكثر مبيعاً"
+  const topBestSellerIds = useMemo(
+    () => new Set(bestSellersList.slice(0, 3).map((p) => p.id)),
+    [bestSellersList]
+  );
+
+  const showCategoriesBar = storeCategories.length > 0 || bestSellersCount > 0;
+
+  // التحقق من صلاحية القسم المختار (في حال فتح رابط قديم لقسم حُذف أو صار فارغاً)
+  const activeCategory = useMemo(() => {
+    if (selectedCategory === CATEGORY_ALL) return CATEGORY_ALL;
+    if (selectedCategory === CATEGORY_BESTSELLERS) {
+      return bestSellersCount > 0 ? CATEGORY_BESTSELLERS : CATEGORY_ALL;
+    }
+    if (selectedCategory === CATEGORY_OTHER) {
+      return storeCategories.length > 0 && uncategorizedCount > 0
+        ? CATEGORY_OTHER
+        : CATEGORY_ALL;
+    }
+    return storeCategories.some((c) => c.id === selectedCategory)
+      ? selectedCategory
+      : CATEGORY_ALL;
+  }, [selectedCategory, bestSellersCount, storeCategories, uncategorizedCount]);
+
+  const handleSelectCategory = (nextCat: string, scrollIfBelow = false) => {
+    setSelectedCategory(nextCat);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (nextCat === CATEGORY_ALL) {
+        url.searchParams.delete("cat");
+      } else if (nextCat === CATEGORY_BESTSELLERS) {
+        url.searchParams.set("cat", "bestsellers");
+      } else if (nextCat === CATEGORY_OTHER) {
+        url.searchParams.set("cat", "other");
+      } else {
+        url.searchParams.set("cat", nextCat);
+      }
+      window.history.replaceState({}, "", url.toString());
+
+      if (scrollIfBelow && catalogTopRef.current) {
+        const rect = catalogTopRef.current.getBoundingClientRect();
+        if (rect.top < 110) {
+          catalogTopRef.current.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+        }
+      }
+    }
+  };
+
+  const activeCategoryLabel = useMemo(() => {
+    if (activeCategory === CATEGORY_ALL) return "تشكيلة المنتجات";
+    if (activeCategory === CATEGORY_BESTSELLERS) return "الأكثر مبيعاً";
+    if (activeCategory === CATEGORY_OTHER) return "أخرى";
+    return (
+      storeCategories.find((c) => c.id === activeCategory)?.name ||
+      "تشكيلة المنتجات"
+    );
+  }, [activeCategory, storeCategories]);
+
   const displayedProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
+      if (activeCategory === CATEGORY_BESTSELLERS) {
+        if (p.sold_count <= 0) return false;
+      } else if (activeCategory === CATEGORY_OTHER) {
+        if (p.category_id && p.category_name) return false;
+      } else if (activeCategory !== CATEGORY_ALL) {
+        if (p.category_id !== activeCategory) return false;
+      }
+
       if (availability === "in_stock" && p.stock <= 0) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
+        p.product_code.toLowerCase().includes(q) ||
         (p.description || "").toLowerCase().includes(q)
       );
     });
@@ -393,8 +537,27 @@ export default function PublicStorePage() {
     if (sortBy === "price_desc") {
       return [...list].sort((a, b) => b.price - a.price);
     }
+    if (sortBy === "best_selling" || activeCategory === CATEGORY_BESTSELLERS) {
+      return [...list].sort((a, b) => b.sold_count - a.sold_count);
+    }
     return list;
-  }, [products, searchQuery, availability, sortBy]);
+  }, [products, activeCategory, searchQuery, availability, sortBy]);
+
+  // ذكاء البحث: حساب عدد النتائج في بقية الأقسام إذا لم توجد نتيجة في القسم الحالي
+  const matchesAcrossAllCategories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || activeCategory === CATEGORY_ALL || displayedProducts.length > 0) {
+      return 0;
+    }
+    return products.filter((p) => {
+      if (availability === "in_stock" && p.stock <= 0) return false;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.product_code.toLowerCase().includes(q) ||
+        (p.description || "").toLowerCase().includes(q)
+      );
+    }).length;
+  }, [products, searchQuery, activeCategory, availability, displayedProducts.length]);
 
   const cartCount = useMemo(
     () => Object.values(cart).reduce((sum, qty) => sum + qty, 0),
@@ -938,8 +1101,132 @@ export default function PublicStorePage() {
         </div>
       </div>
 
+      {/* شريط الأقسام الأفقي المثبت للتصفح السريع */}
+      {showCategoriesBar && (
+        <nav
+          aria-label="أقسام المتجر"
+          className="sticky top-14 z-10 mt-6 border-y border-slate-200/70 bg-white/95 backdrop-blur-md shadow-xs sm:top-16"
+        >
+          <div className="mx-auto max-w-7xl px-3 py-2.5 sm:px-4 md:px-8">
+            <div
+              ref={categoriesScrollRef}
+              className="no-scrollbar flex items-center gap-2 overflow-x-auto scroll-smooth snap-x"
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectCategory(CATEGORY_ALL, true)}
+                className={`snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-black transition cursor-pointer sm:px-4 sm:py-2 ${
+                  activeCategory === CATEGORY_ALL
+                    ? `${theme.activeChip} shadow-xs`
+                    : "border-slate-200/90 bg-slate-50/80 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span>الكل</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                    activeCategory === CATEGORY_ALL
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-200/80 text-slate-600"
+                  }`}
+                >
+                  {products.length}
+                </span>
+              </button>
+
+              {bestSellersCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSelectCategory(CATEGORY_BESTSELLERS, true)
+                  }
+                  className={`snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-black transition cursor-pointer sm:px-4 sm:py-2 ${
+                    activeCategory === CATEGORY_BESTSELLERS
+                      ? `${theme.activeChip} shadow-xs`
+                      : "border-orange-200/90 bg-orange-50/70 text-orange-700 hover:bg-orange-100/70"
+                  }`}
+                >
+                  <Flame
+                    size={13}
+                    className={
+                      activeCategory === CATEGORY_BESTSELLERS
+                        ? "text-white"
+                        : "text-orange-500"
+                    }
+                  />
+                  <span>الأكثر مبيعاً</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                      activeCategory === CATEGORY_BESTSELLERS
+                        ? "bg-white/20 text-white"
+                        : "bg-orange-200/70 text-orange-800"
+                    }`}
+                  >
+                    {bestSellersCount}
+                  </span>
+                </button>
+              )}
+
+              {storeCategories.map((cat) => {
+                const isActive = activeCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleSelectCategory(cat.id, true)}
+                    className={`snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-black transition cursor-pointer sm:px-4 sm:py-2 ${
+                      isActive
+                        ? `${theme.activeChip} shadow-xs`
+                        : "border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-300"
+                    }`}
+                  >
+                    <span>{cat.name}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                        isActive
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {cat.count}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {storeCategories.length > 0 && uncategorizedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategory(CATEGORY_OTHER, true)}
+                  className={`snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-black transition cursor-pointer sm:px-4 sm:py-2 ${
+                    activeCategory === CATEGORY_OTHER
+                      ? `${theme.activeChip} shadow-xs`
+                      : "border-slate-200/90 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <span>أخرى</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                      activeCategory === CATEGORY_OTHER
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    {uncategorizedCount}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        </nav>
+      )}
+
       {/* قسم الكتالوج والمنتجات */}
-      <section className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-8 md:px-8 md:pt-10">
+      <section
+        ref={catalogTopRef}
+        className={`mx-auto w-full max-w-7xl flex-1 scroll-mt-32 px-4 pb-24 md:px-8 ${
+          showCategoriesBar ? "pt-6 md:pt-7" : "pt-8 md:pt-10"
+        }`}
+      >
         {/* شريط تأكيد آخر طلب مع زر عرض الفاتورة والتتبع السريع */}
         {lastOrderReceipt && (
           <div className={`mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-sm shadow-xs ${theme.cartQtyBg}`}>
@@ -1004,7 +1291,7 @@ export default function PublicStorePage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث عن منتج بالاسم أو الوصف..."
+              placeholder="ابحث باسم المنتج، رقمه (P-1001)، أو الوصف..."
               className={`h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pr-10 pl-9 text-sm outline-none focus:bg-white transition ${theme.focusBorder}`}
             />
             {searchQuery && (
@@ -1057,6 +1344,9 @@ export default function PublicStorePage() {
                 aria-label="ترتيب المنتجات"
               >
                 <option value="newest">الأحدث أولاً</option>
+                {bestSellersCount > 0 && (
+                  <option value="best_selling">الأكثر مبيعاً</option>
+                )}
                 <option value="price_asc">السعر: الأقل للأعلى</option>
                 <option value="price_desc">السعر: الأعلى للأقل</option>
               </select>
@@ -1066,11 +1356,16 @@ export default function PublicStorePage() {
 
         {/* عنوان النتائج */}
         <div className="mt-7 flex items-center justify-between">
-          <h2 className="text-xl font-black text-slate-900 sm:text-2xl">
-            {searchQuery.trim()
-              ? `نتائج البحث عن "${searchQuery.trim()}"`
-              : "تشكيلة المنتجات"}
-          </h2>
+          <div className="flex items-center gap-2">
+            {activeCategory === CATEGORY_BESTSELLERS && !searchQuery.trim() && (
+              <Flame size={20} className="text-orange-500" />
+            )}
+            <h2 className="text-xl font-black text-slate-900 sm:text-2xl">
+              {searchQuery.trim()
+                ? `نتائج البحث عن "${searchQuery.trim()}"`
+                : activeCategoryLabel}
+            </h2>
+          </div>
           <span className="text-xs font-bold text-slate-400">
             عرض {displayedProducts.length} من {products.length}
           </span>
@@ -1124,6 +1419,11 @@ export default function PublicStorePage() {
 
                     {/* شارات أعلى اليمين */}
                     <div className="absolute top-2.5 right-2.5 flex flex-col gap-1">
+                      {topBestSellerIds.has(p.id) && !isOutOfStock && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/95 px-2.5 py-0.5 text-[10px] font-black text-white shadow-xs">
+                          <Flame size={10} /> الأكثر مبيعاً
+                        </span>
+                      )}
                       {p.isNew && !isOutOfStock && (
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow-xs ${theme.badgeNew}`}
@@ -1220,6 +1520,15 @@ export default function PublicStorePage() {
                   {/* تفاصيل البطاقة */}
                   <div className="flex flex-1 flex-col justify-between p-3 sm:p-4">
                     <div>
+                      {p.category_name &&
+                        (activeCategory === CATEGORY_ALL ||
+                          activeCategory === CATEGORY_BESTSELLERS) && (
+                          <p
+                            className={`mb-0.5 truncate text-[10px] font-bold ${theme.categoryText}`}
+                          >
+                            {p.category_name}
+                          </p>
+                        )}
                       <button
                         type="button"
                         onClick={() => setQuickViewProduct(p)}
@@ -1281,25 +1590,40 @@ export default function PublicStorePage() {
               );
             })
           ) : (
-            <div className="col-span-full flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-slate-200 bg-white py-16 text-center">
+            <div className="col-span-full flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-slate-200 bg-white py-16 px-4 text-center">
               <Package size={40} className="text-slate-200" />
               <p className="text-sm font-bold text-slate-500">
                 {searchQuery.trim()
-                  ? "لم نجد منتجات مطابقة لكلمة البحث."
-                  : "لا توجد منتجات معروضة حالياً في هذا المتجر."}
+                  ? activeCategory !== CATEGORY_ALL
+                    ? `لم نجد منتجات مطابقة داخل قسم "${activeCategoryLabel}".`
+                    : "لم نجد منتجات مطابقة لكلمة البحث."
+                  : "لا توجد منتجات معروضة حالياً في هذا القسم."}
               </p>
-              {(searchQuery.trim() || availability !== "all") && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setAvailability("all");
-                  }}
-                >
-                  عرض جميع المنتجات
-                </Button>
-              )}
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {matchesAcrossAllCategories > 0 && (
+                  <Button
+                    size="sm"
+                    onClick={() => handleSelectCategory(CATEGORY_ALL)}
+                  >
+                    عرض {matchesAcrossAllCategories} نتائج في كل الأقسام
+                  </Button>
+                )}
+                {(searchQuery.trim() ||
+                  availability !== "all" ||
+                  activeCategory !== CATEGORY_ALL) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setAvailability("all");
+                      handleSelectCategory(CATEGORY_ALL);
+                    }}
+                  >
+                    عرض جميع المنتجات
+                  </Button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -1612,12 +1936,17 @@ export default function PublicStorePage() {
         product={quickViewProduct}
         storeName={store.name}
         storeWhatsapp={store.whatsapp}
+        themeColor={store.theme_color}
+        isBestSeller={
+          quickViewProduct ? topBestSellerIds.has(quickViewProduct.id) : false
+        }
         inCartQty={quickViewProduct ? cart[quickViewProduct.id] || 0 : 0}
         initialImageIndex={
           quickViewProduct ? cardImageIdx[quickViewProduct.id] || 0 : 0
         }
         onClose={() => setQuickViewProduct(null)}
         onAddQuantity={handleQuickViewAdd}
+        onSelectCategory={(catId) => handleSelectCategory(catId, true)}
       />
 
       {/* نافذة إتمام الطلب */}

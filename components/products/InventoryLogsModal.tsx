@@ -5,6 +5,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ClipboardList,
+  Hash,
   History,
   RefreshCw,
   Search,
@@ -17,10 +18,26 @@ import { getErrorMessage } from "@/lib/utils";
 type MovementType = "in" | "out";
 type FilterType = "all" | MovementType;
 
+type RawInventoryLogRow = {
+  id: string;
+  product_id: string | null;
+  product_code: string;
+  movement_type: MovementType;
+  reason: string;
+  quantity: number;
+  stock_before: number;
+  stock_after: number;
+  order_code: string | null;
+  note: string | null;
+  created_at: string;
+  products?: { name?: string | null } | Array<{ name?: string | null }> | null;
+};
+
 type InventoryLogRow = {
   id: string;
   product_id: string | null;
-  product_name: string;
+  product_code: string;
+  current_product_name: string | null;
   movement_type: MovementType;
   reason: string;
   quantity: number;
@@ -72,7 +89,7 @@ async function queryInventoryLogs({
   let query = supabase
     .from("inventory_logs")
     .select(
-      "id, product_id, product_name, movement_type, reason, quantity, stock_before, stock_after, order_code, note, created_at",
+      "id, product_id, product_code, movement_type, reason, quantity, stock_before, stock_after, order_code, note, created_at, products(name)",
       { count: "exact" }
     )
     .eq("store_id", storeId)
@@ -85,9 +102,23 @@ async function queryInventoryLogs({
 
   const cleanSearch = search.trim().replace(/[,()]/g, "");
   if (cleanSearch) {
-    query = query.or(
-      `product_name.ilike.%${cleanSearch}%,order_code.ilike.%${cleanSearch}%`
-    );
+    // السماح بالبحث برقم المنتج أو رقم الطلب (ومطابقة اسم المنتج الحي اختيارياً لتسهيل الوصول)
+    const { data: matchedProducts } = await supabase
+      .from("products")
+      .select("id")
+      .eq("store_id", storeId)
+      .ilike("name", `%${cleanSearch}%`)
+      .limit(25);
+
+    const matchedIds = (matchedProducts || []).map((p) => p.id).filter(Boolean);
+    const orParts = [
+      `product_code.ilike.%${cleanSearch}%`,
+      `order_code.ilike.%${cleanSearch}%`,
+    ];
+    if (matchedIds.length > 0) {
+      orParts.push(`product_id.in.(${matchedIds.join(",")})`);
+    }
+    query = query.or(orParts.join(","));
   }
 
   const { data, count, error } = await query;
@@ -100,8 +131,30 @@ async function queryInventoryLogs({
     };
   }
 
+  const rows: InventoryLogRow[] = ((data || []) as RawInventoryLogRow[]).map(
+    (row) => {
+      const prodObj = Array.isArray(row.products)
+        ? row.products[0]
+        : row.products;
+      return {
+        id: row.id,
+        product_id: row.product_id,
+        product_code: row.product_code || "—",
+        current_product_name: prodObj?.name || null,
+        movement_type: row.movement_type,
+        reason: row.reason,
+        quantity: row.quantity,
+        stock_before: row.stock_before,
+        stock_after: row.stock_after,
+        order_code: row.order_code,
+        note: row.note,
+        created_at: row.created_at,
+      };
+    }
+  );
+
   return {
-    rows: (data || []) as InventoryLogRow[],
+    rows,
     total: count ?? 0,
     error: "",
   };
@@ -289,7 +342,7 @@ function InventoryLogsModalBody({
                 setLoading(true);
                 setSearchInput(e.target.value);
               }}
-              placeholder="ابحث باسم المنتج أو رقم الطلب..."
+              placeholder="ابحث برقم المنتج (P-1001) أو رقم الطلب..."
               className="h-9 w-full rounded-xl border border-slate-200 bg-white pr-9 pl-8 text-xs outline-none focus:border-emerald-500 transition"
             />
             {searchInput && (
@@ -341,7 +394,7 @@ function InventoryLogsModalBody({
               <thead className="sticky top-0 z-10 border-b border-slate-100 bg-slate-50 text-[11px] font-bold text-slate-500">
                 <tr>
                   <th className="px-4 py-3">الحركة</th>
-                  <th className="px-4 py-3">المنتج</th>
+                  <th className="px-4 py-3">رقم المنتج</th>
                   <th className="px-4 py-3">الكمية</th>
                   <th className="px-4 py-3">الرصيد (قبل ← بعد)</th>
                   <th className="px-4 py-3">السبب / المرجع</th>
@@ -376,11 +429,26 @@ function InventoryLogsModalBody({
                         </span>
                       </td>
 
-                      {/* اسم المنتج */}
+                      {/* رقم المنتج (المرجع المحفوظ في السجل) + الاسم الحي إن وجد */}
                       <td className="px-4 py-3">
-                        <p className="max-w-[200px] truncate font-bold text-slate-900">
-                          {log.product_name}
-                        </p>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            dir="ltr"
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-black text-slate-800"
+                          >
+                            <Hash size={10} className="text-slate-400" />
+                            {log.product_code}
+                          </span>
+                          {log.current_product_name ? (
+                            <span className="max-w-[190px] truncate text-[11px] font-medium text-slate-500">
+                              {log.current_product_name}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold text-slate-400">
+                              منتج محذوف من الكتالوج
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* الكمية */}

@@ -49,6 +49,7 @@ type RawOrderRow = {
 
 type RawCatalogProduct = {
   id: string;
+  product_code?: string | null;
   name: string;
   price: number | string | null;
   currency?: string | null;
@@ -67,7 +68,7 @@ async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
       .order("created_at", { ascending: false }),
     db
       .from("products")
-      .select("id, name, price, currency, stock")
+      .select("id, product_code, name, price, currency, stock")
       .eq("store_id", storeId)
       .order("name", { ascending: true }),
   ]);
@@ -113,6 +114,7 @@ async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
 
   const catalog = ((productsRes.data || []) as RawCatalogProduct[]).map((p) => ({
     id: p.id,
+    product_code: p.product_code || "",
     name: p.name,
     price: Number(p.price ?? 0),
     currency: resolveProductCurrency(storeCurrency, p.currency),
