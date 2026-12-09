@@ -213,8 +213,8 @@ function QuickSubEditModalBody({
               onChange={(e) => setPlanCode(e.target.value)}
               className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500"
             >
-              <option value="free">الباقة المجانية (10 منتجات)</option>
-              <option value="pro_annual">الباقة المدفوعة السنوية (50 منتجاً)</option>
+              <option value="free">الباقة المجانية</option>
+              <option value="pro_annual">الباقة الاحترافية السنوية</option>
             </select>
           </label>
 

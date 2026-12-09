@@ -31,6 +31,7 @@ export type AdminDepositItem = {
   amount: number;
   sender_name: string | null;
   sender_phone: string | null;
+  transfer_reference: string | null;
   receipt_path: string;
   status: "pending" | "approved" | "rejected";
   note: string | null;
@@ -304,7 +305,7 @@ function DepositReviewModalBody({
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-400">رقم التواصل</p>
+                    <p className="text-slate-400">رقم هاتف المُودِع</p>
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <span className="font-bold text-slate-800" dir="ltr">
                         {deposit.sender_phone || deposit.store_whatsapp || "—"}
@@ -322,6 +323,19 @@ function DepositReviewModalBody({
                       )}
                     </div>
                   </div>
+                  {deposit.transfer_reference && (
+                    <div className="col-span-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                      <p className="text-[11px] text-slate-400">
+                        رقم الحوالة / العملية
+                      </p>
+                      <p
+                        className="mt-0.5 font-mono text-sm font-black text-slate-900"
+                        dir="ltr"
+                      >
+                        {deposit.transfer_reference}
+                      </p>
+                    </div>
+                  )}
                   <div>
                     <p className="text-slate-400">تاريخ الإرسال</p>
                     <p className="mt-0.5 font-bold text-slate-700">

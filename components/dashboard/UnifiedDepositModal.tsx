@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   BadgeCheck,
   Check,
@@ -33,6 +33,7 @@ export interface SubmittedDeposit {
   currency: string;
   sender_name: string | null;
   sender_phone: string | null;
+  transfer_reference?: string | null;
   status: string;
   note: string | null;
   created_at: string;
@@ -43,6 +44,10 @@ export type DepositPaymentRequest =
       kind: "plan_upgrade";
       isRenewal?: boolean;
       amountSar?: number;
+      freeMaxProducts?: number;
+      proMaxProducts?: number;
+      extraSlotSize?: number;
+      extraSlotPriceSar?: number;
     }
   | {
       kind: "store_featured";
@@ -81,75 +86,89 @@ function renderRequestIcon(kind: DepositPaymentRequest["kind"]) {
   return <Sparkles size={20} />;
 }
 
-function getRequestPresentation(request: DepositPaymentRequest) {
+interface LivePlanSnapshot {
+  freeMax: number;
+  proMax: number;
+  proPriceSar: number;
+  extraSlotSize: number;
+  extraSlotPriceSar: number;
+}
+
+function getRequestPresentation(
+  request: DepositPaymentRequest,
+  livePlans: LivePlanSnapshot
+) {
   if (request.kind === "store_featured") {
     const periodLabel = request.period === "yearly" ? "سنوي" : "شهري";
     return {
       title: "توثيق وتمييز المتجر",
-      subtitle: "ارفع سند الإيداع لتفعيل شارة «متجر موثّق ✓» وعرض متجرك بالرئيسية.",
+      subtitle: "حوّل المبلغ ثم ارفع سند الإيداع لتفعيل التوثيق فور المراجعة.",
       cardTitle: `توثيق متجر (${periodLabel} · ${request.days} يوماً)`,
       cardBadge: "محدد للتفعيل",
       amountSar: request.amountSar,
       periodSuffix: `/ ${request.days} يوماً`,
-      accentBox: "border-sky-500 bg-sky-50/40",
+      accentBox: "border-sky-200 bg-sky-50/60",
       accentIconBg: "bg-sky-50 text-sky-600",
       accentCheckBg: "bg-sky-600",
       accentPrice: "text-sky-700",
       bullets: [
-        "شارة «متجر موثّق ✓» داخل صفحة متجرك وفي التذييل",
-        "ظهور متجرك في قسم المتاجر الموثّقة والمميزة بالصفحة الرئيسية",
-        "يتم تمديد المدة تلقائياً عند التجديد المبكر",
+        "شارة «متجر موثّق ✓» في صفحة متجرك والتذييل",
+        "ظهور متجرك في قسم المتاجر الموثّقة بالصفحة الرئيسية",
       ],
       successMessage:
         "سيقوم فريق الإدارة بمراجعة سند التحويل وتفعيل توثيق وتمييز متجرك في أقرب وقت.",
-      submitLabel: `إرسال سند توثيق المتجر (${request.amountSar} ر.س)`,
+      submitLabel: `إرسال سند التوثيق (${request.amountSar} ر.س)`,
     };
   }
 
   if (request.kind === "extra_slots") {
     return {
       title: "زيادة حصة المنتجات",
-      subtitle: "ارفع سند الإيداع لإضافة الحصة الإضافية إلى متجرك فور المراجعة.",
+      subtitle: "حوّل المبلغ ثم ارفع سند الإيداع لإضافة الحصة الإضافية لمتجرك.",
       cardTitle: `إضافة +${request.slotsAdded} منتج إضافي`,
       cardBadge: `${request.bundles} ${request.bundles === 1 ? "حزمة" : "حزم"}`,
       amountSar: request.amountSar,
       periodSuffix: "لمرة واحدة",
-      accentBox: "border-emerald-500 bg-emerald-50/40",
+      accentBox: "border-emerald-200 bg-emerald-50/60",
       accentIconBg: "bg-emerald-50 text-emerald-600",
       accentCheckBg: "bg-emerald-600",
       accentPrice: "text-emerald-700",
       bullets: [
-        `زيادة فورية بمقدار +${request.slotsAdded} منتج إلى حد متجرك الحالي`,
-        "تُشترى لمرة واحدة وتبقى مفعّلة تلقائياً مع كل تجديد سنوي",
-        "يمكنك طلب حزم إضافية أخرى في أي وقت",
+        `زيادة فورية بمقدار +${request.slotsAdded} منتج إلى حد متجرك`,
+        "تُشترى لمرة واحدة وتبقى مفعّلة مع كل تجديد سنوي",
       ],
       successMessage: `سيقوم فريق الإدارة بمراجعة السند وإضافة +${request.slotsAdded} منتج إلى حصة متجرك في أقرب وقت.`,
       submitLabel: `إرسال سند إضافة +${request.slotsAdded} منتج (${request.amountSar} ر.س)`,
     };
   }
 
-  const amountSar = request.amountSar ?? 100;
+  const amountSar = request.amountSar ?? livePlans.proPriceSar;
+  const freeMax = request.freeMaxProducts ?? livePlans.freeMax;
+  const proMax = request.proMaxProducts ?? livePlans.proMax;
+  const slotSize = request.extraSlotSize ?? livePlans.extraSlotSize;
+  const slotPrice = request.extraSlotPriceSar ?? livePlans.extraSlotPriceSar;
+
   return {
     title: request.isRenewal
-      ? "تجديد الاشتراك السنوي"
-      : "ترقية إلى الباقة المدفوعة",
-    subtitle: "ارفع سند الإيداع مع بيانات التحويل لتفعيل الباقة فور مراجعتها.",
-    cardTitle: "الباقة المدفوعة (سنوية)",
-    cardBadge: request.isRenewal ? "تجديد الاشتراك" : "محددة للترقية",
+      ? "تجديد الباقة الاحترافية"
+      : "ترقية إلى الباقة الاحترافية",
+    subtitle: "حوّل مبلغ الاشتراك ثم ارفع سند الإيداع لتفعيل الباقة فور المراجعة.",
+    cardTitle: "الباقة الاحترافية (سنوية)",
+    cardBadge: request.isRenewal ? "تجديد سنوي" : "ترقية سنوية",
     amountSar,
     periodSuffix: "/ سنوياً",
-    accentBox: "border-emerald-500 bg-emerald-50/40",
+    accentBox: "border-emerald-200 bg-emerald-50/60",
     accentIconBg: "bg-emerald-50 text-emerald-600",
     accentCheckBg: "bg-emerald-600",
     accentPrice: "text-emerald-700",
     bullets: [
-      "حتى 50 منتجاً أساسياً بدلاً من 10 منتجات",
-      "إمكانية شراء حزم إضافية (+10 منتجات لمرة واحدة)",
-      "أهلية طلب توثيق وتمييز المتجر بشارة «متجر موثّق ✓»",
+      `حتى ${proMax} منتجاً أساسياً بدلاً من ${freeMax} منتجاً`,
+      `حزم إضافية (+${slotSize} منتجات بـ ${slotPrice} ر.س لمرة واحدة)`,
+      "أهلية توثيق وتمييز المتجر بشارة «متجر موثّق ✓»",
     ],
     successMessage:
-      "سيقوم فريق الإدارة بمراجعة بيانات التحويل وتفعيل اشتراكك السنوي في أقرب وقت.",
-    submitLabel: "إرسال سند الإيداع للمراجعة",
+      "سيقوم فريق الإدارة بمراجعة بيانات التحويل وتفعيل الباقة الاحترافية السنوية في أقرب وقت.",
+    submitLabel: `إرسال سند الإيداع (${amountSar} ر.س)`,
   };
 }
 
@@ -167,13 +186,72 @@ function UnifiedDepositModalBody({
   const toast = useToast();
   const [senderName, setSenderName] = useState(defaultSenderName);
   const [senderPhone, setSenderPhone] = useState(defaultSenderPhone);
+  const [transferReference, setTransferReference] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preparingFile, setPreparingFile] = useState(false);
   const [fileNote, setFileNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [livePlans, setLivePlans] = useState<LivePlanSnapshot>({
+    freeMax: request.kind === "plan_upgrade" ? request.freeMaxProducts ?? 10 : 10,
+    proMax: request.kind === "plan_upgrade" ? request.proMaxProducts ?? 50 : 50,
+    proPriceSar:
+      request.kind === "plan_upgrade" ? request.amountSar ?? 100 : 100,
+    extraSlotSize:
+      request.kind === "plan_upgrade" ? request.extraSlotSize ?? 10 : 10,
+    extraSlotPriceSar:
+      request.kind === "plan_upgrade" ? request.extraSlotPriceSar ?? 5 : 5,
+  });
 
-  const meta = getRequestPresentation(request);
+  // جلب القيم الحية للباقات إذا فُتح المودال من خارج صفحة الإعدادات (مثل AppShell)
+  useEffect(() => {
+    if (request.kind !== "plan_upgrade") return;
+    let active = true;
+    const db = createClient();
+    db.from("plans")
+      .select("code, max_products, price_sar, extra_slot_size, extra_slot_price_sar")
+      .in("code", ["free", "pro_annual"])
+      .then(({ data }) => {
+        if (!active || !Array.isArray(data)) return;
+        type Row = {
+          code: string;
+          max_products?: number | null;
+          price_sar?: number | null;
+          extra_slot_size?: number | null;
+          extra_slot_price_sar?: number | null;
+        };
+        const rows = data as Row[];
+        const freeRow = rows.find((r) => r.code === "free");
+        const proRow = rows.find((r) => r.code === "pro_annual");
+        setLivePlans((prev) => ({
+          freeMax:
+            freeRow && Number(freeRow.max_products) > 0
+              ? Number(freeRow.max_products)
+              : prev.freeMax,
+          proMax:
+            proRow && Number(proRow.max_products) > 0
+              ? Number(proRow.max_products)
+              : prev.proMax,
+          proPriceSar:
+            proRow && Number(proRow.price_sar) > 0
+              ? Number(proRow.price_sar)
+              : prev.proPriceSar,
+          extraSlotSize:
+            proRow && Number(proRow.extra_slot_size) > 0
+              ? Number(proRow.extra_slot_size)
+              : prev.extraSlotSize,
+          extraSlotPriceSar:
+            proRow && Number(proRow.extra_slot_price_sar) > 0
+              ? Number(proRow.extra_slot_price_sar)
+              : prev.extraSlotPriceSar,
+        }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [request.kind]);
+
+  const meta = getRequestPresentation(request, livePlans);
 
   const handleReceiptSelect = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -190,7 +268,7 @@ function UnifiedDepositModalBody({
       setFile(readyFile);
       if (wasCompressed) {
         setFileNote(
-          `تم ضغط الصورة تلقائياً إلى ${formatFileSize(readyFile.size)} لتسريع الرفع.`
+          `تم ضغط الصورة تلقائياً إلى ${formatFileSize(readyFile.size)}.`
         );
       }
     } catch (err: unknown) {
@@ -218,7 +296,7 @@ function UnifiedDepositModalBody({
     }
 
     if (cleanPhone.length < 6) {
-      toast.warning("يرجى إدخال رقم الهاتف أو المحفظة المُحوَّل منها.");
+      toast.warning("يرجى إدخال رقم هاتف المُودِع للتواصل.");
       return;
     }
 
@@ -249,7 +327,7 @@ function UnifiedDepositModalBody({
 
         if (planErr || !proPlan) {
           throw new Error(
-            "تعذر العثور على الباقة المدفوعة. يرجى المحاولة لاحقاً."
+            "تعذر العثور على الباقة الاحترافية. يرجى المحاولة لاحقاً."
           );
         }
         planId = proPlan.id;
@@ -282,6 +360,7 @@ function UnifiedDepositModalBody({
         currency: "SAR",
         sender_name: cleanName,
         sender_phone: cleanPhone,
+        transfer_reference: transferReference.trim() || null,
         receipt_path: uploadedPath,
       };
 
@@ -297,7 +376,7 @@ function UnifiedDepositModalBody({
         .from("deposit_requests")
         .insert(insertPayload)
         .select(
-          "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, status, note, created_at"
+          "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, transfer_reference, status, note, created_at"
         )
         .single();
 
@@ -319,186 +398,227 @@ function UnifiedDepositModalBody({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-sm sm:p-5"
       onClick={() => !submitting && onClose()}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 text-right shadow-2xl"
+        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white text-right shadow-2xl"
         dir="rtl"
       >
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={submitting}
-          className="absolute left-5 top-5 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
-          aria-label="إغلاق"
-        >
-          <X size={20} />
-        </button>
+        {/* ترويسة مدمجة وواضحة */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${meta.accentIconBg}`}
+            >
+              {renderRequestIcon(request.kind)}
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-black text-slate-900 sm:text-xl">
+                {meta.title}
+              </h2>
+              <p className="truncate text-xs text-slate-500">{meta.subtitle}</p>
+            </div>
+          </div>
 
-        <div className="flex items-center gap-2.5 pl-8">
-          <span
-            className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${meta.accentIconBg}`}
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="shrink-0 rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            aria-label="إغلاق"
           >
-            {renderRequestIcon(request.kind)}
-          </span>
-          <div>
-            <h2 className="text-xl font-black text-slate-900">{meta.title}</h2>
-            <p className="text-xs text-slate-500">{meta.subtitle}</p>
-          </div>
+            <X size={20} />
+          </button>
         </div>
 
-        {/* ملخص الخدمة المختارة */}
-        <div className={`mt-5 rounded-2xl border-2 p-4 ${meta.accentBox}`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span
-                className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-white ${meta.accentCheckBg}`}
-              >
-                <Check size={14} />
-              </span>
-              <div>
-                <h3 className="font-black text-slate-900">{meta.cardTitle}</h3>
-                <p className={`text-[11px] font-bold ${meta.accentPrice}`}>
-                  {meta.cardBadge}
-                </p>
-              </div>
-            </div>
-            <div className="shrink-0 text-left">
-              <p className={`text-xl font-black ${meta.accentPrice}`}>
-                {meta.amountSar} ر.س{" "}
-                <span className="text-xs font-bold text-slate-500">
-                  {meta.periodSuffix}
-                </span>
+        {/* جسم المودال — تخطيط أفقي من عمودين على الشاشات المتوسطة والكبيرة */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+          {submitted ? (
+            <div className="mx-auto max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
+              <CheckCircle2 size={40} className="mx-auto text-emerald-600" />
+              <h3 className="mt-3 text-lg font-black text-emerald-900">
+                تم استلام سند الإيداع بنجاح
+              </h3>
+              <p className="mt-1.5 text-xs leading-6 text-emerald-800">
+                {meta.successMessage}
               </p>
-              <p className="text-[11px] font-bold text-slate-500">
-                أو ما يعادله بالعملة المحلية
-              </p>
+              <Button onClick={onClose} className="mt-5 w-full">
+                حسناً
+              </Button>
             </div>
-          </div>
+          ) : (
+            <div className="grid gap-5 md:grid-cols-12 md:items-start">
+              {/* العمود الأيمن: ملخص الخدمة + حسابات الإيداع */}
+              <div className="space-y-4 md:col-span-6">
+                <div className={`rounded-2xl border p-4 ${meta.accentBox}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${meta.accentCheckBg}`}
+                      >
+                        <Check size={12} />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-black text-slate-900">
+                          {meta.cardTitle}
+                        </h3>
+                        <p className={`text-[11px] font-bold ${meta.accentPrice}`}>
+                          {meta.cardBadge}
+                        </p>
+                      </div>
+                    </div>
 
-          <ul className="mt-3 space-y-1.5 border-t border-slate-200/70 pt-3 text-xs font-bold text-slate-700">
-            {meta.bullets.map((bullet) => (
-              <li key={bullet} className="flex items-center gap-2">
-                <Check size={14} className={`shrink-0 ${meta.accentPrice}`} />
-                <span>{bullet}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+                    <div className="shrink-0 text-left">
+                      <p className={`text-lg font-black ${meta.accentPrice}`}>
+                        {meta.amountSar} ر.س
+                      </p>
+                      <p className="text-[10px] font-bold text-slate-500">
+                        {meta.periodSuffix}
+                      </p>
+                    </div>
+                  </div>
 
-        {submitted ? (
-          <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center">
-            <CheckCircle2 size={36} className="mx-auto text-emerald-600" />
-            <h3 className="mt-3 text-base font-black text-emerald-900">
-              تم استلام سند الإيداع بنجاح
-            </h3>
-            <p className="mt-1 text-xs leading-6 text-emerald-800">
-              {meta.successMessage}
-            </p>
-            <Button onClick={onClose} className="mt-4 w-full">
-              حسناً
-            </Button>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            {/* بيانات حسابات الدفع الديناميكية */}
-            <PaymentAccountsBox amountSar={meta.amountSar} />
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  اسم المُودِع / صاحب الحوالة
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={senderName}
-                  onChange={(e) => setSenderName(e.target.value)}
-                  placeholder="الاسم الثلاثي كما في السند"
-                  className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  رقم الهاتف / المحفظة
-                </label>
-                <input
-                  type="tel"
-                  required
-                  dir="ltr"
-                  value={senderPhone}
-                  onChange={(e) => setSenderPhone(e.target.value)}
-                  placeholder="777000000"
-                  className="h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-sm outline-emerald-500"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">
-                سند / إيصال الإيداع (صورة أو PDF — بحد أقصى 1 ميجابايت)
-              </label>
-              <label
-                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center text-sm font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
-                  preparingFile ? "pointer-events-none opacity-70" : ""
-                }`}
-              >
-                <div className="flex max-w-full items-center gap-2">
-                  {preparingFile ? (
-                    <Loader2 size={18} className="animate-spin text-emerald-600" />
-                  ) : (
-                    <Upload size={18} className="shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {preparingFile
-                      ? "جارٍ تجهيز وضغط الملف..."
-                      : file
-                      ? `${file.name} (${formatFileSize(file.size)})`
-                      : "اختر صورة أو ملف PDF لسند الإيداع"}
-                  </span>
+                  <ul className="mt-3 space-y-1 border-t border-slate-200/70 pt-2.5 text-[11px] font-bold text-slate-700">
+                    {meta.bullets.map((bullet) => (
+                      <li key={bullet} className="flex items-center gap-1.5">
+                        <Check
+                          size={13}
+                          className={`shrink-0 ${meta.accentPrice}`}
+                        />
+                        <span>{bullet}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <span className="text-[11px] font-normal text-slate-400">
-                  الحد الأقصى 1 ميجابايت (يتم ضغط الصور الكبيرة تلقائياً)
-                </span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,.pdf"
-                  disabled={preparingFile || submitting}
-                  className="hidden"
-                  onChange={handleReceiptSelect}
-                />
-              </label>
-              {fileNote && (
-                <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
-                  {fileNote}
-                </p>
-              )}
-            </div>
 
-            <div className="flex items-center gap-3 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onClose}
-                disabled={submitting || preparingFile}
-                className="flex-1"
+                <PaymentAccountsBox amountSar={meta.amountSar} />
+              </div>
+
+              {/* العمود الأيسر: بيانات التحويل ورفع السند */}
+              <form
+                onSubmit={handleSubmit}
+                className="flex flex-col justify-between space-y-4 rounded-2xl border border-slate-100 bg-slate-50/50 p-4 md:col-span-6"
               >
-                إلغاء
-              </Button>
-              <Button
-                type="submit"
-                disabled={submitting || preparingFile}
-                className="flex-[1.6]"
-                size="lg"
-              >
-                {submitting ? "جارٍ الإرسال..." : meta.submitLabel}
-              </Button>
+                <div className="space-y-3.5">
+                  <p className="text-xs font-black text-slate-800">
+                    تأكيد بيانات التحويل وسند الإيداع
+                  </p>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      اسم المُودِع / صاحب الحوالة
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={senderName}
+                      onChange={(e) => setSenderName(e.target.value)}
+                      placeholder="الاسم الثلاثي كما في السند"
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-emerald-500"
+                    />
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                        رقم هاتف المُودِع
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        dir="ltr"
+                        value={senderPhone}
+                        onChange={(e) => setSenderPhone(e.target.value)}
+                        placeholder="777000000"
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left text-sm outline-emerald-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                        رقم الحوالة / العملية (اختياري)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        dir="ltr"
+                        value={transferReference}
+                        onChange={(e) => setTransferReference(e.target.value)}
+                        placeholder="مثال: 98451230"
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left font-mono text-sm outline-emerald-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      سند الإيداع (صورة أو PDF · حتى 1 ميجابايت)
+                    </label>
+                    <label
+                      className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-slate-200 bg-white p-4 text-center text-xs font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
+                        preparingFile ? "pointer-events-none opacity-70" : ""
+                      }`}
+                    >
+                      <div className="flex max-w-full items-center gap-2">
+                        {preparingFile ? (
+                          <Loader2
+                            size={16}
+                            className="animate-spin text-emerald-600"
+                          />
+                        ) : (
+                          <Upload size={16} className="shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {preparingFile
+                            ? "جارٍ تجهيز وضغط الملف..."
+                            : file
+                            ? `${file.name} (${formatFileSize(file.size)})`
+                            : "اختر صورة أو PDF لسند الإيداع"}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-normal text-slate-400">
+                        يتم ضغط الصور الكبيرة تلقائياً لتسريع الرفع
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,.pdf"
+                        disabled={preparingFile || submitting}
+                        className="hidden"
+                        onChange={handleReceiptSelect}
+                      />
+                    </label>
+                    {fileNote && (
+                      <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
+                        {fileNote}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={onClose}
+                    disabled={submitting || preparingFile}
+                    className="flex-1"
+                  >
+                    إلغاء
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={submitting || preparingFile}
+                    className="flex-[1.8]"
+                  >
+                    {submitting ? "جارٍ الإرسال..." : meta.submitLabel}
+                  </Button>
+                </div>
+              </form>
             </div>
-          </form>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
@@ -514,6 +634,6 @@ export function UnifiedDepositModal({
       ? `featured-${request.period}-${request.amountSar}`
       : request.kind === "extra_slots"
       ? `slots-${request.bundles}-${request.amountSar}`
-      : `upgrade-${request.isRenewal ? "renew" : "new"}`;
+      : `upgrade-${request.isRenewal ? "renew" : "new"}-${request.amountSar ?? "live"}`;
   return <UnifiedDepositModalBody key={modalKey} request={request} {...rest} />;
 }

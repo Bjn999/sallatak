@@ -39,7 +39,7 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
   const { data, error } = await db
     .from("deposit_requests")
     .select(
-      "id, store_id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, sender_name, sender_phone, receipt_path, status, note, created_at, reviewed_at, stores(name, slug, whatsapp), plans(name)"
+      "id, store_id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, sender_name, sender_phone, transfer_reference, receipt_path, status, note, created_at, reviewed_at, stores(name, slug, whatsapp), plans(name)"
     )
     .order("created_at", { ascending: false });
 
@@ -55,6 +55,7 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
     amount: number | string;
     sender_name: string | null;
     sender_phone: string | null;
+    transfer_reference: string | null;
     receipt_path: string;
     status: "pending" | "approved" | "rejected";
     note: string | null;
@@ -85,6 +86,7 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
       amount: Number(row.amount ?? 0),
       sender_name: row.sender_name,
       sender_phone: row.sender_phone,
+      transfer_reference: row.transfer_reference ?? null,
       receipt_path: row.receipt_path,
       status: row.status,
       note: row.note,
@@ -301,8 +303,13 @@ export default function AdminDepositsPage() {
                           {dep.sender_name || "—"}
                         </span>
                         {dep.sender_phone && (
-                          <span className="text-[11px] text-slate-400" dir="ltr">
+                          <span className="block text-[11px] text-slate-400" dir="ltr">
                             {dep.sender_phone}
+                          </span>
+                        )}
+                        {dep.transfer_reference && (
+                          <span className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600" dir="ltr">
+                            #{dep.transfer_reference}
                           </span>
                         )}
                       </td>

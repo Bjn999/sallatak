@@ -30,13 +30,30 @@ import {
 } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
+type PaymentAccountCurrency = "SAR" | "YER" | "USD" | "ANY";
+
+function formatAccountCurrency(code: string): string {
+  switch (code) {
+    case "ANY":
+      return "أي عملة";
+    case "SAR":
+      return "ر.س";
+    case "YER":
+      return "ر.ي";
+    case "USD":
+      return "دولار";
+    default:
+      return code;
+  }
+}
+
 type PaymentAccountRow = {
   id: string;
   bank_name: string;
   account_type: "bank" | "wallet";
   account_holder: string;
   account_number: string;
-  currency: "SAR" | "YER" | "USD";
+  currency: PaymentAccountCurrency;
   notes: string | null;
   is_active: boolean;
   sort_order: number;
@@ -124,8 +141,8 @@ function PaymentAccountModalBody({
   const [accountNumber, setAccountNumber] = useState(
     account?.account_number || ""
   );
-  const [currency, setCurrency] = useState<"SAR" | "YER" | "USD">(
-    account?.currency || "SAR"
+  const [currency, setCurrency] = useState<PaymentAccountCurrency>(
+    account?.currency || "ANY"
   );
   const [notes, setNotes] = useState(account?.notes || "");
   const [sortOrder, setSortOrder] = useState(String(account?.sort_order ?? 1));
@@ -293,10 +310,11 @@ function PaymentAccountModalBody({
               <select
                 value={currency}
                 onChange={(e) =>
-                  setCurrency(e.target.value as "SAR" | "YER" | "USD")
+                  setCurrency(e.target.value as PaymentAccountCurrency)
                 }
                 className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500"
               >
+                <option value="ANY">أي عملة (محفظة / حساب متعدد العملات)</option>
                 <option value="SAR">ريال سعودي (SAR)</option>
                 <option value="YER">ريال يمني (YER)</option>
                 <option value="USD">دولار أمريكي (USD)</option>
@@ -690,8 +708,14 @@ export default function AdminSettingsPage() {
                               >
                                 {acc.account_number}
                               </span>
-                              <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
-                                {acc.currency}
+                              <span
+                                className={`mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  acc.currency === "ANY"
+                                    ? "bg-sky-50 text-sky-700"
+                                    : "bg-slate-100 text-slate-500"
+                                }`}
+                              >
+                                {formatAccountCurrency(acc.currency)}
                               </span>
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap">

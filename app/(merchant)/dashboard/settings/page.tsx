@@ -89,7 +89,16 @@ type ProductAddonRow = {
   created_at: string;
 };
 
-type TabKey = "store" | "appearance" | "subscription" | "profile";
+type TabKey = "profile" | "store" | "appearance" | "subscription";
+
+type PlanConfigRow = {
+  code: string;
+  name: string;
+  max_products: number;
+  price_sar: number;
+  extra_slot_size: number | null;
+  extra_slot_price_sar: number | null;
+};
 
 function SettingsContent() {
   const searchParams = useSearchParams();
@@ -106,7 +115,7 @@ function SettingsContent() {
     ) {
       return t;
     }
-    return "store";
+    return "profile";
   })();
 
   const [tab, setTab] = useState<TabKey>(initialTab);
@@ -181,7 +190,22 @@ function SettingsContent() {
   const [deposits, setDeposits] = useState<DepositRow[]>([]);
   const [bundles, setBundles] = useState(1);
 
-  // بيانات توثيق وتمييز المتجر (شهري / سنوي — لمشتركي الباقة المدفوعة فقط)
+  // بيانات الباقات الحية من قاعدة البيانات (لتعكس أي تعديل من لوحة الإدارة فوراً)
+  const [freePlanMaxProducts, setFreePlanMaxProducts] = useState<number>(
+    store.planCode === "free" ? store.baseMaxProducts : 10
+  );
+  const [proPlanMaxProducts, setProPlanMaxProducts] = useState<number>(
+    store.planCode !== "free" ? store.baseMaxProducts : 50
+  );
+  const [proPlanPriceSar, setProPlanPriceSar] = useState<number>(100);
+  const [proExtraSlotSize, setProExtraSlotSize] = useState<number>(
+    store.extraSlotSize || 10
+  );
+  const [proExtraSlotPriceSar, setProExtraSlotPriceSar] = useState<number>(
+    store.extraSlotPriceSar || 5
+  );
+
+  // بيانات توثيق وتمييز المتجر (شهري / سنوي — لمشتركي الباقة الاحترافية فقط)
   const [featuredPricing, setFeaturedPricing] =
     useState<FeaturedPricingConfig>(DEFAULT_FEATURED_PRICING);
   const [featuredPeriod, setFeaturedPeriod] = useState<"monthly" | "yearly">(
@@ -197,6 +221,7 @@ function SettingsContent() {
         { data: addonsData },
         { data: depositsData },
         { data: featuredSettingsData },
+        { data: plansData },
       ] = await Promise.all([
         db
           .from("countries")
@@ -216,7 +241,7 @@ function SettingsContent() {
         db
           .from("deposit_requests")
           .select(
-            "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, status, note, created_at"
+            "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, transfer_reference, status, note, created_at"
           )
           .eq("store_id", store.id)
           .order("created_at", { ascending: false })
@@ -226,6 +251,12 @@ function SettingsContent() {
           .select("value")
           .eq("key", "featured_pricing")
           .maybeSingle(),
+        db
+          .from("plans")
+          .select(
+            "code, name, max_products, price_sar, extra_slot_size, extra_slot_price_sar"
+          )
+          .in("code", ["free", "pro_annual"]),
       ]);
 
       if (countriesData && countriesData.length > 0) {
@@ -236,6 +267,28 @@ function SettingsContent() {
       if (depositsData) setDeposits(depositsData as DepositRow[]);
       if (featuredSettingsData?.value) {
         setFeaturedPricing(parseFeaturedPricing(featuredSettingsData.value));
+      }
+      if (Array.isArray(plansData)) {
+        const rows = plansData as PlanConfigRow[];
+        const freeRow = rows.find((p) => p.code === "free");
+        const proRow = rows.find((p) => p.code === "pro_annual");
+        if (freeRow && Number(freeRow.max_products) > 0) {
+          setFreePlanMaxProducts(Number(freeRow.max_products));
+        }
+        if (proRow) {
+          if (Number(proRow.max_products) > 0) {
+            setProPlanMaxProducts(Number(proRow.max_products));
+          }
+          if (Number(proRow.price_sar) > 0) {
+            setProPlanPriceSar(Number(proRow.price_sar));
+          }
+          if (Number(proRow.extra_slot_size) > 0) {
+            setProExtraSlotSize(Number(proRow.extra_slot_size));
+          }
+          if (Number(proRow.extra_slot_price_sar) > 0) {
+            setProExtraSlotPriceSar(Number(proRow.extra_slot_price_sar));
+          }
+        }
       }
     }
 
@@ -656,14 +709,14 @@ function SettingsContent() {
           </div>
         </div>
 
-        {/* شريط التبويبات الأربع */}
+        {/* شريط التبويبات الأربع — الملف الشخصي أول تبويب */}
         <div className="mt-7 flex gap-1.5 overflow-x-auto border-b border-slate-200 pb-px">
           {(
             [
+              ["profile", "الملف الشخصي", User],
               ["store", "إعدادات المتجر", Store],
               ["appearance", "التخصيص والمظهر", Palette],
               ["subscription", "الاشتراك والتوثيق", CreditCard],
-              ["profile", "الملف الشخصي", User],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -1435,13 +1488,18 @@ function SettingsContent() {
                         setPaymentRequest({
                           kind: "plan_upgrade",
                           isRenewal: store.isExpired,
+                          amountSar: proPlanPriceSar,
+                          freeMaxProducts: freePlanMaxProducts,
+                          proMaxProducts: proPlanMaxProducts,
+                          extraSlotSize: proExtraSlotSize,
+                          extraSlotPriceSar: proExtraSlotPriceSar,
                         })
                       }
                     >
                       <Sparkles size={16} />
                       {store.isExpired
-                        ? "تجديد الاشتراك (100 ر.س / سنوياً)"
-                        : "ترقية للباقة السنوية (100 ر.س)"}
+                        ? `تجديد الاشتراك (${proPlanPriceSar} ر.س / سنوياً)`
+                        : `ترقية للباقة الاحترافية (${proPlanPriceSar} ر.س)`}
                     </Button>
                   )}
                 </div>
@@ -1465,10 +1523,10 @@ function SettingsContent() {
                   </div>
                   <p className="mt-2.5 text-xs leading-5 text-slate-500">
                     {store.planCode === "free"
-                      ? "الباقة المجانية محدودة بـ 10 منتجات فقط، ويمكنك الترقية للباقة المدفوعة السنوية (100 ر.س أو ما يعادله) لفتح 50 منتجاً وميزة التوثيق."
+                      ? `الباقة المجانية محدودة بـ ${freePlanMaxProducts} منتجاً فقط، ويمكنك الترقية للباقة الاحترافية السنوية (${proPlanPriceSar} ر.س أو ما يعادله) لفتح حد حتى ${proPlanMaxProducts} منتجاً وميزة التوثيق.`
                       : store.isExpired
-                      ? "انتهى اشتراكك: تبقى أول 50 منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد."
-                      : `تشمل الباقة 50 منتجاً أساسياً${
+                      ? `انتهى اشتراكك: تبقى أول ${proPlanMaxProducts} منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد.`
+                      : `تشمل الباقة ${proPlanMaxProducts} منتجاً أساسياً${
                           store.extraProductSlots > 0
                             ? ` + ${store.extraProductSlots} منتجاً إضافياً (دائمة ما دام اشتراكك نشطاً)`
                             : ""
@@ -1602,7 +1660,7 @@ function SettingsContent() {
                         />
                         <span>
                           ميزة توثيق وتمييز المتجر حصرية لمشتركي{" "}
-                          <b>الباقة المدفوعة السارية</b>. قم بالترقية أو التجديد أولاً.
+                          <b>الباقة الاحترافية السارية</b>. قم بالترقية أو التجديد أولاً.
                         </span>
                       </div>
                       <Button
@@ -1612,6 +1670,11 @@ function SettingsContent() {
                           setPaymentRequest({
                             kind: "plan_upgrade",
                             isRenewal: store.isExpired,
+                            amountSar: proPlanPriceSar,
+                            freeMaxProducts: freePlanMaxProducts,
+                            proMaxProducts: proPlanMaxProducts,
+                            extraSlotSize: proExtraSlotSize,
+                            extraSlotPriceSar: proExtraSlotPriceSar,
                           })
                         }
                       >
@@ -1743,7 +1806,7 @@ function SettingsContent() {
                       </span>
                       <div>
                         <h3 className="text-lg font-black text-slate-900">
-                          مزايا الباقة المدفوعة السنوية
+                          مزايا الباقة الاحترافية السنوية
                         </h3>
                         <p className="mt-1 text-xs leading-5 text-slate-500">
                           وسّع متجرك واحصل على طاقة استيعابية أكبر وأدوات نمو إضافية.
@@ -1757,7 +1820,10 @@ function SettingsContent() {
                           size={16}
                           className="shrink-0 text-emerald-500"
                         />
-                        <span>حتى 50 منتجاً أساسياً بدلاً من 10 منتجات</span>
+                        <span>
+                          حتى {proPlanMaxProducts} منتجاً أساسياً بدلاً من{" "}
+                          {freePlanMaxProducts} منتجاً
+                        </span>
                       </li>
                       <li className="flex items-center gap-2">
                         <CheckCircle2
@@ -1765,7 +1831,8 @@ function SettingsContent() {
                           className="shrink-0 text-emerald-500"
                         />
                         <span>
-                          إمكانية شراء حزم إضافية (+10 منتجات لمرة واحدة)
+                          إمكانية شراء حزم إضافية (+{proExtraSlotSize} منتجات مقابل{" "}
+                          {proExtraSlotPriceSar} ر.س لمرة واحدة)
                         </span>
                       </li>
                       <li className="flex items-center gap-2">
@@ -1788,14 +1855,19 @@ function SettingsContent() {
                       setPaymentRequest({
                         kind: "plan_upgrade",
                         isRenewal: store.isExpired,
+                        amountSar: proPlanPriceSar,
+                        freeMaxProducts: freePlanMaxProducts,
+                        proMaxProducts: proPlanMaxProducts,
+                        extraSlotSize: proExtraSlotSize,
+                        extraSlotPriceSar: proExtraSlotPriceSar,
                       })
                     }
                   >
                     <Sparkles size={16} />
                     <span>
                       {store.isExpired
-                        ? "متابعة لتجديد الاشتراك السنوي"
-                        : "متابعة للترقية للباقة السنوية"}
+                        ? "متابعة لتجديد الباقة الاحترافية"
+                        : "متابعة للترقية للباقة الاحترافية"}
                     </span>
                     <ArrowLeft size={16} />
                   </Button>
@@ -1845,6 +1917,17 @@ function SettingsContent() {
                               <p className="mt-0.5 text-slate-500">
                                 المُودِع: {d.sender_name || "—"} (
                                 {d.sender_phone || "—"})
+                              </p>
+                            )}
+                            {d.transfer_reference && (
+                              <p className="mt-0.5 text-slate-500">
+                                رقم الحوالة / العملية:{" "}
+                                <span
+                                  dir="ltr"
+                                  className="font-mono font-bold text-slate-700"
+                                >
+                                  {d.transfer_reference}
+                                </span>
                               </p>
                             )}
                             {d.note && (

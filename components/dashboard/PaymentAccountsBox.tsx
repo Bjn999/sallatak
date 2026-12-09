@@ -45,6 +45,21 @@ async function loadActivePaymentAccounts(): Promise<ActivePaymentAccount[]> {
   return data as ActivePaymentAccount[];
 }
 
+function formatPaymentCurrencyBadge(currency: string): string {
+  switch (currency) {
+    case "ANY":
+      return "أي عملة";
+    case "SAR":
+      return "ر.س";
+    case "YER":
+      return "ر.ي";
+    case "USD":
+      return "دولار";
+    default:
+      return currency;
+  }
+}
+
 export function PaymentAccountsBox({
   amountSar,
   className = "",
@@ -123,6 +138,15 @@ export function PaymentAccountsBox({
                       {acc.bank_name}
                       <span className="mr-1.5 font-bold text-slate-400">
                         ({acc.account_type === "wallet" ? "محفظة إلكترونية" : "حساب بنكي"})
+                      </span>
+                      <span
+                        className={`mr-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          acc.currency === "ANY"
+                            ? "bg-sky-50 text-sky-700"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {formatPaymentCurrencyBadge(acc.currency)}
                       </span>
                     </p>
                     <p className="mt-0.5 text-slate-600">

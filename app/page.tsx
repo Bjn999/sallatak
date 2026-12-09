@@ -112,6 +112,14 @@ function Landing({
 }) {
   const toast = useToast();
   const [featuredStores, setFeaturedStores] = useState<FeaturedStore[]>([]);
+  const [planLimits, setPlanLimits] = useState({
+    freeMax: 10,
+    proName: "الباقة الاحترافية (سنوية)",
+    proPriceSar: 100,
+    proMax: 50,
+    extraSlotSize: 10,
+    extraSlotPriceSar: 5,
+  });
 
   // حالة نموذج التواصل
   const [contactName, setContactName] = useState("");
@@ -123,9 +131,17 @@ function Landing({
   const [contactSuccess, setContactSuccess] = useState(false);
 
   useEffect(() => {
-    async function loadFeaturedStores() {
+    async function loadLandingData() {
       const db = createClient();
-      const { data } = await db.rpc("get_public_featured_stores");
+      const [{ data }, { data: plansData }] = await Promise.all([
+        db.rpc("get_public_featured_stores"),
+        db
+          .from("plans")
+          .select(
+            "code, name, max_products, price_sar, extra_slot_size, extra_slot_price_sar"
+          )
+          .in("code", ["free", "pro_annual"]),
+      ]);
 
       if (Array.isArray(data) && data.length > 0) {
         setFeaturedStores(
@@ -145,8 +161,47 @@ function Landing({
       } else {
         setFeaturedStores([]);
       }
+
+      if (Array.isArray(plansData)) {
+        type PublicPlanRow = {
+          code: string;
+          name?: string | null;
+          max_products?: number | null;
+          price_sar?: number | null;
+          extra_slot_size?: number | null;
+          extra_slot_price_sar?: number | null;
+        };
+        const rows = plansData as PublicPlanRow[];
+        const freeRow = rows.find((p) => p.code === "free");
+        const proRow = rows.find((p) => p.code === "pro_annual");
+        setPlanLimits((prev) => ({
+          freeMax:
+            freeRow && Number(freeRow.max_products) > 0
+              ? Number(freeRow.max_products)
+              : prev.freeMax,
+          proName: proRow?.name?.trim()
+            ? proRow.name.replace("المدفوعة", "الاحترافية")
+            : prev.proName,
+          proPriceSar:
+            proRow && Number(proRow.price_sar) > 0
+              ? Number(proRow.price_sar)
+              : prev.proPriceSar,
+          proMax:
+            proRow && Number(proRow.max_products) > 0
+              ? Number(proRow.max_products)
+              : prev.proMax,
+          extraSlotSize:
+            proRow && Number(proRow.extra_slot_size) > 0
+              ? Number(proRow.extra_slot_size)
+              : prev.extraSlotSize,
+          extraSlotPriceSar:
+            proRow && Number(proRow.extra_slot_price_sar) > 0
+              ? Number(proRow.extra_slot_price_sar)
+              : prev.extraSlotPriceSar,
+        }));
+      }
     }
-    loadFeaturedStores();
+    loadLandingData();
   }, []);
 
   async function handleContactSubmit(e: React.FormEvent) {
@@ -486,7 +541,7 @@ function Landing({
                     size={16}
                     className="shrink-0 text-emerald-500"
                   />
-                  <span>حتى 10 منتجات فقط</span>
+                  <span>حتى {planLimits.freeMax} منتجاً فقط</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2
@@ -507,13 +562,13 @@ function Landing({
 
             <div className="rounded-3xl border-2 border-emerald-500 bg-white p-7 text-right shadow-sm ring-1 ring-emerald-200">
               <div className="flex items-center justify-between">
-                <h3 className="text-xl font-black">الباقة المدفوعة (سنوية)</h3>
+                <h3 className="text-xl font-black">{planLimits.proName}</h3>
                 <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
                   الأكثر مرونة
                 </span>
               </div>
               <p className="mt-4 text-3xl font-black text-emerald-600">
-                100 ر.س
+                {planLimits.proPriceSar} ر.س
                 <small className="mr-1 text-xs text-slate-400">/ سنوياً</small>
               </p>
               <p className="mt-1 text-xs font-bold text-slate-500">
@@ -525,7 +580,7 @@ function Landing({
                     size={16}
                     className="shrink-0 text-emerald-500"
                   />
-                  <span>حتى 50 منتجاً أساسياً</span>
+                  <span>حتى {planLimits.proMax} منتجاً أساسياً</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2
@@ -533,7 +588,8 @@ function Landing({
                     className="shrink-0 text-emerald-500"
                   />
                   <span>
-                    إمكانية زيادة 10 منتجات إضافية بـ 5 ر.س لمرة واحدة (أو ما يعادله بالعملة
+                    إمكانية زيادة {planLimits.extraSlotSize} منتجات إضافية بـ{" "}
+                    {planLimits.extraSlotPriceSar} ر.س لمرة واحدة (أو ما يعادله بالعملة
                     المحلية)
                   </span>
                 </li>
