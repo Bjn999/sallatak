@@ -166,6 +166,7 @@ export interface MissingProfileField {
 export interface VerificationCheckItem {
   id: string;
   label: string;
+  counter: string;
   detail: string;
   passed: boolean;
   progressPct: number;
@@ -250,7 +251,8 @@ export function evaluateVerificationEligibility(params: {
   // 1. الباقة الاحترافية السارية
   checks.push({
     id: "pro_plan",
-    label: "اشتراك سارٍ في الباقة الاحترافية",
+    label: "الباقة الاحترافية السارية",
+    counter: hasActiveProPlan ? "نشط" : store.isExpired ? "منتهٍ" : "مجانية",
     detail: hasActiveProPlan
       ? "مكتمل — اشتراكك الاحترافي نشط"
       : store.isExpired
@@ -258,20 +260,20 @@ export function evaluateVerificationEligibility(params: {
       : "يلزم الترقية إلى الباقة الاحترافية السنوية",
     passed: hasActiveProPlan,
     progressPct: hasActiveProPlan ? 100 : 0,
-    actionLabel: store.isExpired ? "تجديد الاشتراك" : "ترقية الآن",
+    actionLabel: store.isExpired ? "تجديد" : "ترقية",
     actionTab: "upgrade",
   });
 
   // 2. عمر المتجر بالأيام
   if (config.min_store_age_days > 0) {
     const passed = storeAgeDays >= config.min_store_age_days;
-    const remaining = Math.max(0, config.min_store_age_days - storeAgeDays);
     checks.push({
       id: "store_age",
-      label: `عمر المتجر (${config.min_store_age_days} يوماً على الأقل)`,
+      label: `عمر المتجر (${config.min_store_age_days}+ يوماً)`,
+      counter: `${storeAgeDays} / ${config.min_store_age_days} يوم`,
       detail: passed
-        ? `مكتمل — مضى ${storeAgeDays} يوماً منذ إنشاء المتجر`
-        : `${storeAgeDays} / ${config.min_store_age_days} يوماً (متبقي ${remaining} ${remaining === 1 ? "يوم" : "أيام"})`,
+        ? `مضى ${storeAgeDays} يوماً منذ إنشاء المتجر`
+        : `${storeAgeDays} / ${config.min_store_age_days} يوماً`,
       passed,
       progressPct: Math.min(
         100,
@@ -285,16 +287,15 @@ export function evaluateVerificationEligibility(params: {
     const passed = completedOrdersCount >= config.min_completed_orders;
     checks.push({
       id: "completed_orders",
-      label: `طلبات مكتملة (${config.min_completed_orders} طلبات على الأقل)`,
-      detail: passed
-        ? `مكتمل — لديك ${completedOrdersCount} طلب مكتمل`
-        : `${completedOrdersCount} / ${config.min_completed_orders} طلب مكتمل`,
+      label: `طلبات مكتملة (${config.min_completed_orders}+)`,
+      counter: `${completedOrdersCount} / ${config.min_completed_orders} طلب`,
+      detail: `${completedOrdersCount} / ${config.min_completed_orders} طلب مكتمل`,
       passed,
       progressPct: Math.min(
         100,
         Math.round((completedOrdersCount / config.min_completed_orders) * 100)
       ),
-      actionLabel: "إدارة الطلبات",
+      actionLabel: "الطلبات",
       actionHref: "/dashboard/orders",
     });
   }
@@ -304,10 +305,9 @@ export function evaluateVerificationEligibility(params: {
     const passed = availableProductsCount >= config.min_available_products;
     checks.push({
       id: "available_products",
-      label: `منتجات متوفرة (${config.min_available_products} منتجات على الأقل)`,
-      detail: passed
-        ? `مكتمل — لديك ${availableProductsCount} منتج متوفر حالياً`
-        : `${availableProductsCount} / ${config.min_available_products} منتج متوفر في المخزون`,
+      label: `منتجات متوفرة (${config.min_available_products}+)`,
+      counter: `${availableProductsCount} / ${config.min_available_products} منتج`,
+      detail: `${availableProductsCount} / ${config.min_available_products} منتج متوفر`,
       passed,
       progressPct: Math.min(
         100,
@@ -315,7 +315,7 @@ export function evaluateVerificationEligibility(params: {
           (availableProductsCount / config.min_available_products) * 100
         )
       ),
-      actionLabel: "إضافة منتجات",
+      actionLabel: "المخزون",
       actionHref: "/dashboard/products",
     });
   }
@@ -328,14 +328,14 @@ export function evaluateVerificationEligibility(params: {
     const firstMissingTab = missingProfileFields[0]?.targetTab || "store";
     checks.push({
       id: "complete_profile",
-      label: "اكتمال هوية وبيانات المتجر",
+      label: "اكتمال الهوية والبيانات",
+      counter: `${completedFields} / ${totalFields}`,
       detail: passed
-        ? "مكتمل — الشعار، الوصف، المدينة، العنوان، ساعات العمل، ورقم التواصل"
-        : `ينقصك: ${missingProfileFields.map((f) => f.label).join("، ")}`,
+        ? "مكتمل"
+        : missingProfileFields.map((f) => f.label).join("، "),
       passed,
       progressPct: Math.round((completedFields / totalFields) * 100),
-      actionLabel:
-        firstMissingTab === "appearance" ? "رفع الشعار" : "استكمال البيانات",
+      actionLabel: firstMissingTab === "appearance" ? "الشعار" : "استكمال",
       actionTab: firstMissingTab,
     });
   }

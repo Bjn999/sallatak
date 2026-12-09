@@ -1562,11 +1562,12 @@ function SettingsContent() {
               </div>
             </Card>
 
-            {/* شبكة من عمودين: بطاقتا اختيار نظيفتان تفتحان نافذة الدفع الموحّدة */}
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-stretch">
-              {/* بطاقة توثيق وتمييز المتجر */}
-              <Card className="flex flex-col justify-between p-6">
-                <div>
+            {/* شبكة غير متماثلة: العمود الأيمن للخدمات التفاعلية + العمود الأيسر ثابت للسجلات */}
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
+              {/* العمود الأيمن (7 أعمدة): التوثيق + زيادة حصة المنتجات (أو مزايا الترقية) */}
+              <div className="space-y-6 xl:col-span-7">
+                {/* بطاقة توثيق وتمييز المتجر */}
+                <Card className="p-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
                       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
@@ -1618,63 +1619,65 @@ function SettingsContent() {
                     </div>
                   )}
 
-                  {/* قائمة التحقق التفاعلية لشروط أهلية التوثيق */}
+                  {/* قائمة مدمجة وأنيقة لشروط أهلية التوثيق (صف واحد لكل شرط) */}
                   {!canRequestFeatured ? (
-                    <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="flex items-center gap-1.5 text-xs font-black text-slate-900">
-                          <Lock size={14} className="text-amber-600" />
-                          متطلبات التأهل لتوثيق المتجر
-                        </p>
-                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-black text-slate-700 ring-1 ring-slate-200">
+                    <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/70">
+                      <div className="flex items-center justify-between border-b border-slate-200/80 bg-white px-4 py-2.5">
+                        <span className="flex items-center gap-1.5 text-xs font-black text-slate-800">
+                          <Lock size={13} className="text-amber-600" />
+                          شروط الأهلية للتوثيق
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-black text-slate-700">
                           {passedChecksCount} / {totalChecksCount} مكتمل
                         </span>
                       </div>
 
-                      <div className="mt-3 space-y-2.5">
+                      <div className="divide-y divide-slate-200/60">
                         {verificationEligibility.checks.map((item) => (
                           <div
                             key={item.id}
-                            className={`rounded-xl border p-3 transition ${
-                              item.passed
-                                ? "border-emerald-200/80 bg-emerald-50/40"
-                                : "border-slate-200/90 bg-white"
-                            }`}
+                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-start gap-2 min-w-0">
-                                {item.passed ? (
-                                  <CheckCircle2
-                                    size={15}
-                                    className="mt-0.5 shrink-0 text-emerald-600"
-                                  />
-                                ) : (
-                                  <Clock
-                                    size={15}
-                                    className="mt-0.5 shrink-0 text-amber-500"
-                                  />
-                                )}
-                                <div className="min-w-0">
-                                  <p
-                                    className={`text-xs font-black ${
-                                      item.passed
-                                        ? "text-emerald-900"
-                                        : "text-slate-800"
-                                    }`}
-                                  >
-                                    {item.label}
-                                  </p>
-                                  <p className="mt-0.5 text-[11px] leading-4 text-slate-500">
-                                    {item.detail}
-                                  </p>
-                                </div>
-                              </div>
+                            <div className="flex items-center gap-2 min-w-0">
+                              {item.passed ? (
+                                <CheckCircle2
+                                  size={14}
+                                  className="shrink-0 text-emerald-600"
+                                />
+                              ) : (
+                                <Clock
+                                  size={14}
+                                  className="shrink-0 text-amber-500"
+                                />
+                              )}
+                              <span
+                                className={`font-bold ${
+                                  item.passed
+                                    ? "text-emerald-900"
+                                    : "text-slate-700"
+                                }`}
+                              >
+                                {item.label}
+                              </span>
+                            </div>
 
-                              {!item.passed && item.actionLabel && (
-                                item.actionHref ? (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={`rounded-lg px-2 py-0.5 text-[11px] font-black ${
+                                  item.passed
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-white text-slate-700 ring-1 ring-slate-200/80"
+                                }`}
+                              >
+                                {item.counter}
+                              </span>
+
+                              {!item.passed &&
+                                item.actionLabel &&
+                                (item.actionHref ? (
                                   <Link
                                     href={item.actionHref}
-                                    className="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                                    className="text-[11px] font-black text-emerald-700 hover:underline"
                                   >
                                     {item.actionLabel}
                                   </Link>
@@ -1696,33 +1699,36 @@ function SettingsContent() {
                                         setTab(item.actionTab);
                                       }
                                     }}
-                                    className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
+                                    className="text-[11px] font-black text-emerald-700 hover:underline cursor-pointer"
                                   >
                                     {item.actionLabel}
                                   </button>
-                                )
-                              )}
+                                ))}
                             </div>
-
-                            {!item.passed && item.progressPct > 0 && (
-                              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                                <div
-                                  className="h-full rounded-full bg-amber-500 transition-all"
-                                  style={{ width: `${item.progressPct}%` }}
-                                />
-                              </div>
-                            )}
                           </div>
                         ))}
                       </div>
+
+                      {featuredPricing.require_complete_profile &&
+                        verificationEligibility.missingProfileFields.length > 0 && (
+                          <div className="border-t border-amber-200/70 bg-amber-50/60 px-4 py-2 text-[11px] font-bold text-amber-900">
+                            الناقص في بيانات المتجر:{" "}
+                            {verificationEligibility.missingProfileFields
+                              .map((f) => f.label)
+                              .join("، ")}
+                          </div>
+                        )}
                     </div>
                   ) : (
                     <>
                       <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2 text-xs font-black text-emerald-800">
-                        <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+                        <CheckCircle2
+                          size={15}
+                          className="shrink-0 text-emerald-600"
+                        />
                         <span>
-                          متجرك استوفى جميع شروط الأهلية ({totalChecksCount} /{" "}
-                          {totalChecksCount}) — يمكنك اختيار المدة والمتابعة للتوثيق!
+                          متجرك مؤهّل للتوثيق ({totalChecksCount} /{" "}
+                          {totalChecksCount}) — اختر المدة وتابع للدفع.
                         </span>
                       </div>
 
@@ -1780,43 +1786,33 @@ function SettingsContent() {
                           </p>
                         </button>
                       </div>
+
+                      <Button
+                        type="button"
+                        className="mt-4 w-full"
+                        size="lg"
+                        onClick={() =>
+                          setPaymentRequest({
+                            kind: "store_featured",
+                            period: featuredPeriod,
+                            days: selectedFeaturedDays,
+                            amountSar: selectedFeaturedPrice,
+                          })
+                        }
+                      >
+                        <BadgeCheck size={17} />
+                        <span>
+                          متابعة للدفع والتوثيق ({selectedFeaturedPrice} ر.س)
+                        </span>
+                        <ArrowLeft size={16} />
+                      </Button>
                     </>
                   )}
-                </div>
+                </Card>
 
-                <div className="mt-5">
-                  {!canRequestFeatured ? (
-                    <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-center text-xs font-bold text-amber-900">
-                      يُفتح زر «متابعة للدفع والتوثيق» تلقائياً بمجرد استيفاء جميع المتطلبات أعلاه.
-                    </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      className="w-full"
-                      size="lg"
-                      onClick={() =>
-                        setPaymentRequest({
-                          kind: "store_featured",
-                          period: featuredPeriod,
-                          days: selectedFeaturedDays,
-                          amountSar: selectedFeaturedPrice,
-                        })
-                      }
-                    >
-                      <BadgeCheck size={17} />
-                      <span>
-                        متابعة للدفع والتوثيق ({selectedFeaturedPrice} ر.س)
-                      </span>
-                      <ArrowLeft size={16} />
-                    </Button>
-                  )}
-                </div>
-              </Card>
-
-              {/* بطاقة زيادة حصة المنتجات (أو مزايا الترقية) */}
-              {canBuyExtraSlots ? (
-                <Card className="flex flex-col justify-between p-6">
-                  <div>
+                {/* بطاقة زيادة حصة المنتجات (أو مزايا الباقة الاحترافية) بحجمها الطبيعي */}
+                {canBuyExtraSlots ? (
+                  <Card className="p-6">
                     <div className="flex items-start gap-3">
                       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
                         <PackagePlus size={22} />
@@ -1832,7 +1828,7 @@ function SettingsContent() {
                       </div>
                     </div>
 
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50/80 p-4">
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50/80 p-4">
                       <div className="flex items-center gap-3">
                         <button
                           type="button"
@@ -1865,26 +1861,19 @@ function SettingsContent() {
                           {bundles * store.extraSlotPriceSar} ر.س
                         </p>
                         <p className="text-[11px] font-bold text-slate-500">
-                          أو ما يعادله بالعملة المحلية
+                          الحد بعد الإضافة:{" "}
+                          <b className="text-slate-700">
+                            {store.effectiveProductLimit +
+                              bundles * store.extraSlotSize}{" "}
+                            منتجاً
+                          </b>
                         </p>
                       </div>
                     </div>
 
-                    <p className="mt-3 text-xs text-slate-500">
-                      حد متجرك بعد الإضافة سيصبح{" "}
-                      <b className="text-slate-800">
-                        {store.effectiveProductLimit +
-                          bundles * store.extraSlotSize}{" "}
-                        منتجاً
-                      </b>
-                      .
-                    </p>
-                  </div>
-
-                  <div className="mt-5">
                     <Button
                       type="button"
-                      className="w-full"
+                      className="mt-4 w-full"
                       size="lg"
                       onClick={() =>
                         setPaymentRequest({
@@ -1902,11 +1891,9 @@ function SettingsContent() {
                       </span>
                       <ArrowLeft size={16} />
                     </Button>
-                  </div>
-                </Card>
-              ) : (
-                <Card className="flex flex-col justify-between p-6">
-                  <div>
+                  </Card>
+                ) : (
+                  <Card className="p-6">
                     <div className="flex items-start gap-3">
                       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
                         <Sparkles size={20} />
@@ -1921,7 +1908,7 @@ function SettingsContent() {
                       </div>
                     </div>
 
-                    <ul className="mt-5 space-y-2.5 text-sm text-slate-600">
+                    <ul className="mt-4 space-y-2 text-sm text-slate-600">
                       <li className="flex items-center gap-2">
                         <CheckCircle2
                           size={16}
@@ -1952,58 +1939,64 @@ function SettingsContent() {
                         </span>
                       </li>
                     </ul>
-                  </div>
 
-                  <Button
-                    type="button"
-                    className="mt-6 w-full"
-                    size="lg"
-                    onClick={() =>
-                      setPaymentRequest({
-                        kind: "plan_upgrade",
-                        isRenewal: store.isExpired,
-                        amountSar: proPlanPriceSar,
-                        freeMaxProducts: freePlanMaxProducts,
-                        proMaxProducts: proPlanMaxProducts,
-                        extraSlotSize: proExtraSlotSize,
-                        extraSlotPriceSar: proExtraSlotPriceSar,
-                      })
-                    }
-                  >
-                    <Sparkles size={16} />
-                    <span>
-                      {store.isExpired
-                        ? "متابعة لتجديد الباقة الاحترافية"
-                        : "متابعة للترقية للباقة الاحترافية"}
-                    </span>
-                    <ArrowLeft size={16} />
-                  </Button>
-                </Card>
-              )}
-            </div>
+                    <Button
+                      type="button"
+                      className="mt-5 w-full"
+                      size="lg"
+                      onClick={() =>
+                        setPaymentRequest({
+                          kind: "plan_upgrade",
+                          isRenewal: store.isExpired,
+                          amountSar: proPlanPriceSar,
+                          freeMaxProducts: freePlanMaxProducts,
+                          proMaxProducts: proPlanMaxProducts,
+                          extraSlotSize: proExtraSlotSize,
+                          extraSlotPriceSar: proExtraSlotPriceSar,
+                        })
+                      }
+                    >
+                      <Sparkles size={16} />
+                      <span>
+                        {store.isExpired
+                          ? "متابعة لتجديد الباقة الاحترافية"
+                          : "متابعة للترقية للباقة الاحترافية"}
+                      </span>
+                      <ArrowLeft size={16} />
+                    </Button>
+                  </Card>
+                )}
+              </div>
 
-            {/* سجل الإيداعات وحزم المنتجات الإضافية */}
-            {(deposits.length > 0 || addons.length > 0) && (
-              <div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
-                {deposits.length > 0 && (
-                  <Card
-                    className={`p-6 ${addons.length === 0 ? "xl:col-span-2" : ""}`}
-                  >
-                    <h3 className="font-black text-slate-900">
+              {/* العمود الأيسر الثابت (5 أعمدة): سجل الإيداعات + حزم المنتجات الإضافية فوق بعض */}
+              <div className="space-y-6 xl:col-span-5 xl:sticky xl:top-24">
+                <Card className="p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-black text-slate-900">
                       سجل طلبات الإيداع
                     </h3>
-                    <div className="mt-4 space-y-2.5">
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                      {deposits.length}
+                    </span>
+                  </div>
+
+                  {deposits.length === 0 ? (
+                    <p className="mt-4 rounded-xl bg-slate-50 px-4 py-6 text-center text-xs font-bold text-slate-400">
+                      لا توجد طلبات إيداع مسجّلة حتى الآن.
+                    </p>
+                  ) : (
+                    <div className="mt-3.5 max-h-[340px] space-y-2 overflow-y-auto pl-1">
                       {deposits.map((d) => (
                         <div
                           key={d.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-xs"
+                          className="flex items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 p-3 text-xs"
                         >
-                          <div>
+                          <div className="min-w-0">
                             <p className="font-bold text-slate-800">
                               {d.request_type === "extra_slots"
                                 ? `زيادة +${d.requested_extra_slots} منتج`
                                 : d.request_type === "store_featured"
-                                ? `توثيق وتمييز المتجر (${
+                                ? `توثيق المتجر (${
                                     d.featured_period === "yearly"
                                       ? "سنوي"
                                       : "شهري"
@@ -2012,23 +2005,17 @@ function SettingsContent() {
                                       ? ` · ${d.requested_featured_days} يوماً`
                                       : ""
                                   })`
-                                : "تفعيل / تجديد الباقة السنوية"}
+                                : "الباقة الاحترافية السنوية"}
                             </p>
-                            <p className="mt-0.5 text-slate-400">
+                            <p className="mt-0.5 text-[11px] text-slate-400">
                               {new Date(d.created_at).toLocaleDateString(
                                 "ar-YE"
                               )}{" "}
-                              · {d.amount} ر.س (أو ما يعادله بالعملة المحلية)
+                              · {d.amount} ر.س
                             </p>
-                            {(d.sender_name || d.sender_phone) && (
-                              <p className="mt-0.5 text-slate-500">
-                                المُودِع: {d.sender_name || "—"} (
-                                {d.sender_phone || "—"})
-                              </p>
-                            )}
                             {d.transfer_reference && (
-                              <p className="mt-0.5 text-slate-500">
-                                رقم الحوالة / العملية:{" "}
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                المرجع:{" "}
                                 <span
                                   dir="ltr"
                                   className="font-mono font-bold text-slate-700"
@@ -2038,13 +2025,13 @@ function SettingsContent() {
                               </p>
                             )}
                             {d.note && (
-                              <p className="mt-1 text-slate-500">
+                              <p className="mt-1 text-[11px] text-slate-500">
                                 ملاحظة: {d.note}
                               </p>
                             )}
                           </div>
                           <span
-                            className={`rounded-full px-3 py-1 font-bold ${
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                               d.status === "approved"
                                 ? "bg-emerald-50 text-emerald-700"
                                 : d.status === "rejected"
@@ -2061,27 +2048,35 @@ function SettingsContent() {
                         </div>
                       ))}
                     </div>
-                  </Card>
-                )}
+                  )}
+                </Card>
 
-                {addons.length > 0 && (
-                  <Card
-                    className={`p-6 ${deposits.length === 0 ? "xl:col-span-2" : ""}`}
-                  >
-                    <h3 className="font-black text-slate-900">
+                <Card className="p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-black text-slate-900">
                       حزم المنتجات الإضافية
                     </h3>
-                    <div className="mt-4 space-y-2.5">
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                      {addons.length}
+                    </span>
+                  </div>
+
+                  {addons.length === 0 ? (
+                    <p className="mt-4 rounded-xl bg-slate-50 px-4 py-5 text-center text-xs font-bold text-slate-400">
+                      لم تقم بشراء حزم منتجات إضافية بعد.
+                    </p>
+                  ) : (
+                    <div className="mt-3.5 max-h-[260px] space-y-2 overflow-y-auto pl-1">
                       {addons.map((a) => (
                         <div
                           key={a.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 p-3 text-xs"
                         >
                           <div>
                             <p className="font-bold text-slate-800">
                               +{a.slots_added} منتج إضافي
                             </p>
-                            <p className="mt-0.5 text-slate-400">
+                            <p className="mt-0.5 text-[11px] text-slate-400">
                               {new Date(a.created_at).toLocaleDateString(
                                 "ar-YE"
                               )}{" "}
@@ -2089,7 +2084,7 @@ function SettingsContent() {
                             </p>
                           </div>
                           <span
-                            className={`rounded-full px-3 py-1 font-bold ${
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                               a.status === "active" && store.isExpired
                                 ? "bg-amber-50 text-amber-700"
                                 : a.status === "active"
@@ -2108,10 +2103,10 @@ function SettingsContent() {
                         </div>
                       ))}
                     </div>
-                  </Card>
-                )}
+                  )}
+                </Card>
               </div>
-            )}
+            </div>
           </div>
         )}
 
