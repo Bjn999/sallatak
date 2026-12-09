@@ -151,6 +151,7 @@ function ProductFormBody({
   const [images, setImages] = useState<string[]>(() =>
     normalizeProductImages(initialData?.images, initialData?.image_url)
   );
+  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadHint, setUploadHint] = useState("");
   const [isDragging, setIsDragging] = useState(false);
@@ -240,9 +241,11 @@ function ProductFormBody({
       }
 
       if (newlyAddedUrls.length > 0) {
+        const nextFocusIdx = images.length;
         setImages((prev) =>
           [...prev, ...newlyAddedUrls].slice(0, MAX_PRODUCT_IMAGES)
         );
+        setSelectedImageIdx(Math.min(nextFocusIdx, MAX_PRODUCT_IMAGES - 1));
         const lastInfo =
           compressedCount > 0
             ? `تم رفع ${newlyAddedUrls.length} ${
@@ -272,7 +275,11 @@ function ProductFormBody({
   const handleRemoveImage = (index: number) => {
     if (readOnly) return;
     const urlToRemove = images[index];
+    const nextLength = Math.max(0, images.length - 1);
     setImages((prev) => prev.filter((_, idx) => idx !== index));
+    setSelectedImageIdx((curr) =>
+      nextLength === 0 ? 0 : Math.min(curr, nextLength - 1)
+    );
     setUploadHint("");
 
     const path = extractStoragePathFromPublicUrl(
@@ -296,6 +303,7 @@ function ProductFormBody({
       next.unshift(chosen);
       return next;
     });
+    setSelectedImageIdx(0);
   };
 
   const handleMoveImage = (index: number, delta: -1 | 1) => {
@@ -309,6 +317,7 @@ function ProductFormBody({
       next[target] = temp;
       return next;
     });
+    setSelectedImageIdx(target);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -413,6 +422,9 @@ function ProductFormBody({
 
   const displayError = localError || error;
   const canAddMore = !readOnly && images.length < MAX_PRODUCT_IMAGES;
+  const activeImgIdx =
+    images.length > 0 ? Math.min(selectedImageIdx, images.length - 1) : 0;
+  const activeImageUrl = images[activeImgIdx] || null;
   const descLen = description.length;
   const nameLen = name.length;
 
@@ -777,108 +789,128 @@ function ProductFormBody({
                     </div>
                   )
                 ) : (
-                  <div className="space-y-3">
-                    {/* معاينة الصورة الرئيسية بوضوح */}
-                    <div className="relative aspect-[16/11] w-full overflow-hidden rounded-2xl border border-emerald-300 bg-white">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={images[0]}
-                        alt="الصورة الرئيسية للمنتج"
-                        className="h-full w-full object-cover"
-                      />
-                      <span className="absolute top-2 right-2 rounded-lg bg-emerald-600/95 px-2 py-0.5 text-[10px] font-black text-white shadow-xs">
-                        الرئيسية
-                      </span>
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveImage(0)}
-                          className="absolute top-2 left-2 grid h-7 w-7 place-items-center rounded-lg bg-white/90 text-rose-600 shadow-xs hover:bg-rose-600 hover:text-white transition cursor-pointer"
-                          title="حذف الصورة الرئيسية"
-                          aria-label="حذف الصورة الرئيسية"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                  <div className="space-y-2.5">
+                    {/* معاينة الصورة المختارة حالياً */}
+                    <div
+                      className={`relative aspect-[16/11] w-full overflow-hidden rounded-2xl border bg-white ${
+                        activeImgIdx === 0
+                          ? "border-emerald-300"
+                          : "border-slate-200"
+                      }`}
+                    >
+                      {activeImageUrl && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={activeImageUrl}
+                          alt={`صورة المنتج ${activeImgIdx + 1}`}
+                          className="h-full w-full object-cover"
+                        />
+                      )}
+                      {activeImgIdx === 0 ? (
+                        <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-emerald-600/95 px-2.5 py-1 text-[10px] font-black text-white shadow-xs">
+                          <Star size={10} className="fill-white" />
+                          الصورة الرئيسية
+                        </span>
+                      ) : (
+                        <span className="absolute top-2.5 right-2.5 rounded-lg bg-slate-900/70 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-xs">
+                          صورة {activeImgIdx + 1} من {images.length}
+                        </span>
                       )}
                     </div>
 
-                    {/* شبكة المصغّرات للتحكم السريع */}
+                    {/* شريط تحكم واحد واسع ومريح للصورة المعروضة حالياً (صف واحد ثابت دائماً) */}
+                    {!readOnly && (
+                      <div className="flex items-center justify-between gap-1.5 rounded-xl border border-slate-200/80 bg-white px-2 py-1.5">
+                        {activeImgIdx === 0 ? (
+                          <span className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-50 px-2.5 text-[11px] font-black text-emerald-700">
+                            <Star size={12} className="fill-emerald-600" />
+                            الرئيسية
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSetPrimary(activeImgIdx)}
+                            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-2 text-[11px] font-black text-amber-800 hover:bg-amber-100 transition cursor-pointer"
+                          >
+                            <Star size={12} />
+                            تعيين كرئيسية
+                          </button>
+                        )}
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {images.length > 1 && (
+                            <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                              <button
+                                type="button"
+                                disabled={activeImgIdx === 0}
+                                onClick={() =>
+                                  handleMoveImage(activeImgIdx, -1)
+                                }
+                                className="grid h-7 w-7 place-items-center rounded-md bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
+                                title="تقديم الصورة"
+                                aria-label="تقديم الصورة"
+                              >
+                                <ChevronRight size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={activeImgIdx === images.length - 1}
+                                onClick={() => handleMoveImage(activeImgIdx, 1)}
+                                className="grid h-7 w-7 place-items-center rounded-md bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
+                                title="تأخير الصورة"
+                                aria-label="تأخير الصورة"
+                              >
+                                <ChevronLeft size={14} />
+                              </button>
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveImage(activeImgIdx)}
+                            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 transition cursor-pointer"
+                            title="حذف هذه الصورة"
+                            aria-label="حذف هذه الصورة"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* صف المصغّرات النظيف بدون أزرار مزدحمة */}
                     {images.length > 1 && (
-                      <div className="grid grid-cols-4 gap-2">
+                      <div className="grid grid-cols-5 gap-2">
                         {images.map((url, idx) => {
                           const isPrimary = idx === 0;
+                          const isSelected = idx === activeImgIdx;
                           return (
-                            <div
+                            <button
                               key={`${url}-${idx}`}
-                              className={`overflow-hidden rounded-xl border bg-white ${
-                                isPrimary
-                                  ? "border-emerald-400 ring-2 ring-emerald-500/20"
-                                  : "border-slate-200"
+                              type="button"
+                              onClick={() => setSelectedImageIdx(idx)}
+                              className={`relative aspect-square w-full overflow-hidden rounded-xl border-2 bg-white transition cursor-pointer ${
+                                isSelected
+                                  ? "border-emerald-600 ring-2 ring-emerald-500/25"
+                                  : "border-slate-200 opacity-75 hover:opacity-100 hover:border-slate-300"
                               }`}
+                              aria-label={`معاينة الصورة ${idx + 1}`}
                             >
-                              <div className="aspect-square w-full overflow-hidden bg-slate-100">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={url}
-                                  alt={`صورة ${idx + 1}`}
-                                  className="h-full w-full object-cover"
-                                />
-                              </div>
-
-                              {!readOnly && (
-                                <div className="flex items-center justify-between border-t border-slate-100 px-1 py-0.5">
-                                  <div className="flex items-center">
-                                    {!isPrimary ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSetPrimary(idx)}
-                                        className="rounded p-0.5 text-amber-500 hover:bg-amber-50 cursor-pointer"
-                                        title="تعيين كرئيسية"
-                                        aria-label="تعيين كرئيسية"
-                                      >
-                                        <Star size={11} />
-                                      </button>
-                                    ) : (
-                                      <span className="p-0.5 text-emerald-600">
-                                        <Star
-                                          size={11}
-                                          className="fill-emerald-600"
-                                        />
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      disabled={idx === 0}
-                                      onClick={() => handleMoveImage(idx, -1)}
-                                      className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25 cursor-pointer"
-                                      title="تقديم"
-                                      aria-label="تقديم"
-                                    >
-                                      <ChevronRight size={11} />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={idx === images.length - 1}
-                                      onClick={() => handleMoveImage(idx, 1)}
-                                      className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25 cursor-pointer"
-                                      title="تأخير"
-                                      aria-label="تأخير"
-                                    >
-                                      <ChevronLeft size={11} />
-                                    </button>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveImage(idx)}
-                                    className="rounded p-0.5 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                                    title="حذف"
-                                    aria-label="حذف"
-                                  >
-                                    <Trash2 size={11} />
-                                  </button>
-                                </div>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={url}
+                                alt={`صورة ${idx + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                              {isPrimary && (
+                                <span
+                                  className="absolute top-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-emerald-600 text-white shadow-xs"
+                                  title="الصورة الرئيسية"
+                                >
+                                  <Star size={9} className="fill-white" />
+                                </span>
                               )}
-                            </div>
+                            </button>
                           );
                         })}
                       </div>

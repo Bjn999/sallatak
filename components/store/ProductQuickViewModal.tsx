@@ -185,23 +185,23 @@ function ProductQuickViewBody({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl md:grid md:grid-cols-2"
+          className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl md:grid md:h-[min(86vh,620px)] md:grid-cols-[1fr_1.15fr]"
         >
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-4 left-4 z-20 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-slate-600 shadow-md backdrop-blur hover:bg-white hover:text-slate-900 transition cursor-pointer"
+            className="absolute top-3.5 left-3.5 z-20 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-slate-600 shadow-md backdrop-blur hover:bg-white hover:text-slate-900 transition cursor-pointer"
             aria-label="إغلاق المعاينة"
           >
             <X size={18} />
           </button>
 
           {/* معرض صور المنتج التفاعلي */}
-          <div className="flex flex-col bg-slate-50/70">
+          <div className="flex shrink-0 flex-col bg-slate-50/70 md:min-h-0 md:overflow-hidden">
             <div
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
-              className="relative h-72 w-full select-none overflow-hidden bg-gradient-to-br from-slate-100 to-emerald-50/50 md:flex-1 md:min-h-[360px]"
+              className="relative h-44 w-full select-none overflow-hidden bg-gradient-to-br from-slate-100 to-emerald-50/50 sm:h-56 md:h-auto md:flex-1 md:min-h-0"
             >
               {currentImage ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
@@ -329,10 +329,11 @@ function ProductQuickViewBody({
             )}
           </div>
 
-          {/* تفاصيل المنتج والإضافة للسلة */}
-          <div className="flex flex-col justify-between overflow-y-auto p-6">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
+          {/* تفاصيل المنتج والإضافة للسلة (تخطيط ثابت للرأس والأزرار مع منطقة وصف مريحة قابلة للتمرير) */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {/* الجزء العلوي الثابت: الحالة + الاسم + الرقم والقسم + السعر */}
+            <div className="shrink-0 px-5 pt-4 pb-3.5 sm:px-6 sm:pt-6 sm:pb-4">
+              <div className="flex flex-wrap items-center gap-2 pl-9 md:pl-10">
                 {isOutOfStock ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-black text-rose-600">
                     غير متوفر حالياً
@@ -352,12 +353,12 @@ function ProductQuickViewBody({
                 )}
               </div>
 
-              <h2 className="mt-4 text-2xl font-black leading-snug text-slate-900">
+              <h2 className="mt-3 break-words text-xl font-black leading-snug text-slate-900 sm:text-2xl">
                 {product.name}
               </h2>
 
               {/* رقم المنتج والقسم */}
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 {product.product_code && (
                   <button
                     type="button"
@@ -397,38 +398,45 @@ function ProductQuickViewBody({
                 )}
               </div>
 
-              <p className={`mt-3 text-2xl font-black ${theme.priceText}`}>
+              <p className={`mt-3 text-xl font-black sm:text-2xl ${theme.priceText}`}>
                 {formatPrice(product.price, product.currency)}
               </p>
-
-              <div className="mt-4 border-t border-slate-100 pt-4">
-                <p className="text-xs font-bold text-slate-400">تفاصيل المنتج</p>
-                <p className="mt-2 whitespace-pre-line text-sm leading-7 text-slate-600">
-                  {product.description ||
-                    "منتج مختار بعناية ومتاح للطلب السريع مباشرة عبر السلة والواتساب."}
-                </p>
-              </div>
             </div>
 
-            <div className="mt-6 space-y-3 border-t border-slate-100 pt-5">
+            {/* منطقة الوصف: تظهر فقط إذا أضاف التاجر وصفاً للمنتج */}
+            {product.description?.trim() ? (
+              <div className="thin-scrollbar min-h-[88px] max-h-[220px] flex-1 overflow-y-auto border-y border-slate-100 bg-slate-50/45 px-5 py-3.5 sm:min-h-[120px] sm:px-6 md:max-h-none">
+                <p className="text-[11px] font-black text-slate-400">
+                  تفاصيل المنتج
+                </p>
+                <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-7 text-slate-600">
+                  {product.description.trim()}
+                </p>
+              </div>
+            ) : (
+              <div className="border-t border-slate-100 md:flex-1" />
+            )}
+
+            {/* الشريط السفلي الثابت دوماً: العداد + زر الإضافة للسلة + واتساب */}
+            <div className="shrink-0 space-y-2.5 bg-white px-5 py-4 sm:px-6">
               {!isOutOfStock && (
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <div className="flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 sm:gap-1.5">
                     <button
                       type="button"
                       onClick={() => setQty((q) => Math.max(1, q - 1))}
-                      className="grid h-9 w-9 place-items-center rounded-lg bg-white text-slate-700 shadow-xs hover:bg-slate-100 cursor-pointer"
+                      className="grid h-9 w-8 place-items-center rounded-lg bg-white text-slate-700 shadow-xs hover:bg-slate-100 cursor-pointer sm:w-9"
                       aria-label="إنقاص الكمية"
                     >
                       <Minus size={15} />
                     </button>
-                    <span className="min-w-7 text-center text-sm font-black text-slate-900">
+                    <span className="min-w-6 text-center text-sm font-black text-slate-900 sm:min-w-7">
                       {qty}
                     </span>
                     <button
                       type="button"
-                      onClick={() => setQty((q) => q + 1)}
-                      className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                      onClick={() => setQty((q) => Math.min(9999, q + 1))}
+                      className={`grid h-9 w-8 place-items-center rounded-lg transition cursor-pointer sm:w-9 ${theme.primaryBtn}`}
                       aria-label="زيادة الكمية"
                     >
                       <Plus size={15} />
@@ -439,11 +447,18 @@ function ProductQuickViewBody({
                     type="button"
                     size="lg"
                     onClick={handleAdd}
-                    className="flex-1"
+                    className={`h-12 min-w-0 flex-1 overflow-hidden px-3 sm:px-4 ${theme.primaryBtn}`}
                   >
-                    <ShoppingBag size={17} />
-                    أضف للسلة ·{" "}
-                    {formatPrice(product.price * qty, product.currency)}
+                    <ShoppingBag size={16} className="shrink-0" />
+                    <span className="flex min-w-0 flex-col items-start leading-tight sm:flex-row sm:items-center sm:gap-1.5">
+                      <span className="shrink-0 text-xs font-black sm:text-sm">
+                        أضف للسلة
+                      </span>
+                      <span className="max-w-full truncate text-[11px] font-bold opacity-95 sm:text-sm sm:font-black sm:opacity-100">
+                        <span className="hidden sm:inline">· </span>
+                        {formatPrice(product.price * qty, product.currency)}
+                      </span>
+                    </span>
                   </Button>
                 </div>
               )}

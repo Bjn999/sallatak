@@ -7,6 +7,11 @@ button, input, select { font: inherit; }
 .grid-pattern { background-image: radial-gradient(#dbe4ed 1px, transparent 1px); background-size: 22px 22px; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.thin-scrollbar { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+.thin-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+.thin-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.thin-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+.thin-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
 @keyframes toast-slide-in {
   from {
