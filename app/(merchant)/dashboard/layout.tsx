@@ -54,7 +54,7 @@ export default async function MerchantDashboardLayout({
     supabase
       .from("stores")
       .select(
-        "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, is_featured, featured_until, countries(name_ar, dial_code, timezone)"
+        "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, is_featured, featured_until, created_at, countries(name_ar, dial_code, timezone)"
       )
       .eq("owner_id", user.id)
       .maybeSingle(),
@@ -167,6 +167,7 @@ export default async function MerchantDashboardLayout({
     allowsExtraSlots,
     extraSlotSize: Number(plan?.extra_slot_size ?? 10),
     extraSlotPriceSar: Number(plan?.extra_slot_price_sar ?? 5),
+    createdAt: storeRow.created_at || new Date().toISOString(),
     ...derived,
   };
 

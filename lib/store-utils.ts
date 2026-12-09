@@ -40,6 +40,7 @@ export interface MerchantStore {
   extraSlotPriceSar: number;
   isExpired: boolean;
   effectiveProductLimit: number;
+  createdAt: string;
 }
 
 export interface MerchantUser {
@@ -86,6 +87,10 @@ export interface FeaturedPricingConfig {
   monthly_days: number;
   yearly_price_sar: number;
   yearly_days: number;
+  min_store_age_days: number;
+  min_completed_orders: number;
+  min_available_products: number;
+  require_complete_profile: boolean;
 }
 
 export const DEFAULT_FEATURED_PRICING: FeaturedPricingConfig = {
@@ -93,6 +98,10 @@ export const DEFAULT_FEATURED_PRICING: FeaturedPricingConfig = {
   monthly_days: 30,
   yearly_price_sar: 50,
   yearly_days: 365,
+  min_store_age_days: 30,
+  min_completed_orders: 10,
+  min_available_products: 5,
+  require_complete_profile: true,
 };
 
 export function parseFeaturedPricing(raw: unknown): FeaturedPricingConfig {
@@ -102,6 +111,9 @@ export function parseFeaturedPricing(raw: unknown): FeaturedPricingConfig {
   const monthlyDays = Number(obj.monthly_days);
   const yearlyPrice = Number(obj.yearly_price_sar);
   const yearlyDays = Number(obj.yearly_days);
+  const minStoreAgeDays = Number(obj.min_store_age_days);
+  const minCompletedOrders = Number(obj.min_completed_orders);
+  const minAvailableProducts = Number(obj.min_available_products);
 
   return {
     monthly_price_sar:
@@ -120,6 +132,223 @@ export function parseFeaturedPricing(raw: unknown): FeaturedPricingConfig {
       Number.isFinite(yearlyDays) && yearlyDays >= 1
         ? Math.round(yearlyDays)
         : DEFAULT_FEATURED_PRICING.yearly_days,
+    min_store_age_days:
+      obj.min_store_age_days !== undefined &&
+      Number.isFinite(minStoreAgeDays) &&
+      minStoreAgeDays >= 0
+        ? Math.round(minStoreAgeDays)
+        : DEFAULT_FEATURED_PRICING.min_store_age_days,
+    min_completed_orders:
+      obj.min_completed_orders !== undefined &&
+      Number.isFinite(minCompletedOrders) &&
+      minCompletedOrders >= 0
+        ? Math.round(minCompletedOrders)
+        : DEFAULT_FEATURED_PRICING.min_completed_orders,
+    min_available_products:
+      obj.min_available_products !== undefined &&
+      Number.isFinite(minAvailableProducts) &&
+      minAvailableProducts >= 0
+        ? Math.round(minAvailableProducts)
+        : DEFAULT_FEATURED_PRICING.min_available_products,
+    require_complete_profile:
+      typeof obj.require_complete_profile === "boolean"
+        ? obj.require_complete_profile
+        : DEFAULT_FEATURED_PRICING.require_complete_profile,
+  };
+}
+
+export interface MissingProfileField {
+  key: string;
+  label: string;
+  targetTab: "store" | "appearance";
+}
+
+export interface VerificationCheckItem {
+  id: string;
+  label: string;
+  detail: string;
+  passed: boolean;
+  progressPct: number;
+  actionLabel?: string;
+  actionTab?: "store" | "appearance" | "upgrade";
+  actionHref?: string;
+}
+
+export function evaluateVerificationEligibility(params: {
+  store: MerchantStore;
+  config: FeaturedPricingConfig;
+  completedOrdersCount: number;
+  availableProductsCount: number;
+  nowMs: number;
+}): {
+  isEligible: boolean;
+  hasActiveProPlan: boolean;
+  storeAgeDays: number;
+  missingProfileFields: MissingProfileField[];
+  checks: VerificationCheckItem[];
+} {
+  const { store, config, completedOrdersCount, availableProductsCount, nowMs } =
+    params;
+
+  const hasActiveProPlan =
+    store.planCode !== "free" &&
+    store.subscriptionStatus === "active" &&
+    !store.isExpired;
+
+  const createdMs = store.createdAt ? new Date(store.createdAt).getTime() : nowMs;
+  const storeAgeDays =
+    Number.isFinite(createdMs) && createdMs > 0
+      ? Math.max(0, Math.floor((nowMs - createdMs) / (24 * 60 * 60 * 1000)))
+      : 0;
+
+  const missingProfileFields: MissingProfileField[] = [];
+  if (!store.logoUrl.trim()) {
+    missingProfileFields.push({
+      key: "logo",
+      label: "شعار المتجر",
+      targetTab: "appearance",
+    });
+  }
+  if (store.description.trim().length < 10) {
+    missingProfileFields.push({
+      key: "description",
+      label: "وصف واضح للمتجر (10 أحرف فأكثر)",
+      targetTab: "store",
+    });
+  }
+  if (!store.city.trim()) {
+    missingProfileFields.push({
+      key: "city",
+      label: "المدينة / المحافظة",
+      targetTab: "store",
+    });
+  }
+  if (!store.address.trim()) {
+    missingProfileFields.push({
+      key: "address",
+      label: "العنوان التفصيلي",
+      targetTab: "store",
+    });
+  }
+  if (!store.workingHours.trim()) {
+    missingProfileFields.push({
+      key: "working_hours",
+      label: "ساعات العمل",
+      targetTab: "store",
+    });
+  }
+  if (!store.whatsapp.trim()) {
+    missingProfileFields.push({
+      key: "whatsapp",
+      label: "رقم التواصل (واتساب)",
+      targetTab: "store",
+    });
+  }
+
+  const checks: VerificationCheckItem[] = [];
+
+  // 1. الباقة الاحترافية السارية
+  checks.push({
+    id: "pro_plan",
+    label: "اشتراك سارٍ في الباقة الاحترافية",
+    detail: hasActiveProPlan
+      ? "مكتمل — اشتراكك الاحترافي نشط"
+      : store.isExpired
+      ? "اشتراكك منتهٍ — يلزم التجديد"
+      : "يلزم الترقية إلى الباقة الاحترافية السنوية",
+    passed: hasActiveProPlan,
+    progressPct: hasActiveProPlan ? 100 : 0,
+    actionLabel: store.isExpired ? "تجديد الاشتراك" : "ترقية الآن",
+    actionTab: "upgrade",
+  });
+
+  // 2. عمر المتجر بالأيام
+  if (config.min_store_age_days > 0) {
+    const passed = storeAgeDays >= config.min_store_age_days;
+    const remaining = Math.max(0, config.min_store_age_days - storeAgeDays);
+    checks.push({
+      id: "store_age",
+      label: `عمر المتجر (${config.min_store_age_days} يوماً على الأقل)`,
+      detail: passed
+        ? `مكتمل — مضى ${storeAgeDays} يوماً منذ إنشاء المتجر`
+        : `${storeAgeDays} / ${config.min_store_age_days} يوماً (متبقي ${remaining} ${remaining === 1 ? "يوم" : "أيام"})`,
+      passed,
+      progressPct: Math.min(
+        100,
+        Math.round((storeAgeDays / config.min_store_age_days) * 100)
+      ),
+    });
+  }
+
+  // 3. الطلبات المكتملة
+  if (config.min_completed_orders > 0) {
+    const passed = completedOrdersCount >= config.min_completed_orders;
+    checks.push({
+      id: "completed_orders",
+      label: `طلبات مكتملة (${config.min_completed_orders} طلبات على الأقل)`,
+      detail: passed
+        ? `مكتمل — لديك ${completedOrdersCount} طلب مكتمل`
+        : `${completedOrdersCount} / ${config.min_completed_orders} طلب مكتمل`,
+      passed,
+      progressPct: Math.min(
+        100,
+        Math.round((completedOrdersCount / config.min_completed_orders) * 100)
+      ),
+      actionLabel: "إدارة الطلبات",
+      actionHref: "/dashboard/orders",
+    });
+  }
+
+  // 4. المنتجات المتوفرة في المخزون
+  if (config.min_available_products > 0) {
+    const passed = availableProductsCount >= config.min_available_products;
+    checks.push({
+      id: "available_products",
+      label: `منتجات متوفرة (${config.min_available_products} منتجات على الأقل)`,
+      detail: passed
+        ? `مكتمل — لديك ${availableProductsCount} منتج متوفر حالياً`
+        : `${availableProductsCount} / ${config.min_available_products} منتج متوفر في المخزون`,
+      passed,
+      progressPct: Math.min(
+        100,
+        Math.round(
+          (availableProductsCount / config.min_available_products) * 100
+        )
+      ),
+      actionLabel: "إضافة منتجات",
+      actionHref: "/dashboard/products",
+    });
+  }
+
+  // 5. اكتمال هوية وبيانات المتجر
+  if (config.require_complete_profile) {
+    const totalFields = 6;
+    const completedFields = totalFields - missingProfileFields.length;
+    const passed = missingProfileFields.length === 0;
+    const firstMissingTab = missingProfileFields[0]?.targetTab || "store";
+    checks.push({
+      id: "complete_profile",
+      label: "اكتمال هوية وبيانات المتجر",
+      detail: passed
+        ? "مكتمل — الشعار، الوصف، المدينة، العنوان، ساعات العمل، ورقم التواصل"
+        : `ينقصك: ${missingProfileFields.map((f) => f.label).join("، ")}`,
+      passed,
+      progressPct: Math.round((completedFields / totalFields) * 100),
+      actionLabel:
+        firstMissingTab === "appearance" ? "رفع الشعار" : "استكمال البيانات",
+      actionTab: firstMissingTab,
+    });
+  }
+
+  const isEligible =
+    store.status === "active" && checks.every((c) => c.passed);
+
+  return {
+    isEligible,
+    hasActiveProPlan,
+    storeAgeDays,
+    missingProfileFields,
+    checks,
   };
 }
 

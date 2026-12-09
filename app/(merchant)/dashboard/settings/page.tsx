@@ -64,6 +64,7 @@ import {
 } from "@/lib/store-theme";
 import {
   DEFAULT_FEATURED_PRICING,
+  evaluateVerificationEligibility,
   normalizeSocialUrl,
   parseFeaturedPricing,
   type FeaturedPricingConfig,
@@ -186,6 +187,9 @@ function SettingsContent() {
 
   // بيانات الاشتراك وحصص المنتجات
   const [productCount, setProductCount] = useState(0);
+  const [availableProductCount, setAvailableProductCount] = useState(0);
+  const [completedOrdersCount, setCompletedOrdersCount] = useState(0);
+  const [mountNowMs] = useState(() => Date.now());
   const [addons, setAddons] = useState<ProductAddonRow[]>([]);
   const [deposits, setDeposits] = useState<DepositRow[]>([]);
   const [bundles, setBundles] = useState(1);
@@ -218,6 +222,8 @@ function SettingsContent() {
       const [
         { data: countriesData },
         { count },
+        { count: availCount },
+        { count: completedCount },
         { data: addonsData },
         { data: depositsData },
         { data: featuredSettingsData },
@@ -232,6 +238,16 @@ function SettingsContent() {
           .from("products")
           .select("id", { count: "exact", head: true })
           .eq("store_id", store.id),
+        db
+          .from("products")
+          .select("id", { count: "exact", head: true })
+          .eq("store_id", store.id)
+          .gt("stock", 0),
+        db
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .eq("store_id", store.id)
+          .eq("status", "completed"),
         db
           .from("store_product_addons")
           .select("id, slots_added, price_sar, status, created_at")
@@ -263,6 +279,8 @@ function SettingsContent() {
         setCountries(countriesData as CountryPhoneOption[]);
       }
       setProductCount(count || 0);
+      setAvailableProductCount(availCount || 0);
+      setCompletedOrdersCount(completedCount || 0);
       if (addonsData) setAddons(addonsData as ProductAddonRow[]);
       if (depositsData) setDeposits(depositsData as DepositRow[]);
       if (featuredSettingsData?.value) {
@@ -648,10 +666,18 @@ function SettingsContent() {
     store.subscriptionStatus === "active" &&
     !store.isExpired;
 
-  const canRequestFeatured =
-    store.planCode !== "free" &&
-    store.subscriptionStatus === "active" &&
-    !store.isExpired;
+  const verificationEligibility = evaluateVerificationEligibility({
+    store,
+    config: featuredPricing,
+    completedOrdersCount,
+    availableProductsCount: availableProductCount,
+    nowMs: mountNowMs,
+  });
+  const canRequestFeatured = verificationEligibility.isEligible;
+  const passedChecksCount = verificationEligibility.checks.filter(
+    (c) => c.passed
+  ).length;
+  const totalChecksCount = verificationEligibility.checks.length;
 
   const selectedFeaturedPrice =
     featuredPeriod === "yearly"
@@ -1592,95 +1618,176 @@ function SettingsContent() {
                     </div>
                   )}
 
-                  {canRequestFeatured && (
-                    <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        onClick={() => setFeaturedPeriod("monthly")}
-                        className={`rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
-                          featuredPeriod === "monthly"
-                            ? "border-sky-500 bg-sky-50/50"
-                            : "border-slate-200 bg-white hover:border-slate-300"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-black text-slate-900">
-                            توثيق شهري
-                          </span>
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                            {featuredPricing.monthly_days} يوماً
-                          </span>
-                        </div>
-                        <p className="mt-2 text-2xl font-black text-sky-700">
-                          {featuredPricing.monthly_price_sar} ر.س
+                  {/* قائمة التحقق التفاعلية لشروط أهلية التوثيق */}
+                  {!canRequestFeatured ? (
+                    <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="flex items-center gap-1.5 text-xs font-black text-slate-900">
+                          <Lock size={14} className="text-amber-600" />
+                          متطلبات التأهل لتوثيق المتجر
                         </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          أو ما يعادله بالعملة المحلية
-                        </p>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setFeaturedPeriod("yearly")}
-                        className={`relative rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
-                          featuredPeriod === "yearly"
-                            ? "border-emerald-500 bg-emerald-50/50"
-                            : "border-slate-200 bg-white hover:border-slate-300"
-                        }`}
-                      >
-                        <span className="absolute -top-2.5 left-3 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black text-white">
-                          الأوفر
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-black text-slate-700 ring-1 ring-slate-200">
+                          {passedChecksCount} / {totalChecksCount} مكتمل
                         </span>
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-black text-slate-900">
-                            توثيق سنوي
-                          </span>
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                            {featuredPricing.yearly_days} يوماً
-                          </span>
-                        </div>
-                        <p className="mt-2 text-2xl font-black text-emerald-700">
-                          {featuredPricing.yearly_price_sar} ر.س
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          أو ما يعادله بالعملة المحلية
-                        </p>
-                      </button>
+                      </div>
+
+                      <div className="mt-3 space-y-2.5">
+                        {verificationEligibility.checks.map((item) => (
+                          <div
+                            key={item.id}
+                            className={`rounded-xl border p-3 transition ${
+                              item.passed
+                                ? "border-emerald-200/80 bg-emerald-50/40"
+                                : "border-slate-200/90 bg-white"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2 min-w-0">
+                                {item.passed ? (
+                                  <CheckCircle2
+                                    size={15}
+                                    className="mt-0.5 shrink-0 text-emerald-600"
+                                  />
+                                ) : (
+                                  <Clock
+                                    size={15}
+                                    className="mt-0.5 shrink-0 text-amber-500"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <p
+                                    className={`text-xs font-black ${
+                                      item.passed
+                                        ? "text-emerald-900"
+                                        : "text-slate-800"
+                                    }`}
+                                  >
+                                    {item.label}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] leading-4 text-slate-500">
+                                    {item.detail}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {!item.passed && item.actionLabel && (
+                                item.actionHref ? (
+                                  <Link
+                                    href={item.actionHref}
+                                    className="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                                  >
+                                    {item.actionLabel}
+                                  </Link>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (item.actionTab === "upgrade") {
+                                        setPaymentRequest({
+                                          kind: "plan_upgrade",
+                                          isRenewal: store.isExpired,
+                                          amountSar: proPlanPriceSar,
+                                          freeMaxProducts: freePlanMaxProducts,
+                                          proMaxProducts: proPlanMaxProducts,
+                                          extraSlotSize: proExtraSlotSize,
+                                          extraSlotPriceSar: proExtraSlotPriceSar,
+                                        });
+                                      } else if (item.actionTab) {
+                                        setTab(item.actionTab);
+                                      }
+                                    }}
+                                    className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
+                                  >
+                                    {item.actionLabel}
+                                  </button>
+                                )
+                              )}
+                            </div>
+
+                            {!item.passed && item.progressPct > 0 && (
+                              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                                <div
+                                  className="h-full rounded-full bg-amber-500 transition-all"
+                                  style={{ width: `${item.progressPct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
+                  ) : (
+                    <>
+                      <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2 text-xs font-black text-emerald-800">
+                        <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+                        <span>
+                          متجرك استوفى جميع شروط الأهلية ({totalChecksCount} /{" "}
+                          {totalChecksCount}) — يمكنك اختيار المدة والمتابعة للتوثيق!
+                        </span>
+                      </div>
+
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => setFeaturedPeriod("monthly")}
+                          className={`rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
+                            featuredPeriod === "monthly"
+                              ? "border-sky-500 bg-sky-50/50"
+                              : "border-slate-200 bg-white hover:border-slate-300"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-black text-slate-900">
+                              توثيق شهري
+                            </span>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                              {featuredPricing.monthly_days} يوماً
+                            </span>
+                          </div>
+                          <p className="mt-2 text-2xl font-black text-sky-700">
+                            {featuredPricing.monthly_price_sar} ر.س
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            أو ما يعادله بالعملة المحلية
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setFeaturedPeriod("yearly")}
+                          className={`relative rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
+                            featuredPeriod === "yearly"
+                              ? "border-emerald-500 bg-emerald-50/50"
+                              : "border-slate-200 bg-white hover:border-slate-300"
+                          }`}
+                        >
+                          <span className="absolute -top-2.5 left-3 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                            الأوفر
+                          </span>
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-black text-slate-900">
+                              توثيق سنوي
+                            </span>
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                              {featuredPricing.yearly_days} يوماً
+                            </span>
+                          </div>
+                          <p className="mt-2 text-2xl font-black text-emerald-700">
+                            {featuredPricing.yearly_price_sar} ر.س
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            أو ما يعادله بالعملة المحلية
+                          </p>
+                        </button>
+                      </div>
+                    </>
                   )}
                 </div>
 
                 <div className="mt-5">
                   {!canRequestFeatured ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
-                      <div className="flex items-start gap-2.5 text-xs font-bold text-amber-900">
-                        <Lock
-                          size={16}
-                          className="mt-0.5 shrink-0 text-amber-600"
-                        />
-                        <span>
-                          ميزة توثيق وتمييز المتجر حصرية لمشتركي{" "}
-                          <b>الباقة الاحترافية السارية</b>. قم بالترقية أو التجديد أولاً.
-                        </span>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() =>
-                          setPaymentRequest({
-                            kind: "plan_upgrade",
-                            isRenewal: store.isExpired,
-                            amountSar: proPlanPriceSar,
-                            freeMaxProducts: freePlanMaxProducts,
-                            proMaxProducts: proPlanMaxProducts,
-                            extraSlotSize: proExtraSlotSize,
-                            extraSlotPriceSar: proExtraSlotPriceSar,
-                          })
-                        }
-                      >
-                        <Sparkles size={14} />
-                        {store.isExpired ? "تجديد الاشتراك" : "ترقية الآن"}
-                      </Button>
+                    <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-center text-xs font-bold text-amber-900">
+                      يُفتح زر «متابعة للدفع والتوثيق» تلقائياً بمجرد استيفاء جميع المتطلبات أعلاه.
                     </div>
                   ) : (
                     <Button

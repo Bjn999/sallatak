@@ -505,6 +505,11 @@ export default function AdminSettingsPage() {
     const mDays = Math.round(Number(featuredPricing.monthly_days));
     const yPrice = Number(featuredPricing.yearly_price_sar);
     const yDays = Math.round(Number(featuredPricing.yearly_days));
+    const minAge = Math.round(Number(featuredPricing.min_store_age_days));
+    const minOrders = Math.round(Number(featuredPricing.min_completed_orders));
+    const minProducts = Math.round(
+      Number(featuredPricing.min_available_products)
+    );
 
     if (!Number.isFinite(mPrice) || mPrice <= 0 || !Number.isFinite(mDays) || mDays < 1) {
       toast.warning("يرجى إدخال سعر ومدة صحيحة للتوثيق الشهري.");
@@ -512,6 +517,17 @@ export default function AdminSettingsPage() {
     }
     if (!Number.isFinite(yPrice) || yPrice <= 0 || !Number.isFinite(yDays) || yDays < 1) {
       toast.warning("يرجى إدخال سعر ومدة صحيحة للتوثيق السنوي.");
+      return;
+    }
+    if (
+      !Number.isFinite(minAge) ||
+      minAge < 0 ||
+      !Number.isFinite(minOrders) ||
+      minOrders < 0 ||
+      !Number.isFinite(minProducts) ||
+      minProducts < 0
+    ) {
+      toast.warning("قيم شروط الأهلية يجب أن تكون أرقاماً صحيحة (0 أو أكثر).");
       return;
     }
 
@@ -523,6 +539,12 @@ export default function AdminSettingsPage() {
         monthly_days: mDays,
         yearly_price_sar: yPrice,
         yearly_days: yDays,
+        min_store_age_days: minAge,
+        min_completed_orders: minOrders,
+        min_available_products: minProducts,
+        require_complete_profile: Boolean(
+          featuredPricing.require_complete_profile
+        ),
       };
 
       const { error } = await db.from("platform_settings").upsert({
@@ -539,7 +561,7 @@ export default function AdminSettingsPage() {
         p_target_id: null,
         p_details: payload,
       });
-      toast.success("تم حفظ أسعار ومدة توثيق المتاجر بنجاح.");
+      toast.success("تم حفظ أسعار وشروط توثيق المتاجر بنجاح.");
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر حفظ إعدادات التوثيق."));
     } finally {
@@ -791,119 +813,232 @@ export default function AdminSettingsPage() {
         )}
 
         {tab === "featured" && (
-          <Card className="mt-6 max-w-2xl p-6">
-            <div className="flex items-start gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
-                <BadgeCheck size={22} />
-              </span>
-              <div>
-                <h2 className="text-lg font-black text-slate-900">
-                  تسعير ومدة توثيق وتمييز المتاجر
-                </h2>
-                <p className="mt-1 text-xs leading-5 text-slate-500">
-                  تحكّم في أسعار ومدد التوثيق (شهري / سنوي) الظاهرة لمشتركي الباقة
-                  المدفوعة السارية. أي تعديل يُطبّق فوراً على الطلبات الجديدة.
-                </p>
-              </div>
-            </div>
-
-            <form
-              onSubmit={handleSaveFeaturedPricing}
-              className="mt-6 space-y-5"
-            >
-              <div className="rounded-2xl border border-sky-100 bg-sky-50/40 p-4">
-                <h3 className="text-sm font-black text-slate-900">
-                  خيار التوثيق الشهري
-                </h3>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                  <label className="block text-xs font-bold text-slate-700">
-                    السعر (ريال سعودي)
-                    <input
-                      type="number"
-                      min={1}
-                      step="0.5"
-                      required
-                      value={featuredPricing.monthly_price_sar}
-                      onChange={(e) =>
-                        setFeaturedPricing((prev) => ({
-                          ...prev,
-                          monthly_price_sar: Number(e.target.value),
-                        }))
-                      }
-                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
-                      dir="ltr"
-                    />
-                  </label>
-                  <label className="block text-xs font-bold text-slate-700">
-                    المدة (بالأيام)
-                    <input
-                      type="number"
-                      min={1}
-                      step={1}
-                      required
-                      value={featuredPricing.monthly_days}
-                      onChange={(e) =>
-                        setFeaturedPricing((prev) => ({
-                          ...prev,
-                          monthly_days: Number(e.target.value),
-                        }))
-                      }
-                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
-                      dir="ltr"
-                    />
-                  </label>
+          <form
+            onSubmit={handleSaveFeaturedPricing}
+            className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start"
+          >
+            {/* العمود الأيمن: التسعير والمدة */}
+            <Card className="p-6">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600">
+                  <BadgeCheck size={22} />
+                </span>
+                <div>
+                  <h2 className="text-lg font-black text-slate-900">
+                    تسعير ومدة توثيق وتمييز المتاجر
+                  </h2>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">
+                    تحكّم في أسعار ومدد التوثيق (شهري / سنوي) الظاهرة لمشتركي الباقة
+                    الاحترافية السارية. أي تعديل يُطبّق فوراً على الطلبات الجديدة.
+                  </p>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
-                <h3 className="text-sm font-black text-slate-900">
-                  خيار التوثيق السنوي
-                </h3>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                  <label className="block text-xs font-bold text-slate-700">
-                    السعر (ريال سعودي)
-                    <input
-                      type="number"
-                      min={1}
-                      step="0.5"
-                      required
-                      value={featuredPricing.yearly_price_sar}
-                      onChange={(e) =>
-                        setFeaturedPricing((prev) => ({
-                          ...prev,
-                          yearly_price_sar: Number(e.target.value),
-                        }))
-                      }
-                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
-                      dir="ltr"
-                    />
-                  </label>
-                  <label className="block text-xs font-bold text-slate-700">
-                    المدة (بالأيام)
-                    <input
-                      type="number"
-                      min={1}
-                      step={1}
-                      required
-                      value={featuredPricing.yearly_days}
-                      onChange={(e) =>
-                        setFeaturedPricing((prev) => ({
-                          ...prev,
-                          yearly_days: Number(e.target.value),
-                        }))
-                      }
-                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
-                      dir="ltr"
-                    />
-                  </label>
+              <div className="mt-6 space-y-4">
+                <div className="rounded-2xl border border-sky-100 bg-sky-50/40 p-4">
+                  <h3 className="text-sm font-black text-slate-900">
+                    خيار التوثيق الشهري
+                  </h3>
+                  <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      السعر (ريال سعودي)
+                      <input
+                        type="number"
+                        min={1}
+                        step="0.5"
+                        required
+                        value={featuredPricing.monthly_price_sar}
+                        onChange={(e) =>
+                          setFeaturedPricing((prev) => ({
+                            ...prev,
+                            monthly_price_sar: Number(e.target.value),
+                          }))
+                        }
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
+                        dir="ltr"
+                      />
+                    </label>
+                    <label className="block text-xs font-bold text-slate-700">
+                      المدة (بالأيام)
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        required
+                        value={featuredPricing.monthly_days}
+                        onChange={(e) =>
+                          setFeaturedPricing((prev) => ({
+                            ...prev,
+                            monthly_days: Number(e.target.value),
+                          }))
+                        }
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
+                        dir="ltr"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
+                  <h3 className="text-sm font-black text-slate-900">
+                    خيار التوثيق السنوي
+                  </h3>
+                  <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      السعر (ريال سعودي)
+                      <input
+                        type="number"
+                        min={1}
+                        step="0.5"
+                        required
+                        value={featuredPricing.yearly_price_sar}
+                        onChange={(e) =>
+                          setFeaturedPricing((prev) => ({
+                            ...prev,
+                            yearly_price_sar: Number(e.target.value),
+                          }))
+                        }
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
+                        dir="ltr"
+                      />
+                    </label>
+                    <label className="block text-xs font-bold text-slate-700">
+                      المدة (بالأيام)
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        required
+                        value={featuredPricing.yearly_days}
+                        onChange={(e) =>
+                          setFeaturedPricing((prev) => ({
+                            ...prev,
+                            yearly_days: Number(e.target.value),
+                          }))
+                        }
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-emerald-500"
+                        dir="ltr"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            {/* العمود الأيسر: شروط وقيود أهلية التوثيق */}
+            <Card className="p-6">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-600">
+                  <Settings size={20} />
+                </span>
+                <div>
+                  <h2 className="text-lg font-black text-slate-900">
+                    شروط وقيود الأهلية للتوثيق
+                  </h2>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">
+                    الحد الأدنى الذي يجب أن يستوفيه المتجر المشترك في الباقة الاحترافية
+                    قبل إتاحة طلب التوثيق. ضع <b>0</b> لتعطيل أي شرط رقمي.
+                  </p>
                 </div>
               </div>
 
-              <Button type="submit" disabled={savingFeatured}>
-                {savingFeatured ? "جارٍ الحفظ..." : "حفظ أسعار ومدة التوثيق"}
-              </Button>
-            </form>
-          </Card>
+              <div className="mt-5 grid gap-4 sm:grid-cols-3">
+                <label className="block text-xs font-bold text-slate-700">
+                  عمر المتجر (يوماً)
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    required
+                    value={featuredPricing.min_store_age_days}
+                    onChange={(e) =>
+                      setFeaturedPricing((prev) => ({
+                        ...prev,
+                        min_store_age_days: Number(e.target.value),
+                      }))
+                    }
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-emerald-500 focus:bg-white"
+                    dir="ltr"
+                  />
+                </label>
+
+                <label className="block text-xs font-bold text-slate-700">
+                  الطلبات المكتملة
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    required
+                    value={featuredPricing.min_completed_orders}
+                    onChange={(e) =>
+                      setFeaturedPricing((prev) => ({
+                        ...prev,
+                        min_completed_orders: Number(e.target.value),
+                      }))
+                    }
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-emerald-500 focus:bg-white"
+                    dir="ltr"
+                  />
+                </label>
+
+                <label className="block text-xs font-bold text-slate-700">
+                  المنتجات المتوفرة
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    required
+                    value={featuredPricing.min_available_products}
+                    onChange={(e) =>
+                      setFeaturedPricing((prev) => ({
+                        ...prev,
+                        min_available_products: Number(e.target.value),
+                      }))
+                    }
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-emerald-500 focus:bg-white"
+                    dir="ltr"
+                  />
+                </label>
+              </div>
+
+              <label className="mt-5 flex cursor-pointer items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                <div>
+                  <p className="text-xs font-black text-slate-900">
+                    اشتراط اكتمال هوية وبيانات المتجر
+                  </p>
+                  <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                    يُلزم المتجر برفع <b>الشعار</b> وكتابة <b>وصف واضح</b> وتحديد{" "}
+                    <b>المدينة، العنوان التفصيلي، ساعات العمل، ورقم التواصل</b> قبل طلب
+                    التوثيق.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={featuredPricing.require_complete_profile}
+                  onChange={(e) =>
+                    setFeaturedPricing((prev) => ({
+                      ...prev,
+                      require_complete_profile: e.target.checked,
+                    }))
+                  }
+                  className="mt-1 h-5 w-5 shrink-0 accent-emerald-600 cursor-pointer"
+                />
+              </label>
+
+              <p className="mt-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] font-bold text-slate-500">
+                ملاحظة: يمكنك دائماً منح التوثيق يدوياً لأي متجر موثوق من صفحة «إدارة
+                المتاجر» بغض النظر عن هذه القيود.
+              </p>
+
+              <div className="mt-5">
+                <Button type="submit" disabled={savingFeatured} className="w-full">
+                  {savingFeatured
+                    ? "جارٍ الحفظ..."
+                    : "حفظ أسعار وشروط التوثيق"}
+                </Button>
+              </div>
+            </Card>
+          </form>
         )}
 
         {tab === "general" && (
