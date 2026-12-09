@@ -75,13 +75,78 @@ export const PROMO_SCENES: PromoSceneMeta[] = [
   },
 ];
 
-export function getDimensionsForAspect(aspect: PromoAspectRatio): {
+export function getDimensionsForAspect(
+  aspect: PromoAspectRatio,
+  quality: "720p" | "1080p" = "1080p"
+): {
   width: number;
   height: number;
 } {
+  if (quality === "720p") {
+    return aspect === "9:16"
+      ? { width: 720, height: 1280 }
+      : { width: 1280, height: 720 };
+  }
   return aspect === "9:16"
     ? { width: 1080, height: 1920 }
     : { width: 1920, height: 1080 };
+}
+
+function drawFastCardShadow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  tint: string = "rgba(0,0,0,0.18)"
+) {
+  ctx.save();
+  roundRect(ctx, x - 4, y + 14, w + 8, h + 6, r + 4);
+  ctx.fillStyle = "rgba(0,0,0,0.10)";
+  ctx.fill();
+  roundRect(ctx, x - 1, y + 8, w + 2, h + 3, r + 1);
+  ctx.fillStyle = tint;
+  ctx.fill();
+  ctx.restore();
+}
+
+// تخزين مؤقت للخلفية الساكنة والشبكة النقطية لتسريع الرسم 10x بدون حلقات متكررة كل إطار
+const staticBgCache: Partial<Record<PromoAspectRatio, HTMLCanvasElement>> = {};
+
+function getCachedStaticBackdrop(
+  aspect: PromoAspectRatio,
+  w: number,
+  h: number
+): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const existing = staticBgCache[aspect];
+  if (existing && existing.width === w && existing.height === h) {
+    return existing;
+  }
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  if (!octx) return null;
+
+  const bg = octx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, "#051410");
+  bg.addColorStop(0.55, "#071d18");
+  bg.addColorStop(1, "#0b1320");
+  octx.fillStyle = bg;
+  octx.fillRect(0, 0, w, h);
+
+  octx.fillStyle = "rgba(255, 255, 255, 0.045)";
+  const spacing = w > h ? 54 : 46;
+  for (let gx = spacing / 2; gx < w; gx += spacing) {
+    for (let gy = spacing / 2; gy < h; gy += spacing) {
+      octx.fillRect(gx, gy, 2, 2);
+    }
+  }
+
+  staticBgCache[aspect] = off;
+  return off;
 }
 
 export function getSceneAtTime(timeSec: number): PromoSceneMeta {
@@ -262,18 +327,23 @@ function drawSallatakMark(
 
 function drawBackdrop(
   ctx: CanvasRenderingContext2D,
+  aspect: PromoAspectRatio,
   w: number,
   h: number,
   timeSec: number,
   accentHex: string = "#10b981"
 ) {
-  // خلفية متدرجة داكنة فاخرة
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, "#051410");
-  bg.addColorStop(0.55, "#071d18");
-  bg.addColorStop(1, "#0b1320");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
+  const cached = getCachedStaticBackdrop(aspect, w, h);
+  if (cached) {
+    ctx.drawImage(cached, 0, 0, w, h);
+  } else {
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, "#051410");
+    bg.addColorStop(0.55, "#071d18");
+    bg.addColorStop(1, "#0b1320");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+  }
 
   // هالات ضوئية ناعمة متحركة
   const driftX = Math.sin(timeSec * 0.65) * 65;
@@ -304,15 +374,6 @@ function drawBackdrop(
   orb2.addColorStop(1, "rgba(20, 184, 166, 0)");
   ctx.fillStyle = orb2;
   ctx.fillRect(0, 0, w, h);
-
-  // شبكة نقطية خفيفة
-  ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
-  const spacing = w > h ? 54 : 46;
-  for (let gx = spacing / 2; gx < w; gx += spacing) {
-    for (let gy = spacing / 2; gy < h; gy += spacing) {
-      ctx.fillRect(gx, gy, 2, 2);
-    }
-  }
 }
 
 function drawTopBrandBar(
@@ -737,13 +798,10 @@ function drawScene2Setup(
   ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2));
 
   // بطاقة النموذج البيضاء
-  ctx.shadowColor = "rgba(0,0,0,0.35)";
-  ctx.shadowBlur = 40;
-  ctx.shadowOffsetY = 18;
+  drawFastCardShadow(ctx, box.x, box.y, box.w, box.h, 36);
   roundRect(ctx, box.x, box.y, box.w, box.h, 36);
   ctx.fillStyle = "#ffffff";
   ctx.fill();
-  ctx.shadowColor = "transparent";
 
   const pad = isPortrait ? 52 : 54;
   const rx = box.x + box.w - pad;
@@ -1001,13 +1059,10 @@ function drawScene3Branding(
   ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2));
 
   // إطار المعاينة الحية للمتجر
-  ctx.shadowColor = "rgba(0,0,0,0.35)";
-  ctx.shadowBlur = 40;
-  ctx.shadowOffsetY = 18;
+  drawFastCardShadow(ctx, box.x, box.y, box.w, box.h, 36);
   roundRect(ctx, box.x, box.y, box.w, box.h, 36);
   ctx.fillStyle = "#ffffff";
   ctx.fill();
-  ctx.shadowColor = "transparent";
 
   ctx.save();
   roundRect(ctx, box.x, box.y, box.w, box.h, 36);
@@ -1227,13 +1282,10 @@ function drawScene4Products(
     ctx.scale(0.86 + 0.14 * pop, 0.86 + 0.14 * pop);
     ctx.translate(-(cx + cardW / 2), -(cy + cardH / 2));
 
-    ctx.shadowColor = "rgba(0,0,0,0.28)";
-    ctx.shadowBlur = 28;
-    ctx.shadowOffsetY = 12;
+    drawFastCardShadow(ctx, cx, cy, cardW, cardH, 28, "rgba(0,0,0,0.16)");
     roundRect(ctx, cx, cy, cardW, cardH, 28);
     ctx.fillStyle = "#ffffff";
     ctx.fill();
-    ctx.shadowColor = "transparent";
 
     // منطقة صورة المنتج
     const imgH = cardH * 0.56;
@@ -1350,15 +1402,21 @@ function drawScene5Orders(
   ctx.save();
   ctx.globalAlpha = alpha * clamp01(alertPop);
   const slideY = (1 - alertPop) * -45;
-  ctx.shadowColor = "rgba(16, 185, 129, 0.35)";
-  ctx.shadowBlur = 30;
+  drawFastCardShadow(
+    ctx,
+    box.x,
+    alertY + slideY,
+    box.w,
+    alertH,
+    26,
+    "rgba(16, 185, 129, 0.25)"
+  );
   roundRect(ctx, box.x, alertY + slideY, box.w, alertH, 26);
   ctx.fillStyle = "#064e3b";
   ctx.fill();
   ctx.strokeStyle = "#34d399";
   ctx.lineWidth = 2.5;
   ctx.stroke();
-  ctx.shadowColor = "transparent";
 
   // جرس نابض
   ctx.beginPath();
@@ -1395,13 +1453,10 @@ function drawScene5Orders(
   ctx.scale(0.92 + 0.08 * recPop, 0.92 + 0.08 * recPop);
   ctx.translate(-(box.x + box.w / 2), -(recY + recH / 2));
 
-  ctx.shadowColor = "rgba(0,0,0,0.32)";
-  ctx.shadowBlur = 36;
-  ctx.shadowOffsetY = 14;
+  drawFastCardShadow(ctx, box.x, recY, box.w, recH, 34);
   roundRect(ctx, box.x, recY, box.w, recH, 34);
   ctx.fillStyle = "#ffffff";
   ctx.fill();
-  ctx.shadowColor = "transparent";
 
   ctx.save();
   roundRect(ctx, box.x, recY, box.w, recH, 34);
@@ -1583,15 +1638,15 @@ function drawScene6CTA(
   ctx.translate(cx, btnY + btnH / 2);
   ctx.scale(btnPop * pulse, btnPop * pulse);
 
-  ctx.shadowColor = "rgba(16, 185, 129, 0.5)";
-  ctx.shadowBlur = 40;
+  roundRect(ctx, -btnW / 2 - 4, -btnH / 2 + 8, btnW + 8, btnH + 4, 30);
+  ctx.fillStyle = "rgba(16, 185, 129, 0.28)";
+  ctx.fill();
   roundRect(ctx, -btnW / 2, -btnH / 2, btnW, btnH, 28);
   const ctaGrad = ctx.createLinearGradient(-btnW / 2, 0, btnW / 2, 0);
   ctaGrad.addColorStop(0, "#10b981");
   ctaGrad.addColorStop(1, "#059669");
   ctx.fillStyle = ctaGrad;
   ctx.fill();
-  ctx.shadowColor = "transparent";
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#ffffff";
@@ -1608,15 +1663,19 @@ function drawScene6CTA(
 export function renderPromoFrame(
   ctx: CanvasRenderingContext2D,
   aspect: PromoAspectRatio,
-  timeSec: number
+  timeSec: number,
+  outputSize?: { width: number; height: number }
 ) {
-  const { width: w, height: h } = getDimensionsForAspect(aspect);
+  const { width: w, height: h } = getDimensionsForAspect(aspect, "1080p");
   const isPortrait = aspect === "9:16";
   const t = Math.max(0, Math.min(PROMO_TOTAL_DURATION, timeSec));
   const scene = getSceneAtTime(t);
   const localT = t - scene.startSec;
 
   ctx.save();
+  if (outputSize && (outputSize.width !== w || outputSize.height !== h)) {
+    ctx.scale(outputSize.width / w, outputSize.height / h);
+  }
   ctx.direction = "rtl";
   ctx.textBaseline = "middle";
 
@@ -1628,7 +1687,7 @@ export function renderPromoFrame(
     "#10b981",
     "#10b981",
   ];
-  drawBackdrop(ctx, w, h, t, accentByScene[scene.index] || "#10b981");
+  drawBackdrop(ctx, aspect, w, h, t, accentByScene[scene.index] || "#10b981");
 
   if (scene.index > 0 && scene.index < 5) {
     drawTopBrandBar(ctx, w, isPortrait, scene.index);

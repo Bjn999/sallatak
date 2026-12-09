@@ -7,7 +7,7 @@ import { PROMO_SCENES, PROMO_TOTAL_DURATION } from "@/lib/promo-video-renderer";
  * خالٍ تماماً من حقوق الملكية ويعمل متزامناً مع العرض المباشر وتصدير الفيديو
  */
 export function schedulePromoSoundtrack(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   destination: AudioNode,
   startOffsetSec: number = 0
 ): () => void {

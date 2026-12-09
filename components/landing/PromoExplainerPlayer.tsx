@@ -54,7 +54,7 @@ export function PromoExplainerPlayer({
   const aspectRef = useRef<PromoAspectRatio>(defaultAspect);
   const rafRef = useRef<number | null>(null);
   const lastFrameMsRef = useRef<number | null>(null);
-  const hasAutoPlayedRef = useRef(false);
+  const userPausedRef = useRef(false);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const stopAudioRef = useRef<(() => void) | null>(null);
@@ -97,14 +97,15 @@ export function PromoExplainerPlayer({
   const paintFrame = useCallback((t: number, currentAspect: PromoAspectRatio) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const { width, height } = getDimensionsForAspect(currentAspect);
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
+    // استخدام 720p في المعاينة الحية يضمن 60 إطار/ثانية بسلاسة فائقة على كل الأجهزة والهواتف
+    const size = getDimensionsForAspect(currentAspect, "720p");
+    if (canvas.width !== size.width || canvas.height !== size.height) {
+      canvas.width = size.width;
+      canvas.height = size.height;
     }
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
-    renderPromoFrame(ctx, currentAspect, t);
+    renderPromoFrame(ctx, currentAspect, t, size);
   }, []);
 
   useEffect(() => {
@@ -130,12 +131,17 @@ export function PromoExplainerPlayer({
 
     let lastUiSync = 0;
 
+    const handleVisibilityChange = () => {
+      lastFrameMsRef.current = null;
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     const tick = (nowMs: number) => {
       if (!isPlayingRef.current) return;
       if (lastFrameMsRef.current === null) {
         lastFrameMsRef.current = nowMs;
       }
-      const dt = Math.min(0.1, (nowMs - lastFrameMsRef.current) / 1000);
+      const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMsRef.current) / 1000));
       lastFrameMsRef.current = nowMs;
 
       let nextT = timeRef.current + dt;
@@ -148,7 +154,7 @@ export function PromoExplainerPlayer({
       timeRef.current = nextT;
       paintFrame(nextT, aspectRef.current);
 
-      if (nowMs - lastUiSync > 90) {
+      if (nowMs - lastUiSync > 120) {
         lastUiSync = nowMs;
         setCurrentTime(nextT);
       }
@@ -159,6 +165,7 @@ export function PromoExplainerPlayer({
     rafRef.current = requestAnimationFrame(tick);
 
     return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -167,9 +174,14 @@ export function PromoExplainerPlayer({
     };
   }, [isPlaying, paintFrame, startAudioFrom, stopAudio]);
 
-  // تشغيل تلقائي صامت عند ظهور الفيديو في الشاشة
+  // تشغيل تلقائي صامت عند ظهور الفيديو في الشاشة واستئناف سلس عند العودة إليه
   useEffect(() => {
-    paintFrame(0, aspectRef.current);
+    paintFrame(timeRef.current, aspectRef.current);
+    if (typeof document !== "undefined" && "fonts" in document) {
+      document.fonts.ready.then(() => {
+        paintFrame(timeRef.current, aspectRef.current);
+      });
+    }
     if (!autoPlayOnView || typeof IntersectionObserver === "undefined") return;
     const el = containerRef.current;
     if (!el) return;
@@ -178,14 +190,15 @@ export function PromoExplainerPlayer({
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
-        if (entry.isIntersecting && !hasAutoPlayedRef.current) {
-          hasAutoPlayedRef.current = true;
-          setIsPlaying(true);
-        } else if (!entry.isIntersecting && isPlayingRef.current) {
+        if (entry.isIntersecting) {
+          if (!userPausedRef.current) {
+            setIsPlaying(true);
+          }
+        } else if (isPlayingRef.current) {
           setIsPlaying(false);
         }
       },
-      { threshold: 0.35 }
+      { threshold: 0.25 }
     );
 
     observer.observe(el);
@@ -193,10 +206,14 @@ export function PromoExplainerPlayer({
   }, [autoPlayOnView, paintFrame]);
 
   const handleTogglePlay = () => {
-    setIsPlaying((prev) => !prev);
+    setIsPlaying((prev) => {
+      userPausedRef.current = prev;
+      return !prev;
+    });
   };
 
   const handleReplay = () => {
+    userPausedRef.current = false;
     timeRef.current = 0;
     setCurrentTime(0);
     paintFrame(0, aspectRef.current);

@@ -13,6 +13,7 @@ import {
   Mic,
   Monitor,
   Smartphone,
+  Sparkles,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -23,31 +24,13 @@ import { PromoExplainerPlayer } from "@/components/landing/PromoExplainerPlayer"
 import {
   getDimensionsForAspect,
   PROMO_SCENES,
-  PROMO_TOTAL_DURATION,
   renderPromoFrame,
   type PromoAspectRatio,
 } from "@/lib/promo-video-renderer";
-import { schedulePromoSoundtrack } from "@/lib/promo-video-audio";
-
-function pickSupportedRecorderMime(): { mimeType: string; ext: "mp4" | "webm" } {
-  if (typeof MediaRecorder === "undefined") {
-    return { mimeType: "", ext: "webm" };
-  }
-  const candidates: Array<{ mime: string; ext: "mp4" | "webm" }> = [
-    { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
-    { mime: "video/mp4;codecs=avc1,mp4a", ext: "mp4" },
-    { mime: "video/mp4", ext: "mp4" },
-    { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
-    { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
-    { mime: "video/webm", ext: "webm" },
-  ];
-  for (const c of candidates) {
-    if (MediaRecorder.isTypeSupported(c.mime)) {
-      return { mimeType: c.mime, ext: c.ext };
-    }
-  }
-  return { mimeType: "", ext: "webm" };
-}
+import {
+  exportPromoVideo,
+  type PromoExportQuality,
+} from "@/lib/promo-video-exporter";
 
 function formatTimestamp(sec: number): string {
   const s = Math.floor(sec);
@@ -59,13 +42,14 @@ export default function PromoStudioPage() {
     useState<PromoAspectRatio | null>(null);
   const [exportProgress, setExportProgress] = useState(0);
   const [includeAudio, setIncludeAudio] = useState(true);
+  const [quality, setQuality] = useState<PromoExportQuality>("1080p");
   const [exportStatus, setExportStatus] = useState("");
   const [exportError, setExportError] = useState("");
   const [exportingStills, setExportingStills] =
     useState<PromoAspectRatio | null>(null);
   const [copiedScript, setCopiedScript] = useState(false);
 
-  const cancelExportRef = useRef<(() => void) | null>(null);
+  const cancelledRef = useRef(false);
 
   const fullVoiceoverText = PROMO_SCENES.map(
     (s) =>
@@ -84,151 +68,57 @@ export default function PromoStudioPage() {
 
   const handleExportVideo = async (aspect: PromoAspectRatio) => {
     if (exportingAspect) return;
-    if (typeof window === "undefined" || typeof MediaRecorder === "undefined") {
-      setExportError(
-        "متصفحك الحالي لا يدعم تسجيل الفيديو المباشر. يُنصح باستخدام Chrome أو Edge الحديث."
-      );
-      return;
-    }
 
+    cancelledRef.current = false;
     setExportingAspect(aspect);
     setExportProgress(0);
     setExportError("");
-    setExportStatus("جارٍ تهيئة مشاهد الفيديو بدقة Full HD...");
-
-    const { width, height } = getDimensionsForAspect(aspect);
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-
-    if (!ctx) {
-      setExportError("تعذر تهيئة محرك الرسم في المتصفح.");
-      setExportingAspect(null);
-      return;
-    }
-
-    let audioCtx: AudioContext | null = null;
-    let stopSound: (() => void) | null = null;
-    let rafId: number | null = null;
-    let cancelled = false;
+    setExportStatus("جارٍ تهيئة محرّك الترميز عالي الجودة...");
 
     try {
-      // رسم الإطار الأول قبل بدء التسجيل
-      renderPromoFrame(ctx, aspect, 0);
-
-      const videoStream = canvas.captureStream(30);
-      const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
-
-      if (includeAudio) {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext })
-            .webkitAudioContext;
-        if (AudioCtx) {
-          audioCtx = new AudioCtx();
-          const dest = audioCtx.createMediaStreamDestination();
-          stopSound = schedulePromoSoundtrack(audioCtx, dest, 0);
-          tracks.push(...dest.stream.getAudioTracks());
-        }
-      }
-
-      const combinedStream = new MediaStream(tracks);
-      const { mimeType, ext } = pickSupportedRecorderMime();
-      const recorder = new MediaRecorder(
-        combinedStream,
-        mimeType
-          ? { mimeType, videoBitsPerSecond: 8_000_000 }
-          : { videoBitsPerSecond: 8_000_000 }
-      );
-
-      const chunks: BlobPart[] = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          chunks.push(ev.data);
-        }
-      };
-
-      const recordingDone = new Promise<Blob>((resolve, reject) => {
-        recorder.onstop = () => {
-          const blob = new Blob(chunks, {
-            type: mimeType || (ext === "mp4" ? "video/mp4" : "video/webm"),
-          });
-          resolve(blob);
-        };
-        recorder.onerror = () => {
-          reject(new Error("حدث خطأ أثناء تسجيل ملف الفيديو."));
-        };
+      const result = await exportPromoVideo({
+        aspect,
+        quality,
+        includeAudio,
+        onProgress: (pct, text) => {
+          setExportProgress(pct);
+          setExportStatus(text);
+        },
+        shouldCancel: () => cancelledRef.current,
       });
 
-      cancelExportRef.current = () => {
-        cancelled = true;
-        if (rafId !== null) cancelAnimationFrame(rafId);
-        if (recorder.state !== "inactive") recorder.stop();
-      };
-
-      recorder.start(250);
-      setExportStatus(
-        aspect === "9:16"
-          ? "جارٍ تصدير فيديو الريلز العمودي (1080×1920)..."
-          : "جارٍ تصدير الفيديو الأفقي (1920×1080)..."
-      );
-
-      const startMs = performance.now();
-
-      await new Promise<void>((resolve) => {
-        const step = (nowMs: number) => {
-          if (cancelled) {
-            resolve();
-            return;
-          }
-          const elapsedSec = (nowMs - startMs) / 1000;
-          const t = Math.min(PROMO_TOTAL_DURATION, elapsedSec);
-          renderPromoFrame(ctx, aspect, t);
-          setExportProgress(
-            Math.min(100, Math.round((t / PROMO_TOTAL_DURATION) * 100))
-          );
-
-          if (elapsedSec >= PROMO_TOTAL_DURATION) {
-            resolve();
-            return;
-          }
-          rafId = requestAnimationFrame(step);
-        };
-        rafId = requestAnimationFrame(step);
-      });
-
-      if (recorder.state !== "inactive") {
-        recorder.stop();
-      }
-
-      const blob = await recordingDone;
-
-      if (!cancelled && blob.size > 0) {
-        const url = URL.createObjectURL(blob);
+      if (!cancelledRef.current && result.blob.size > 0) {
+        const url = URL.createObjectURL(result.blob);
         const a = document.createElement("a");
-        const suffix = aspect === "9:16" ? "reels-9x16-1080x1920" : "web-16x9-1920x1080";
+        const suffix =
+          aspect === "9:16"
+            ? `reels-9x16-${quality}`
+            : `web-16x9-${quality}`;
         a.href = url;
-        a.download = `sallatak-promo-${suffix}.${ext}`;
+        a.download = `sallatak-promo-${suffix}.${result.ext}`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 2500);
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+
+        const sizeMb = (result.blob.size / (1024 * 1024)).toFixed(1);
         setExportStatus(
-          `تم تصدير وتحميل الفيديو بنجاح (${ext.toUpperCase()})!`
+          `تم تصدير وتحميل الفيديو بنجاح (${result.ext.toUpperCase()} · ${quality} · ${sizeMb} م.ب · 32 ثانية كاملة بدون تقطيع${
+            includeAudio && !result.audioIncluded ? " — بدون صوت لعدم دعم AAC في المتصفح" : ""
+          })!`
         );
       }
     } catch (err) {
-      setExportError(
-        err instanceof Error
-          ? err.message
-          : "تعذر تصدير الفيديو في هذا المتصفح."
-      );
+      if (err instanceof Error && err.message === "CANCELLED") {
+        setExportStatus("تم إلغاء عملية التصدير.");
+      } else {
+        setExportError(
+          err instanceof Error
+            ? err.message
+            : "تعذر تصدير الفيديو في هذا المتصفح. جرّب Chrome أو Edge الحديث."
+        );
+      }
     } finally {
-      cancelExportRef.current = null;
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      if (stopSound) stopSound();
-      if (audioCtx) void audioCtx.close().catch(() => {});
       setExportingAspect(null);
     }
   };
@@ -239,22 +129,21 @@ export default function PromoStudioPage() {
     setExportError("");
 
     try {
-      const { width, height } = getDimensionsForAspect(aspect);
+      const size = getDimensionsForAspect(aspect, quality);
       const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d");
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const ctx = canvas.getContext("2d", { alpha: false });
       if (!ctx) throw new Error("تعذر إنشاء اللقطات.");
 
       const suffix = aspect === "9:16" ? "9x16" : "16x9";
 
       for (const scene of PROMO_SCENES) {
-        // التقاط أفضل لحظة مكتملة داخل كل مشهد
         const captureTime = Math.min(
           scene.endSec - 0.65,
           scene.startSec + (scene.endSec - scene.startSec) * 0.72
         );
-        renderPromoFrame(ctx, aspect, captureTime);
+        renderPromoFrame(ctx, aspect, captureTime, size);
 
         const blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob((b) => resolve(b), "image/png", 1)
@@ -279,6 +168,9 @@ export default function PromoStudioPage() {
       setExportingStills(null);
     }
   };
+
+  const dims9x16 = getDimensionsForAspect("9:16", quality);
+  const dims16x9 = getDimensionsForAspect("16:9", quality);
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900" dir="rtl">
@@ -306,28 +198,78 @@ export default function PromoStudioPage() {
             الفيديو الإعلاني التوضيحي لإنشاء متجر
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-            عاين الفيديو الإعلاني مباشرة وصدّره بجودة Full HD بالمقاسين العمودي
-            (9:16 للريلز وتيك توك وحالات واتساب) والأفقي (16:9 ليوتيوب والموقع)
-            مع موسيقى خلفية ومؤثرات صوتية مدمجة أو صامتاً لإضافة تعليقك الصوتي.
+            ترميز MP4 قياسي إطاراً بإطار (30 إطار/ثانية ثابتة · 32 ثانية كاملة بدون أي
+            تقطيع أو نقصان)، بجودة حادة جاهزة للنشر مباشرة على ريلز، تيك توك، حالات
+            واتساب، ويوتيوب.
           </p>
+        </div>
+
+        {/* إعدادات الجودة والصوت */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 text-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex items-center gap-1.5 text-xs font-black text-slate-700">
+              <Sparkles size={15} className="text-emerald-600" />
+              دقة التصدير:
+            </span>
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 text-xs font-bold">
+              <button
+                type="button"
+                disabled={Boolean(exportingAspect)}
+                onClick={() => setQuality("1080p")}
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                  quality === "1080p"
+                    ? "bg-white text-emerald-700 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Full HD 1080p (أعلى جودة)
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(exportingAspect)}
+                onClick={() => setQuality("720p")}
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                  quality === "720p"
+                    ? "bg-white text-emerald-700 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                HD 720p (ملف أخف لواتساب)
+              </button>
+            </div>
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+            <input
+              type="checkbox"
+              checked={includeAudio}
+              onChange={(e) => setIncludeAudio(e.target.checked)}
+              disabled={Boolean(exportingAspect)}
+              className="h-4 w-4 accent-emerald-600 cursor-pointer"
+            />
+            {includeAudio ? (
+              <Volume2 size={16} className="text-emerald-600" />
+            ) : (
+              <VolumeX size={16} className="text-slate-400" />
+            )}
+            <span>تضمين الموسيقى والمؤثرات الصوتية</span>
+          </label>
         </div>
 
         {/* بطاقات التصدير السريع للمقاسين */}
         <div className="grid gap-4 md:grid-cols-2">
           <Card className="p-6">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="grid h-11 w-11 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">
-                  <Smartphone size={22} />
-                </span>
-                <div>
-                  <h2 className="font-black text-slate-900">
-                    مقاس عمودي 9:16 (ريلز / تيك توك / واتساب)
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    دقة Full HD · 1080×1920 بكسل · 32 ثانية
-                  </p>
-                </div>
+            <div className="flex items-center gap-3">
+              <span className="grid h-11 w-11 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">
+                <Smartphone size={22} />
+              </span>
+              <div>
+                <h2 className="font-black text-slate-900">
+                  مقاس عمودي 9:16 (ريلز / تيك توك / واتساب)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  MP4 قياسي · {dims9x16.width}×{dims9x16.height} بكسل · 30fps · 32 ثانية
+                </p>
               </div>
             </div>
 
@@ -345,7 +287,7 @@ export default function PromoStudioPage() {
                 ) : (
                   <>
                     <Download size={16} />
-                    تصدير وتحميل فيديو 9:16
+                    تصدير وتحميل MP4 (9:16)
                   </>
                 )}
               </Button>
@@ -362,19 +304,17 @@ export default function PromoStudioPage() {
           </Card>
 
           <Card className="p-6">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-50 text-sky-700">
-                  <Monitor size={22} />
-                </span>
-                <div>
-                  <h2 className="font-black text-slate-900">
-                    مقاس أفقي 16:9 (يوتيوب / الموقع / فيسبوك)
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    دقة Full HD · 1920×1080 بكسل · 32 ثانية
-                  </p>
-                </div>
+            <div className="flex items-center gap-3">
+              <span className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-50 text-sky-700">
+                <Monitor size={22} />
+              </span>
+              <div>
+                <h2 className="font-black text-slate-900">
+                  مقاس أفقي 16:9 (يوتيوب / الموقع / فيسبوك)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  MP4 قياسي · {dims16x9.width}×{dims16x9.height} بكسل · 30fps · 32 ثانية
+                </p>
               </div>
             </div>
 
@@ -392,7 +332,7 @@ export default function PromoStudioPage() {
                 ) : (
                   <>
                     <Download size={16} />
-                    تصدير وتحميل فيديو 16:9
+                    تصدير وتحميل MP4 (16:9)
                   </>
                 )}
               </Button>
@@ -409,42 +349,23 @@ export default function PromoStudioPage() {
           </Card>
         </div>
 
-        {/* خيار الصوت + شريط حالة التصدير */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 text-sm">
-          <label className="inline-flex cursor-pointer items-center gap-2.5 font-bold text-slate-700">
-            <input
-              type="checkbox"
-              checked={includeAudio}
-              onChange={(e) => setIncludeAudio(e.target.checked)}
-              disabled={Boolean(exportingAspect)}
-              className="h-4 w-4 accent-emerald-600 cursor-pointer"
-            />
-            {includeAudio ? (
-              <Volume2 size={17} className="text-emerald-600" />
-            ) : (
-              <VolumeX size={17} className="text-slate-400" />
-            )}
-            <span>
-              تضمين الموسيقى الخلفية والمؤثرات الصوتية عند التصدير
-            </span>
-          </label>
-
-          {exportingAspect && (
-            <button
-              type="button"
-              onClick={() => cancelExportRef.current?.()}
-              className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
-            >
-              إلغاء التصدير
-            </button>
-          )}
-        </div>
-
+        {/* شريط حالة التصدير */}
         {exportingAspect && (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-            <div className="flex items-center justify-between text-xs font-black text-emerald-900">
+            <div className="flex items-center justify-between gap-2 text-xs font-black text-emerald-900">
               <span>{exportStatus}</span>
-              <span>{exportProgress}%</span>
+              <div className="flex items-center gap-3">
+                <span>{exportProgress}%</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelledRef.current = true;
+                  }}
+                  className="text-rose-600 hover:underline cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
             </div>
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-emerald-200">
               <div
@@ -453,7 +374,7 @@ export default function PromoStudioPage() {
               />
             </div>
             <p className="mt-2 text-[11px] font-bold text-emerald-700">
-              أبقِ هذه الصفحة مفتوحة لمدة 32 ثانية حتى يكتمل التصدير والتحميل تلقائياً.
+              يتم ترميز كل إطار بدقة ثابتة (960 إطاراً) وتجميع ملف MP4 القياسي تلقائياً خلال ثوانٍ.
             </p>
           </div>
         )}
