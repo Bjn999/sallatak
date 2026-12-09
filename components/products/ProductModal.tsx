@@ -10,9 +10,11 @@ import {
   ImagePlus,
   Loader2,
   Lock,
+  Package,
   Plus,
   Star,
   Trash2,
+  X,
 } from "lucide-react";
 import type { ProductCategoryItem } from "@/components/products/ProductCategoriesModal";
 import {
@@ -30,6 +32,51 @@ import {
   PRODUCT_IMAGES_BUCKET,
 } from "@/lib/upload";
 import { getErrorMessage } from "@/lib/utils";
+
+export const PRODUCT_NAME_MIN_LENGTH = 2;
+export const PRODUCT_NAME_MAX_LENGTH = 100;
+export const PRODUCT_DESCRIPTION_MAX_LENGTH = 600;
+export const PRODUCT_PRICE_MAX = 99_999_999.99;
+export const PRODUCT_STOCK_MAX = 999_999;
+
+function normalizeArabicDigits(input: string): string {
+  return input
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+function sanitizePriceInput(raw: string): string {
+  const normalized = normalizeArabicDigits(raw).replace(/,/g, ".");
+  let out = "";
+  let hasDot = false;
+  let intDigits = 0;
+  let fracDigits = 0;
+
+  for (const ch of normalized) {
+    if (ch >= "0" && ch <= "9") {
+      if (!hasDot) {
+        if (intDigits >= 8) continue;
+        intDigits += 1;
+        out += ch;
+      } else {
+        if (fracDigits >= 2) continue;
+        fracDigits += 1;
+        out += ch;
+      }
+    } else if (ch === "." && !hasDot) {
+      hasDot = true;
+      out += out === "" ? "0." : ".";
+    }
+  }
+
+  return out;
+}
+
+function sanitizeStockInput(raw: string): string {
+  const digits = normalizeArabicDigits(raw).replace(/[^0-9]/g, "").slice(0, 6);
+  if (!digits) return "";
+  return digits.replace(/^0+(?=\d)/, "");
+}
 
 export interface ProductFormData {
   id: string;
@@ -83,13 +130,13 @@ function ProductFormBody({
 }: Omit<ProductFormModalProps, "isOpen">) {
   const [name, setName] = useState(() => initialData?.name || "");
   const [priceStr, setPriceStr] = useState(() =>
-    initialData ? String(initialData.price ?? "") : "100"
+    initialData ? String(initialData.price ?? "") : ""
   );
   const [currency, setCurrency] = useState<ProductCurrencyCode>(
     () => initialData?.currency || defaultCurrency
   );
   const [stockStr, setStockStr] = useState(() =>
-    initialData ? String(initialData.stock ?? "") : "10"
+    initialData ? String(initialData.stock ?? "") : "1"
   );
   const [categoryId, setCategoryId] = useState<string>(
     () => initialData?.category_id || ""
@@ -200,13 +247,13 @@ function ProductFormBody({
           compressedCount > 0
             ? `تم رفع ${newlyAddedUrls.length} ${
                 newlyAddedUrls.length === 1 ? "صورة" : "صور"
-              } وضغطها تلقائياً لتكون خفيفة وسريعة التحميل.`
+              } وضغطها تلقائياً.`
             : `تم رفع ${newlyAddedUrls.length} ${
                 newlyAddedUrls.length === 1 ? "صورة" : "صور"
               } بنجاح.`;
         setUploadHint(
           truncated
-            ? `${lastInfo} (تمت إضافة ${remainingSlots} فقط لبلوغ الحد الأقصى ${MAX_PRODUCT_IMAGES} صور).`
+            ? `${lastInfo} (أُضيفت ${remainingSlots} فقط لبلوغ الحد الأقصى).`
             : lastInfo
         );
       }
@@ -228,7 +275,6 @@ function ProductFormBody({
     setImages((prev) => prev.filter((_, idx) => idx !== index));
     setUploadHint("");
 
-    // إذا كانت الصورة مرفوعة في هذه الجلسة فقط ولم تُحفظ بعد، نحذفها فوراً من التخزين
     const path = extractStoragePathFromPublicUrl(
       urlToRemove,
       PRODUCT_IMAGES_BUCKET
@@ -270,16 +316,44 @@ function ProductFormBody({
     if (readOnly || uploadingImages) return;
     setLocalError("");
 
-    const parsedPrice = priceStr.trim() === "" ? NaN : Number(priceStr);
-    const parsedStock = stockStr.trim() === "" ? NaN : parseInt(stockStr, 10);
-
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      setLocalError("يرجى إدخال سعر صحيح للمنتج.");
+    const cleanName = name.trim();
+    if (cleanName.length < PRODUCT_NAME_MIN_LENGTH) {
+      setLocalError("يرجى إدخال اسم منتج من حرفين على الأقل.");
+      return;
+    }
+    if (cleanName.length > PRODUCT_NAME_MAX_LENGTH) {
+      setLocalError(
+        `الحد الأقصى لاسم المنتج هو ${PRODUCT_NAME_MAX_LENGTH} حرف.`
+      );
       return;
     }
 
-    if (!Number.isFinite(parsedStock) || parsedStock < 0) {
-      setLocalError("يرجى إدخال كمية مخزون صحيحة.");
+    const cleanDescription = description.trim();
+    if (cleanDescription.length > PRODUCT_DESCRIPTION_MAX_LENGTH) {
+      setLocalError(
+        `الحد الأقصى لوصف المنتج هو ${PRODUCT_DESCRIPTION_MAX_LENGTH} حرف.`
+      );
+      return;
+    }
+
+    const parsedPrice = priceStr.trim() === "" ? NaN : Number(priceStr);
+    if (
+      !Number.isFinite(parsedPrice) ||
+      parsedPrice < 0 ||
+      parsedPrice > PRODUCT_PRICE_MAX
+    ) {
+      setLocalError("السعر يجب أن يكون رقماً صحيحاً بين 0 و 99,999,999.");
+      return;
+    }
+
+    const parsedStock =
+      stockStr.trim() === "" ? NaN : Number.parseInt(stockStr, 10);
+    if (
+      !Number.isInteger(parsedStock) ||
+      parsedStock < 0 ||
+      parsedStock > PRODUCT_STOCK_MAX
+    ) {
+      setLocalError("الكمية يجب أن تكون عدداً صحيحاً بين 0 و 999,999.");
       return;
     }
 
@@ -288,12 +362,12 @@ function ProductFormBody({
     onSubmit({
       id: initialData?.id || "",
       product_code: initialData?.product_code,
-      name,
-      price: parsedPrice,
+      name: cleanName,
+      price: Math.round(parsedPrice * 100) / 100,
       currency: allowCurrencySelect ? currency : defaultCurrency,
       stock: parsedStock,
       category_id: categoryId || null,
-      description,
+      description: cleanDescription,
       image_url: cleanImages[0] || "",
       images: cleanImages,
     });
@@ -339,295 +413,306 @@ function ProductFormBody({
 
   const displayError = localError || error;
   const canAddMore = !readOnly && images.length < MAX_PRODUCT_IMAGES;
+  const descLen = description.length;
+  const nameLen = name.length;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-5"
       onClick={handleCancelClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl shadow-xl max-w-xl w-full p-6 text-right max-h-[92vh] overflow-y-auto"
+        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl text-right"
         dir="rtl"
       >
-        <div className="flex justify-between items-center mb-4 border-b pb-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-xl font-black text-slate-900">
-              {readOnly
-                ? "عرض بيانات المنتج (للقراءة فقط)"
-                : initialData
-                ? "تعديل منتج"
-                : "إضافة منتج جديد"}
-            </h3>
-            {initialData?.product_code && (
-              <span
-                dir="ltr"
-                title="رقم المنتج التلقائي الثابت (غير قابل للتعديل)"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-black text-slate-700"
-              >
-                <Hash size={11} className="text-slate-400" />
-                {initialData.product_code}
-              </span>
-            )}
+        {/* الرأس الثابت */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
+              <Package size={20} />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-lg font-black text-slate-900 sm:text-xl">
+                  {readOnly
+                    ? "بيانات المنتج"
+                    : initialData
+                    ? "تعديل منتج"
+                    : "إضافة منتج جديد"}
+                </h3>
+                {initialData?.product_code && (
+                  <span
+                    dir="ltr"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-black text-slate-700"
+                  >
+                    <Hash size={11} className="text-slate-400" />
+                    {initialData.product_code}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
+
           <button
             type="button"
             onClick={handleCancelClose}
             disabled={uploadingImages || isLoading}
-            className="text-slate-400 hover:text-slate-600 font-bold text-xl cursor-pointer disabled:opacity-40"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer disabled:opacity-40"
             aria-label="إغلاق"
           >
-            ✕
+            <X size={20} />
           </button>
         </div>
 
-        {readOnly && (
-          <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-800">
-            <Lock size={16} className="shrink-0 text-amber-600" />
-            <span>
-              هذا المنتج مقيد لانتهاء الاشتراك السنوي. يمكنك معاينة البيانات فقط، وجدّد الاشتراك لرفع القيد وتفعيله مجدداً.
-            </span>
-          </div>
-        )}
-
-        {displayError && !readOnly && (
-          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
-            {displayError}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {!initialData && !readOnly && (
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-500">
-              <Hash size={13} className="shrink-0 text-emerald-600" />
-              <span>
-                سيُخصَّص للمنتج رقم مميز تلقائي ثابت (مثل{" "}
-                <span dir="ltr" className="font-mono text-slate-700">
-                  P-1001
+        {/* جسم النموذج القابل للتمرير بتصميم متوازن من عمودين في الشاشات الكبيرة */}
+        <form
+          id="product-form"
+          onSubmit={handleSubmit}
+          className="flex flex-1 flex-col overflow-hidden"
+        >
+          <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+            {readOnly && (
+              <div className="mb-4 flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800">
+                <Lock size={15} className="shrink-0 text-amber-600" />
+                <span>
+                  هذا المنتج مقيد لانتهاء الاشتراك السنوي. جدّد الاشتراك لرفع
+                  القيد وتفعيله مجدداً.
                 </span>
-                ) فور الحفظ لاعتماده في السجلات وحركات المخزون.
-              </span>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1">
-              اسم المنتج
-            </label>
-            <input
-              type="text"
-              required
-              disabled={readOnly}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-              placeholder="أدخل اسم المنتج"
-            />
-          </div>
-
-          {/* قسم المنتج (اختياري) مع إنشاء فوري بدون مغادرة النافذة */}
-          <div>
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="flex items-center gap-1.5 text-sm font-bold text-slate-700">
-                <FolderKanban size={14} className="text-slate-400" />
-                القسم (اختياري)
-              </label>
-              {!readOnly && onQuickCreateCategory && (
-                <button
-                  type="button"
-                  disabled={atCategoryLimit}
-                  onClick={() => {
-                    setQuickCatError("");
-                    setQuickCatOpen((prev) => !prev);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:text-slate-400 disabled:hover:bg-transparent transition cursor-pointer disabled:cursor-not-allowed"
-                  title={
-                    atCategoryLimit
-                      ? `وصلت للحد الأقصى للأقسام (${maxCategories})`
-                      : "إنشاء قسم جديد فوراً"
-                  }
-                >
-                  <Plus size={12} />
-                  {atCategoryLimit
-                    ? `الحد الأقصى (${maxCategories})`
-                    : quickCatOpen
-                    ? "إغلاق"
-                    : "قسم جديد"}
-                </button>
-              )}
-            </div>
-
-            <select
-              disabled={readOnly}
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full border border-slate-200 bg-white rounded-xl p-2.5 text-sm font-medium text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-            >
-              <option value="">بدون قسم (يظهر في الكل)</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name}
-                  {!cat.is_active ? " (مخفي في المتجر)" : ""}
-                </option>
-              ))}
-            </select>
-
-            {quickCatOpen && !readOnly && onQuickCreateCategory && (
-              <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={quickCatName}
-                    onChange={(e) => setQuickCatName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        void handleQuickCreateCategory();
-                      }
-                    }}
-                    placeholder="اكتب اسم القسم الجديد..."
-                    className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold outline-none focus:border-emerald-500"
-                  />
-                  <button
-                    type="button"
-                    disabled={quickCatSaving || !quickCatName.trim()}
-                    onClick={() => void handleQuickCreateCategory()}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    {quickCatSaving ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <Check size={13} />
-                    )}
-                    إضافة
-                  </button>
-                </div>
-                {quickCatError && (
-                  <p className="mt-1.5 text-[11px] font-bold text-rose-600">
-                    {quickCatError}
-                  </p>
-                )}
               </div>
             )}
-          </div>
 
-          <div
-            className={
-              allowCurrencySelect
-                ? "grid grid-cols-1 gap-4 sm:grid-cols-2"
-                : "grid grid-cols-2 gap-4"
-            }
-          >
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1">
-                {allowCurrencySelect ? "السعر والعملة" : `السعر (${currencySymbol})`}
-              </label>
-              <div className={allowCurrencySelect ? "flex gap-2" : ""}>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  step="0.01"
-                  disabled={readOnly}
-                  value={priceStr}
-                  onChange={(e) => setPriceStr(e.target.value)}
-                  className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-                  placeholder="100"
-                />
-                {allowCurrencySelect && (
-                  <select
-                    aria-label="عملة المنتج"
+            {displayError && !readOnly && (
+              <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700">
+                {displayError}
+              </div>
+            )}
+
+            <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
+              {/* العمود الأيمن: البيانات الأساسية */}
+              <div className="space-y-4">
+                {/* اسم المنتج */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label className="text-xs font-black text-slate-700">
+                      اسم المنتج <span className="text-rose-500">*</span>
+                    </label>
+                    <span
+                      className={`text-[11px] font-bold ${
+                        nameLen >= PRODUCT_NAME_MAX_LENGTH
+                          ? "text-rose-600"
+                          : nameLen >= 85
+                          ? "text-amber-600"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      {nameLen} / {PRODUCT_NAME_MAX_LENGTH}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    maxLength={PRODUCT_NAME_MAX_LENGTH}
                     disabled={readOnly}
-                    value={currency}
-                    onChange={(e) =>
-                      setCurrency(e.target.value as ProductCurrencyCode)
-                    }
-                    className="w-28 shrink-0 border border-slate-200 bg-white rounded-xl px-2 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 disabled:bg-slate-50 disabled:text-slate-500 transition"
+                    placeholder="مثلاً: عباية كريب أسود مطرزة"
+                  />
+                </div>
+
+                {/* القسم */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-xs font-black text-slate-700">
+                      <FolderKanban size={13} className="text-slate-400" />
+                      القسم{" "}
+                      <span className="font-medium text-slate-400">
+                        (اختياري)
+                      </span>
+                    </label>
+                    {!readOnly && onQuickCreateCategory && (
+                      <button
+                        type="button"
+                        disabled={atCategoryLimit}
+                        onClick={() => {
+                          setQuickCatError("");
+                          setQuickCatOpen((prev) => !prev);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:text-slate-400 disabled:hover:bg-transparent transition cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Plus size={12} />
+                        {atCategoryLimit
+                          ? `الحد الأقصى (${maxCategories})`
+                          : quickCatOpen
+                          ? "إغلاق"
+                          : "قسم جديد"}
+                      </button>
+                    )}
+                  </div>
+
+                  <select
+                    disabled={readOnly}
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 disabled:bg-slate-50 disabled:text-slate-500 transition"
                   >
-                    {PRODUCT_CURRENCIES.map((cur) => (
-                      <option key={cur.code} value={cur.code}>
-                        {cur.symbol} ({cur.code})
+                    <option value="">بدون قسم</option>
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                        {!cat.is_active ? " (مخفي)" : ""}
                       </option>
                     ))}
                   </select>
-                )}
-              </div>
-            </div>
 
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1">
-                الكمية المتوفرة (المخزون)
-              </label>
-              <input
-                type="number"
-                required
-                min="0"
-                step="1"
-                disabled={readOnly}
-                value={stockStr}
-                onChange={(e) => setStockStr(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-                placeholder="10"
-              />
-            </div>
-          </div>
+                  {quickCatOpen && !readOnly && onQuickCreateCategory && (
+                    <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={quickCatName}
+                          onChange={(e) => setQuickCatName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleQuickCreateCategory();
+                            }
+                          }}
+                          placeholder="اسم القسم الجديد..."
+                          className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold outline-none focus:border-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={quickCatSaving || !quickCatName.trim()}
+                          onClick={() => void handleQuickCreateCategory()}
+                          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {quickCatSaving ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Check size={13} />
+                          )}
+                          إضافة
+                        </button>
+                      </div>
+                      {quickCatError && (
+                        <p className="mt-1.5 text-[11px] font-bold text-rose-600">
+                          {quickCatError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-          {/* قسم رفع صور المنتج (حتى 5 صور بحد أقصى 1 ميجابايت للصورة) */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="block text-sm font-bold text-slate-700">
-                صور المنتج (اختياري)
-              </label>
-              <span className="text-[11px] font-bold text-slate-400">
-                {images.length} / {MAX_PRODUCT_IMAGES} صور
-              </span>
-            </div>
+                {/* السعر والكمية */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-black text-slate-700">
+                      {allowCurrencySelect
+                        ? "السعر والعملة"
+                        : `السعر (${currencySymbol})`}{" "}
+                      <span className="text-rose-500">*</span>
+                    </label>
+                    <div className={allowCurrencySelect ? "flex gap-1.5" : ""}>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        required
+                        disabled={readOnly}
+                        value={priceStr}
+                        onChange={(e) =>
+                          setPriceStr(sanitizePriceInput(e.target.value))
+                        }
+                        className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-left font-mono text-sm font-bold text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 disabled:bg-slate-50 disabled:text-slate-500 transition"
+                        placeholder="0.00"
+                      />
+                      {allowCurrencySelect && (
+                        <select
+                          aria-label="عملة المنتج"
+                          disabled={readOnly}
+                          value={currency}
+                          onChange={(e) =>
+                            setCurrency(e.target.value as ProductCurrencyCode)
+                          }
+                          className="h-11 w-24 shrink-0 rounded-xl border border-slate-200 bg-white px-2 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500 disabled:bg-slate-50 disabled:text-slate-500"
+                        >
+                          {PRODUCT_CURRENCIES.map((cur) => (
+                            <option key={cur.code} value={cur.code}>
+                              {cur.symbol}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
 
-            {canAddMore && (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragging(false);
-                  void handleFilesSelected(e.dataTransfer.files);
-                }}
-                onClick={() => !uploadingImages && fileInputRef.current?.click()}
-                className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed p-4 text-center transition ${
-                  isDragging
-                    ? "border-emerald-500 bg-emerald-50/70"
-                    : "border-slate-200 bg-slate-50/60 hover:border-emerald-400 hover:bg-emerald-50/30"
-                } ${uploadingImages ? "pointer-events-none opacity-70" : ""}`}
-              >
-                {uploadingImages ? (
-                  <>
-                    <Loader2
-                      size={22}
-                      className="animate-spin text-emerald-600"
+                  <div>
+                    <label className="mb-1.5 block text-xs font-black text-slate-700">
+                      الكمية (المخزون) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      required
+                      disabled={readOnly}
+                      value={stockStr}
+                      onChange={(e) =>
+                        setStockStr(sanitizeStockInput(e.target.value))
+                      }
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-left font-mono text-sm font-bold text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 disabled:bg-slate-50 disabled:text-slate-500 transition"
+                      placeholder="10"
                     />
-                    <span className="text-xs font-black text-emerald-700">
-                      جارٍ ضغط ورفع الصور...
+                  </div>
+                </div>
+
+                {/* وصف المنتج */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label className="text-xs font-black text-slate-700">
+                      وصف المنتج{" "}
+                      <span className="font-medium text-slate-400">
+                        (اختياري)
+                      </span>
+                    </label>
+                    <span
+                      className={`text-[11px] font-bold ${
+                        descLen >= PRODUCT_DESCRIPTION_MAX_LENGTH
+                          ? "text-rose-600"
+                          : descLen >= 520
+                          ? "text-amber-600"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      {descLen} / {PRODUCT_DESCRIPTION_MAX_LENGTH}
                     </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-                      <ImagePlus size={20} />
-                    </span>
-                    <span className="text-xs font-black text-slate-700">
-                      اضغط لاختيار صور من جهازك أو اسحبها هنا
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      حتى {MAX_PRODUCT_IMAGES} صور · الحد الأقصى{" "}
-                      {formatFileSize(1024 * 1024)} لكل صورة (يتم ضغط الصور
-                      الكبيرة تلقائياً)
-                    </span>
-                  </>
-                )}
+                  </div>
+                  <textarea
+                    rows={4}
+                    maxLength={PRODUCT_DESCRIPTION_MAX_LENGTH}
+                    disabled={readOnly}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 disabled:bg-slate-50 disabled:text-slate-500 transition"
+                    placeholder="اكتب أهم التفاصيل (المقاسات، الألوان، الخامة...)"
+                  />
+                </div>
+              </div>
+
+              {/* العمود الأيسر: صور المنتج بتصميم مدمج ونظيف */}
+              <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-slate-700">
+                    صور المنتج{" "}
+                    <span className="font-medium text-slate-400">(اختياري)</span>
+                  </span>
+                  <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-black text-slate-600">
+                    {images.length} / {MAX_PRODUCT_IMAGES}
+                  </span>
+                </div>
 
                 <input
                   ref={fileInputRef}
@@ -638,141 +723,221 @@ function ProductFormBody({
                   className="hidden"
                   onChange={(e) => void handleFilesSelected(e.target.files)}
                 />
-              </div>
-            )}
 
-            {uploadHint && (
-              <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-700">
-                {uploadHint}
-              </p>
-            )}
-
-            {images.length > 0 ? (
-              <div className="mt-3 grid grid-cols-3 gap-2.5 sm:grid-cols-5">
-                {images.map((url, idx) => {
-                  const isPrimary = idx === 0;
-                  return (
+                {images.length === 0 ? (
+                  canAddMore ? (
                     <div
-                      key={`${url}-${idx}`}
-                      className={`group relative overflow-hidden rounded-xl border bg-slate-50 ${
-                        isPrimary
-                          ? "border-emerald-400 ring-2 ring-emerald-500/20"
-                          : "border-slate-200"
-                      }`}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDragging(true);
+                      }}
+                      onDragLeave={() => setIsDragging(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDragging(false);
+                        void handleFilesSelected(e.dataTransfer.files);
+                      }}
+                      onClick={() =>
+                        !uploadingImages && fileInputRef.current?.click()
+                      }
+                      className={`flex min-h-[220px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-5 text-center transition ${
+                        isDragging
+                          ? "border-emerald-500 bg-emerald-50/70"
+                          : "border-slate-200 bg-white hover:border-emerald-400 hover:bg-emerald-50/20"
+                      } ${uploadingImages ? "pointer-events-none opacity-70" : ""}`}
                     >
-                      <div className="aspect-square w-full overflow-hidden bg-slate-100">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={url}
-                          alt={`صورة المنتج ${idx + 1}`}
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-
-                      {isPrimary && (
-                        <span className="absolute top-1 right-1 rounded-md bg-emerald-600/95 px-1.5 py-0.5 text-[9px] font-black text-white shadow-xs">
-                          الرئيسية
-                        </span>
-                      )}
-
-                      {!readOnly && (
-                        <div className="flex items-center justify-between gap-0.5 border-t border-slate-200/80 bg-white px-1 py-1">
-                          <div className="flex items-center gap-0.5">
-                            {!isPrimary ? (
-                              <button
-                                type="button"
-                                onClick={() => handleSetPrimary(idx)}
-                                className="rounded p-1 text-amber-500 hover:bg-amber-50 cursor-pointer"
-                                title="تعيين كصورة رئيسية"
-                                aria-label="تعيين كصورة رئيسية"
-                              >
-                                <Star size={12} />
-                              </button>
-                            ) : (
-                              <span
-                                className="rounded p-1 text-emerald-600"
-                                title="الصورة الرئيسية"
-                              >
-                                <Star size={12} className="fill-emerald-600" />
-                              </span>
-                            )}
-
-                            {images.length > 1 && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={idx === 0}
-                                  onClick={() => handleMoveImage(idx, -1)}
-                                  className="rounded p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-25 cursor-pointer"
-                                  title="تقديم"
-                                  aria-label="تقديم الصورة"
-                                >
-                                  <ChevronRight size={12} />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={idx === images.length - 1}
-                                  onClick={() => handleMoveImage(idx, 1)}
-                                  className="rounded p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-25 cursor-pointer"
-                                  title="تأخير"
-                                  aria-label="تأخير الصورة"
-                                >
-                                  <ChevronLeft size={12} />
-                                </button>
-                              </>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveImage(idx)}
-                            className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                            title="حذف الصورة"
-                            aria-label="حذف الصورة"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
+                      {uploadingImages ? (
+                        <>
+                          <Loader2
+                            size={24}
+                            className="animate-spin text-emerald-600"
+                          />
+                          <span className="text-xs font-black text-emerald-700">
+                            جارٍ رفع الصور...
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
+                            <ImagePlus size={22} />
+                          </span>
+                          <span className="text-xs font-black text-slate-700">
+                            اضغط لاختيار الصور أو اسحبها هنا
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            حتى {MAX_PRODUCT_IMAGES} صور · حد أقصى{" "}
+                            {formatFileSize(1024 * 1024)} للصورة
+                          </span>
+                        </>
                       )}
                     </div>
-                  );
-                })}
+                  ) : (
+                    <div className="grid min-h-[160px] place-items-center rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-400">
+                      لا توجد صور لهذا المنتج.
+                    </div>
+                  )
+                ) : (
+                  <div className="space-y-3">
+                    {/* معاينة الصورة الرئيسية بوضوح */}
+                    <div className="relative aspect-[16/11] w-full overflow-hidden rounded-2xl border border-emerald-300 bg-white">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={images[0]}
+                        alt="الصورة الرئيسية للمنتج"
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute top-2 right-2 rounded-lg bg-emerald-600/95 px-2 py-0.5 text-[10px] font-black text-white shadow-xs">
+                        الرئيسية
+                      </span>
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(0)}
+                          className="absolute top-2 left-2 grid h-7 w-7 place-items-center rounded-lg bg-white/90 text-rose-600 shadow-xs hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                          title="حذف الصورة الرئيسية"
+                          aria-label="حذف الصورة الرئيسية"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* شبكة المصغّرات للتحكم السريع */}
+                    {images.length > 1 && (
+                      <div className="grid grid-cols-4 gap-2">
+                        {images.map((url, idx) => {
+                          const isPrimary = idx === 0;
+                          return (
+                            <div
+                              key={`${url}-${idx}`}
+                              className={`overflow-hidden rounded-xl border bg-white ${
+                                isPrimary
+                                  ? "border-emerald-400 ring-2 ring-emerald-500/20"
+                                  : "border-slate-200"
+                              }`}
+                            >
+                              <div className="aspect-square w-full overflow-hidden bg-slate-100">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={url}
+                                  alt={`صورة ${idx + 1}`}
+                                  className="h-full w-full object-cover"
+                                />
+                              </div>
+
+                              {!readOnly && (
+                                <div className="flex items-center justify-between border-t border-slate-100 px-1 py-0.5">
+                                  <div className="flex items-center">
+                                    {!isPrimary ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSetPrimary(idx)}
+                                        className="rounded p-0.5 text-amber-500 hover:bg-amber-50 cursor-pointer"
+                                        title="تعيين كرئيسية"
+                                        aria-label="تعيين كرئيسية"
+                                      >
+                                        <Star size={11} />
+                                      </button>
+                                    ) : (
+                                      <span className="p-0.5 text-emerald-600">
+                                        <Star
+                                          size={11}
+                                          className="fill-emerald-600"
+                                        />
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0}
+                                      onClick={() => handleMoveImage(idx, -1)}
+                                      className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25 cursor-pointer"
+                                      title="تقديم"
+                                      aria-label="تقديم"
+                                    >
+                                      <ChevronRight size={11} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={idx === images.length - 1}
+                                      onClick={() => handleMoveImage(idx, 1)}
+                                      className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25 cursor-pointer"
+                                      title="تأخير"
+                                      aria-label="تأخير"
+                                    >
+                                      <ChevronLeft size={11} />
+                                    </button>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveImage(idx)}
+                                    className="rounded p-0.5 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                    title="حذف"
+                                    aria-label="حذف"
+                                  >
+                                    <Trash2 size={11} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* زر إضافة صور إضافية بشكل مدمج */}
+                    {canAddMore && (
+                      <button
+                        type="button"
+                        disabled={uploadingImages}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsDragging(true);
+                        }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIsDragging(false);
+                          void handleFilesSelected(e.dataTransfer.files);
+                        }}
+                        onClick={() => fileInputRef.current?.click()}
+                        className={`flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed text-xs font-bold transition cursor-pointer disabled:opacity-60 ${
+                          isDragging
+                            ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+                            : "border-slate-300 bg-white text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
+                        }`}
+                      >
+                        {uploadingImages ? (
+                          <>
+                            <Loader2 size={14} className="animate-spin" />
+                            <span>جارٍ الرفع...</span>
+                          </>
+                        ) : (
+                          <>
+                            <ImagePlus size={14} />
+                            <span>إضافة صورة أخرى</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {uploadHint && (
+                  <p className="mt-2.5 rounded-xl bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700">
+                    {uploadHint}
+                  </p>
+                )}
               </div>
-            ) : (
-              readOnly && (
-                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-400">
-                  لا توجد صور مضافة لهذا المنتج.
-                </p>
-              )
-            )}
-
-            {images.length > 1 && !readOnly && (
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                الصورة الأولى هي صورة الغلاف الرئيسية في المتجر، ويمكنك تغيير الترتيب أو الضغط على النجمة لتعيين الصورة الرئيسية.
-              </p>
-            )}
+            </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1">
-              وصف المنتج
-            </label>
-            <textarea
-              rows={3}
-              disabled={readOnly}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-              placeholder="تفاصيل المنتج..."
-            />
-          </div>
-
-          <div className="flex justify-end gap-3 pt-4 border-t mt-6">
+          {/* الشريط السفلي الثابت */}
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5 sm:px-6">
             <button
               type="button"
               onClick={handleCancelClose}
               disabled={uploadingImages || isLoading}
-              className="px-4 py-2 text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer disabled:opacity-50"
+              className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50 transition"
             >
               {readOnly ? "إغلاق" : "إلغاء"}
             </button>
@@ -780,15 +945,23 @@ function ProductFormBody({
               <button
                 type="submit"
                 disabled={isLoading || uploadingImages}
-                className="px-5 py-2 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 cursor-pointer"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-5 text-xs font-black text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer transition"
               >
-                {uploadingImages
-                  ? "جارٍ رفع الصور..."
-                  : isLoading
-                  ? "جارٍ الحفظ..."
-                  : initialData
-                  ? "حفظ التعديلات"
-                  : "إضافة المنتج"}
+                {uploadingImages ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    جارٍ رفع الصور...
+                  </>
+                ) : isLoading ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    جارٍ الحفظ...
+                  </>
+                ) : initialData ? (
+                  "حفظ التعديلات"
+                ) : (
+                  "إضافة المنتج"
+                )}
               </button>
             )}
           </div>

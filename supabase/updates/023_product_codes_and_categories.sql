@@ -375,15 +375,34 @@ declare
   v_limit int;
   v_current_count int;
 begin
-  -- Always verify category belongs to the same store on INSERT/UPDATE
-  if tg_op in ('INSERT', 'UPDATE') and new.category_id is not null then
-    if not exists (
-      select 1
-      from public.product_categories pc
-      where pc.id = new.category_id
-        and pc.store_id = new.store_id
-    ) then
-      raise exception 'القسم المختار غير تابع لهذا المتجر.';
+  -- Validate logical field limits & category ownership on INSERT/UPDATE
+  if tg_op in ('INSERT', 'UPDATE') then
+    new.name := trim(coalesce(new.name, ''));
+    if length(new.name) < 2 or length(new.name) > 100 then
+      raise exception 'يجب أن يكون اسم المنتج بين حرفين و100 حرف.';
+    end if;
+
+    if new.description is not null and length(trim(new.description)) > 600 then
+      raise exception 'الحد الأقصى لوصف المنتج هو 600 حرف.';
+    end if;
+
+    if new.price is null or new.price < 0 or new.price > 99999999.99 then
+      raise exception 'السعر يجب أن يكون بين 0 و 99,999,999.';
+    end if;
+
+    if new.stock is null or new.stock < 0 or new.stock > 999999 then
+      raise exception 'الكمية يجب أن تكون عدداً صحيحاً بين 0 و 999,999.';
+    end if;
+
+    if new.category_id is not null then
+      if not exists (
+        select 1
+        from public.product_categories pc
+        where pc.id = new.category_id
+          and pc.store_id = new.store_id
+      ) then
+        raise exception 'القسم المختار غير تابع لهذا المتجر.';
+      end if;
     end if;
   end if;
 
