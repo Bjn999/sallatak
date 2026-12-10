@@ -38,20 +38,20 @@ export const PROMO_SCENES: PromoSceneMeta[] = [
     id: "step2-branding",
     startSec: 10,
     endSec: 15.5,
-    title: "الخطوة ٢: خصّص هوية متجرك",
+    title: "الخطوة ٢: خصّص هوية متجرك وعروضك",
     shortLabel: "٢. هوية المتجر",
     voiceover:
-      "الخطوة الثانية: ارفع شعارك وصورة الغلاف واختر لون هويتك المفضّل، ليظهر متجرك بطابع فريد يميّز علامتك.",
+      "الخطوة الثانية: ارفع شعارك وصورة الغلاف واختر لون هويتك المفضّل، وجدول شريط إعلاناتك المؤقت بعدّاد تنازلي يجذب عملاءك.",
   },
   {
     index: 3,
     id: "step3-products",
     startSec: 15.5,
     endSec: 21,
-    title: "الخطوة ٣: أضف منتجاتك وأدر مخزونك",
-    shortLabel: "٣. المنتجات والمخزون",
+    title: "الخطوة ٣: أقسام، خيارات، خصومات ومخزون ذكي",
+    shortLabel: "٣. الأقسام والمنتجات",
     voiceover:
-      "الخطوة الثالثة: أضف منتجاتك بصور متعددة وأسعارها وكمياتها، ودع سلتك يتابع مخزونك ويخصم الكميات تلقائياً.",
+      "الخطوة الثالثة: نظّم منتجاتك في أقسام أنيقة مع خيارات المقاسات والألوان والأحجام والخصومات، ودع سلتك يتابع مخزونك تلقائياً.",
   },
   {
     index: 4,
@@ -1045,8 +1045,8 @@ function drawScene3Branding(
     localT,
     "الخطوة ٢ من ٤",
     "خصّص هوية متجرك بالكامل",
-    "ارفع شعار متجرك وصورة الغلاف واختر لونك الرئيسي ليظهر متجرك بطابع بصري فريد.",
-    ["شعار خاص وصورة غلاف عريضة", "لوحات ألوان عصرية متناسقة", "شريط إعلان علوي لعروضك السريعة"],
+    "ارفع شعار متجرك وصورة الغلاف واختر لونك الرئيسي، مع إعلان مؤقت ومجدول لعروضك.",
+    ["شعار خاص وصورة غلاف عريضة", "لوحات ألوان عصرية متناسقة", "شريط إعلان مؤقت ومجدول بعدّاد تنازلي"],
     "#38bdf8"
   );
 
@@ -1068,16 +1068,32 @@ function drawScene3Branding(
   roundRect(ctx, box.x, box.y, box.w, box.h, 36);
   ctx.clip();
 
-  // شريط الإعلان العلوي
-  const annH = 58;
+  // شريط الإعلان العلوي المجدول مع عدّاد تنازلي حي
+  const annH = 60;
   ctx.fillStyle = pal.dark;
   ctx.fillRect(box.x, box.y, box.w, annH);
+
+  // شارة العدّاد التنازلي يساراً
+  const countdownSec = Math.max(0, 55 - Math.floor(localT));
+  const countdownText = `04:18:${String(countdownSec).padStart(2, "0")}`;
+  const pillW = 196;
+  const pillH = 34;
+  roundRect(ctx, box.x + 22, box.y + (annH - pillH) / 2, pillW, pillH, 999);
+  ctx.fillStyle = "rgba(255,255,255,0.18)";
+  ctx.fill();
+  ctx.direction = "ltr";
   ctx.textAlign = "center";
   ctx.fillStyle = "#ffffff";
-  ctx.font = `800 22px ${FONT_STACK}`;
+  ctx.font = `900 17px monospace`;
+  ctx.fillText(`⏱ ${countdownText}`, box.x + 22 + pillW / 2, box.y + annH / 2 + 1);
+  ctx.direction = "rtl";
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `800 20px ${FONT_STACK}`;
   ctx.fillText(
-    "📣  توصيل مجاني لجميع الطلبات اليوم · اطلب الآن!",
-    box.x + box.w / 2,
+    "📣  عرض اليوم: خصم 20% والتوصيل مجاني!",
+    box.x + box.w - 28,
     box.y + annH / 2
   );
 
@@ -1225,13 +1241,73 @@ function drawScene3Branding(
 }
 
 // ============================================================================
-// المشهد 4: الخطوة 3 — إضافة المنتجات وإدارة المخزون (15.5 - 21 ث)
+// المشهد 4: الخطوة 3 — الأقسام، الخيارات، الخصومات وإدارة المخزون (15.5 - 21 ث)
 // ============================================================================
+const DEMO_STORE_CATEGORIES = [
+  { label: "الكل", kind: "default" },
+  { label: "🏷️ العروض", kind: "deals" },
+  { label: "🔥 الأكثر مبيعاً", kind: "best" },
+  { label: "عبايات", kind: "default" },
+  { label: "عطور", kind: "default" },
+] as const;
+
 const DEMO_PRODUCTS = [
-  { name: "عباية حرير فاخرة", stock: "متوفر · 14 قطعة", tag: "جديد", bg: "#ecfdf5", emoji: "🧥", photos: 4 },
-  { name: "حقيبة جلد أنيقة", stock: "متوفر · 8 قطع", tag: "الأكثر طلباً", bg: "#eff6ff", emoji: "👜", photos: 3 },
-  { name: "ساعة كلاسيك فخمة", stock: "باقي 3 قطع", tag: "تنبيه مخزون", bg: "#fffbeb", emoji: "⌚", photos: 5 },
-  { name: "عطر عود ملكي", stock: "متوفر · 20 قطعة", tag: "جديد", bg: "#fdf2f8", emoji: "✨", photos: 2 },
+  {
+    code: "P-1001",
+    name: "عباية حرير فاخرة",
+    price: "16,000 ر.ي",
+    oldPrice: "20,000",
+    tag: "خصم 20%",
+    tagBg: "#e11d48",
+    bg: "#ecfdf5",
+    emoji: "🧥",
+    photos: 4,
+    options: ["52", "54", "56", "58"],
+    activeOpt: 1,
+    stockText: "",
+  },
+  {
+    code: "P-1002",
+    name: "عطر عود ملكي",
+    price: "14,500 ر.ي",
+    oldPrice: "",
+    tag: "🔥 الأكثر مبيعاً",
+    tagBg: "#ea580c",
+    bg: "#fdf2f8",
+    emoji: "✨",
+    photos: 3,
+    options: ["50 مل", "100 مل"],
+    activeOpt: 1,
+    stockText: "",
+  },
+  {
+    code: "P-1003",
+    name: "حقيبة جلد أنيقة",
+    price: "11,900 ر.ي",
+    oldPrice: "14,000",
+    tag: "خصم 15%",
+    tagBg: "#e11d48",
+    bg: "#eff6ff",
+    emoji: "👜",
+    photos: 5,
+    options: ["أسود", "بيج", "كحلي"],
+    activeOpt: 0,
+    stockText: "",
+  },
+  {
+    code: "P-1004",
+    name: "ساعة كلاسيك فخمة",
+    price: "18,000 ر.ي",
+    oldPrice: "",
+    tag: "جديد",
+    tagBg: "#059669",
+    bg: "#fffbeb",
+    emoji: "⌚",
+    photos: 2,
+    options: [] as string[],
+    activeOpt: -1,
+    stockText: "متوفر · 12 قطعة",
+  },
 ];
 
 function drawScene4Products(
@@ -1252,100 +1328,224 @@ function drawScene4Products(
     isPortrait,
     localT,
     "الخطوة ٣ من ٤",
-    "أضف منتجاتك وأدر مخزونك",
-    "اعرض منتجاتك بصور متعددة مع خصم تلقائي للمخزون عند تجهيز كل طلب وسجل حركة كامل.",
-    ["حتى 5 صور واضحة لكل منتج", "تحديث تلقائي للكميات والمخزون", "تنبيه فوري للمنتجات قريبة النفاد"],
+    "أقسام وخيارات وخصومات ومخزون ذكي",
+    "نظّم منتجاتك في أقسام أنيقة، أضف المقاسات والألوان والأحجام والخصومات، وتابع مخزونك تلقائياً.",
+    [
+      "أقسام منظّمة + العروض والأكثر مبيعاً تلقائياً",
+      "خيارات المقاسات والألوان والأحجام + خصومات",
+      "ترقيم تلقائي وسجل مخزون (صادر / وارد)",
+    ],
     "#f59e0b"
   );
 
   const box = getMockupBox(w, h, isPortrait);
-  const pad = 26;
+
+  // 1) شريط الأقسام الأفقي الأنيق في أعلى المعاينة
+  const catBarH = isPortrait ? 58 : 52;
+  const catBarY = box.y;
+  const catPop = easeOutCubic(seg(localT, 0.1, 0.45));
+  const activeCatIdx =
+    localT < 1.8 ? 0 : localT < 3.4 ? 1 : 3;
+
+  ctx.save();
+  ctx.globalAlpha = alpha * catPop;
+  roundRect(ctx, box.x, catBarY, box.w, catBarH, 999);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.10)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  let pillRightX = box.x + box.w - 12;
+  const pillH = isPortrait ? 40 : 36;
+  const pillY = catBarY + (catBarH - pillH) / 2;
+  ctx.font = `800 ${isPortrait ? 19 : 18}px ${FONT_STACK}`;
+
+  DEMO_STORE_CATEGORIES.forEach((cat, idx) => {
+    const textW = ctx.measureText(cat.label).width;
+    const pw = Math.ceil(textW) + 34;
+    const px = pillRightX - pw;
+    if (px < box.x + 10) return;
+
+    const isActive = idx === activeCatIdx;
+    roundRect(ctx, px, pillY, pw, pillH, 999);
+    if (isActive) {
+      ctx.fillStyle = cat.kind === "deals" ? "#e11d48" : "#10b981";
+    } else if (cat.kind === "deals") {
+      ctx.fillStyle = "rgba(244, 63, 94, 0.20)";
+    } else if (cat.kind === "best") {
+      ctx.fillStyle = "rgba(249, 115, 22, 0.20)";
+    } else {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+    }
+    ctx.fill();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = isActive ? "#ffffff" : "#e2e8f0";
+    ctx.fillText(cat.label, px + pw / 2, pillY + pillH / 2 + 1);
+
+    pillRightX = px - 10;
+  });
+  ctx.restore();
+
+  // 2) شبكة 4 منتجات تعرض الخيارات (مقاسات / أحجام / ألوان) والخصومات ورقم المنتج
+  const cardsStartY = catBarY + catBarH + (isPortrait ? 18 : 14);
+  const pad = 22;
   const cols = 2;
-  const gap = 24;
+  const gap = isPortrait ? 22 : 18;
   const cardW = (box.w - gap) / cols;
-  const cardH = isPortrait ? 405 : 310;
+  const cardH = isPortrait ? 388 : 292;
 
   DEMO_PRODUCTS.forEach((prod, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
-    const delay = 0.25 + idx * 0.35;
-    const pop = easeOutBack(seg(localT, delay, 0.55));
+    const delay = 0.22 + idx * 0.28;
+    const pop = easeOutBack(seg(localT, delay, 0.52));
     if (pop <= 0.01) return;
 
     // RTL order: col 0 on right, col 1 on left
     const cx = box.x + (1 - col) * (cardW + gap);
-    const cy = box.y + row * (cardH + gap);
+    const cy = cardsStartY + row * (cardH + gap);
 
     ctx.save();
     ctx.globalAlpha = alpha * clamp01(pop);
     ctx.translate(cx + cardW / 2, cy + cardH / 2);
-    ctx.scale(0.86 + 0.14 * pop, 0.86 + 0.14 * pop);
+    ctx.scale(0.88 + 0.12 * pop, 0.88 + 0.12 * pop);
     ctx.translate(-(cx + cardW / 2), -(cy + cardH / 2));
 
-    drawFastCardShadow(ctx, cx, cy, cardW, cardH, 28, "rgba(0,0,0,0.16)");
-    roundRect(ctx, cx, cy, cardW, cardH, 28);
+    drawFastCardShadow(ctx, cx, cy, cardW, cardH, 26, "rgba(0,0,0,0.16)");
+    roundRect(ctx, cx, cy, cardW, cardH, 26);
     ctx.fillStyle = "#ffffff";
     ctx.fill();
 
     // منطقة صورة المنتج
-    const imgH = cardH * 0.56;
+    const imgH = isPortrait ? 172 : 120;
     ctx.save();
-    roundRect(ctx, cx, cy, cardW, cardH, 28);
+    roundRect(ctx, cx, cy, cardW, cardH, 26);
     ctx.clip();
     ctx.fillStyle = prod.bg;
     ctx.fillRect(cx, cy, cardW, imgH);
 
-    // أيقونة رمزية جميلة في الوسط
+    // أيقونة رمزية في الوسط
     ctx.textAlign = "center";
-    ctx.font = `${isPortrait ? 78 : 66}px ${FONT_STACK}`;
+    ctx.font = `${isPortrait ? 68 : 54}px ${FONT_STACK}`;
     ctx.fillText(prod.emoji, cx + cardW / 2, cy + imgH / 2 + 4);
 
-    // شارة أعلى اليمين
-    roundRect(ctx, cx + cardW - 148, cy + 16, 132, 34, 999);
-    ctx.fillStyle = prod.tag === "تنبيه مخزون" ? "#f59e0b" : "#059669";
+    // شارة أعلى اليمين (خصم / الأكثر مبيعاً / جديد)
+    ctx.font = `800 15px ${FONT_STACK}`;
+    const tagW = Math.max(92, Math.ceil(ctx.measureText(prod.tag).width) + 26);
+    roundRect(ctx, cx + cardW - tagW - 14, cy + 14, tagW, 30, 999);
+    ctx.fillStyle = prod.tagBg;
     ctx.fill();
     ctx.fillStyle = "#ffffff";
-    ctx.font = `800 16px ${FONT_STACK}`;
-    ctx.fillText(prod.tag, cx + cardW - 82, cy + 33);
+    ctx.fillText(prod.tag, cx + cardW - 14 - tagW / 2, cy + 29);
 
-    // شارة تعدد الصور
-    roundRect(ctx, cx + 16, cy + imgH - 42, 92, 30, 999);
+    // رقم المنتج الثابت أعلى اليسار
+    const codeW = 84;
+    roundRect(ctx, cx + 14, cy + 14, codeW, 28, 9);
     ctx.fillStyle = "rgba(15,23,42,0.72)";
     ctx.fill();
+    ctx.direction = "ltr";
     ctx.fillStyle = "#ffffff";
-    ctx.font = `700 15px ${FONT_STACK}`;
-    ctx.fillText(`📷 ${prod.photos} صور`, cx + 62, cy + imgH - 27);
+    ctx.font = `800 14px monospace`;
+    ctx.fillText(prod.code, cx + 14 + codeW / 2, cy + 28);
+    ctx.direction = "rtl";
+
+    // شارة تعدد الصور أسفل اليسار
+    roundRect(ctx, cx + 14, cy + imgH - 36, 86, 26, 999);
+    ctx.fillStyle = "rgba(15,23,42,0.65)";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `700 13px ${FONT_STACK}`;
+    ctx.fillText(`📷 ${prod.photos} صور`, cx + 57, cy + imgH - 23);
     ctx.restore();
 
-    // نص البطاقة
+    // اسم المنتج
     ctx.textAlign = "right";
     ctx.fillStyle = "#0f172a";
-    ctx.font = `900 ${isPortrait ? 27 : 25}px ${FONT_STACK}`;
-    ctx.fillText(prod.name, cx + cardW - pad, cy + imgH + 42);
+    ctx.font = `900 ${isPortrait ? 25 : 22}px ${FONT_STACK}`;
+    ctx.fillText(prod.name, cx + cardW - pad, cy + imgH + (isPortrait ? 32 : 26));
 
-    ctx.fillStyle = prod.tag === "تنبيه مخزون" ? "#d97706" : "#059669";
-    ctx.font = `800 ${isPortrait ? 21 : 19}px ${FONT_STACK}`;
-    ctx.fillText(prod.stock, cx + cardW - pad, cy + imgH + 82);
+    // صف شرائح الخيارات (المقاسات / الأحجام / الألوان) أو حالة المخزون
+    const optRowY = cy + imgH + (isPortrait ? 58 : 48);
+    if (prod.options.length > 0) {
+      let ox = cx + cardW - pad;
+      const chipH = isPortrait ? 32 : 26;
+      ctx.font = `800 ${isPortrait ? 16 : 14}px ${FONT_STACK}`;
 
-    // زر إضافة صغير
-    roundRect(ctx, cx + pad, cy + cardH - 58, 108, 40, 12);
+      prod.options.forEach((optLabel, oIdx) => {
+        const ow = Math.max(42, Math.ceil(ctx.measureText(optLabel).width) + 20);
+        const chipX = ox - ow;
+        if (chipX < cx + pad) return;
+
+        const isSel = oIdx === prod.activeOpt;
+        roundRect(ctx, chipX, optRowY, ow, chipH, 9);
+        ctx.fillStyle = isSel ? "#059669" : "#f1f5f9";
+        ctx.fill();
+        if (!isSel) {
+          ctx.strokeStyle = "#e2e8f0";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+        ctx.textAlign = "center";
+        ctx.fillStyle = isSel ? "#ffffff" : "#475569";
+        ctx.fillText(optLabel, chipX + ow / 2, optRowY + chipH / 2 + 1);
+        ox = chipX - 8;
+      });
+    } else {
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#059669";
+      ctx.font = `800 ${isPortrait ? 19 : 17}px ${FONT_STACK}`;
+      ctx.fillText(prod.stockText, cx + cardW - pad, optRowY + 14);
+    }
+
+    // صف السعر (+ السعر القديم مشطوباً) + زر الإجراء
+    const footerCenterY = cy + cardH - (isPortrait ? 44 : 34);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#047857";
+    ctx.font = `900 ${isPortrait ? 23 : 20}px ${FONT_STACK}`;
+    ctx.fillText(prod.price, cx + cardW - pad, footerCenterY - (prod.oldPrice ? 10 : 0));
+
+    if (prod.oldPrice) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = `700 ${isPortrait ? 17 : 15}px ${FONT_STACK}`;
+      const oldY = footerCenterY + (isPortrait ? 14 : 11);
+      ctx.fillText(prod.oldPrice, cx + cardW - pad, oldY);
+      const oldW = ctx.measureText(prod.oldPrice).width;
+      ctx.beginPath();
+      ctx.moveTo(cx + cardW - pad, oldY);
+      ctx.lineTo(cx + cardW - pad - oldW, oldY);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // زر الإجراء (اختر الخيارات / + أضف)
+    const hasOpts = prod.options.length > 0;
+    const btnW = hasOpts ? (isPortrait ? 142 : 130) : 96;
+    const btnH = isPortrait ? 42 : 36;
+    roundRect(ctx, cx + pad, footerCenterY - btnH / 2, btnW, btnH, 11);
     ctx.fillStyle = "#059669";
     ctx.fill();
     ctx.textAlign = "center";
     ctx.fillStyle = "#ffffff";
-    ctx.font = `800 18px ${FONT_STACK}`;
-    ctx.fillText("+ أضف", cx + pad + 54, cy + cardH - 38);
+    ctx.font = `800 ${isPortrait ? 17 : 15}px ${FONT_STACK}`;
+    ctx.fillText(
+      hasOpts ? "اختر الخيارات" : "+ أضف",
+      cx + pad + btnW / 2,
+      footerCenterY + 1
+    );
 
     ctx.restore();
   });
 
-  // شريط سجل حركة المخزون التلقائي أسفل البطاقات
-  const barPop = easeOutCubic(seg(localT, 2.2, 0.6));
-  const barY = box.y + cardH * 2 + gap + 24;
-  const barH = isPortrait ? 100 : 86;
+  // 3) شريط سجل حركة المخزون الذكي برقم المنتج أسفل البطاقات
+  const barPop = easeOutCubic(seg(localT, 2.0, 0.6));
+  const barY = cardsStartY + cardH * 2 + gap + (isPortrait ? 20 : 14);
+  const barH = isPortrait ? 92 : 74;
   ctx.save();
   ctx.globalAlpha = alpha * barPop;
-  roundRect(ctx, box.x, barY + (1 - barPop) * 20, box.w, barH, 24);
+  roundRect(ctx, box.x, barY + (1 - barPop) * 18, box.w, barH, 22);
   ctx.fillStyle = "rgba(16, 185, 129, 0.16)";
   ctx.fill();
   ctx.strokeStyle = "rgba(52, 211, 153, 0.5)";
@@ -1354,11 +1554,11 @@ function drawScene4Products(
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#ecfdf5";
-  ctx.font = `800 ${isPortrait ? 26 : 24}px ${FONT_STACK}`;
+  ctx.font = `800 ${isPortrait ? 24 : 22}px ${FONT_STACK}`;
   ctx.fillText(
-    "📦 سجل مخزون ذكي: خصم تلقائي عند تجهيز الطلبات وإرجاع فوري عند الإلغاء",
+    "📦 سجل مخزون برقم المنتج (P-1001): خصم تلقائي وتنبيه نفاد فوري",
     box.x + box.w / 2,
-    barY + barH / 2 + (1 - barPop) * 20
+    barY + barH / 2 + (1 - barPop) * 18
   );
   ctx.restore();
 
@@ -1494,14 +1694,15 @@ function drawScene5Orders(
   ctx.fillText("#A4F9C2", box.x + pad + 97.5, recY + hdrH / 2 + 15);
   ctx.direction = "rtl";
 
-  // صفوف الفاتورة
+  // صفوف الفاتورة (توضح الخيارات المختارة ورقم المنتج)
   const items = [
-    ["عباية حرير فاخرة", "× 1"],
-    ["حقيبة جلد أنيقة", "× 2"],
+    ["عباية حرير فاخرة", "المقاس: 54 · P-1001", "× 1"],
+    ["عطر عود ملكي", "حجم العبوة: 100 مل · P-1002", "× 1"],
   ];
-  let iy = recY + hdrH + (isPortrait ? 52 : 40);
-  items.forEach(([name, qty]) => {
-    roundRect(ctx, box.x + pad, iy, box.w - pad * 2, isPortrait ? 82 : 68, 18);
+  let iy = recY + hdrH + (isPortrait ? 48 : 34);
+  const rowH = isPortrait ? 92 : 76;
+  items.forEach(([name, metaText, qty]) => {
+    roundRect(ctx, box.x + pad, iy, box.w - pad * 2, rowH, 18);
     ctx.fillStyle = "#f8fafc";
     ctx.fill();
     ctx.strokeStyle = "#e2e8f0";
@@ -1510,15 +1711,19 @@ function drawScene5Orders(
 
     ctx.textAlign = "right";
     ctx.fillStyle = "#0f172a";
-    ctx.font = `800 24px ${FONT_STACK}`;
-    ctx.fillText(name, box.x + box.w - pad - 22, iy + (isPortrait ? 41 : 34));
+    ctx.font = `800 ${isPortrait ? 24 : 22}px ${FONT_STACK}`;
+    ctx.fillText(name, box.x + box.w - pad - 22, iy + (isPortrait ? 32 : 26));
+
+    ctx.fillStyle = "#64748b";
+    ctx.font = `700 ${isPortrait ? 18 : 16}px ${FONT_STACK}`;
+    ctx.fillText(metaText, box.x + box.w - pad - 22, iy + (isPortrait ? 64 : 53));
 
     ctx.textAlign = "left";
     ctx.fillStyle = "#059669";
     ctx.font = `900 24px ${FONT_STACK}`;
-    ctx.fillText(qty, box.x + pad + 24, iy + (isPortrait ? 41 : 34));
+    ctx.fillText(qty, box.x + pad + 24, iy + rowH / 2);
 
-    iy += isPortrait ? 102 : 84;
+    iy += rowH + (isPortrait ? 18 : 14);
   });
 
   // أزرار الفاتورة (حفظ صورة + تتبع الطلب)
