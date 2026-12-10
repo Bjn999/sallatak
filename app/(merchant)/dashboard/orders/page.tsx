@@ -22,6 +22,7 @@ import {
 } from "@/components/dashboard/store-context";
 import { formatOrderTotal, resolveProductCurrency } from "@/lib/currency";
 import { formatDisplayPhone } from "@/lib/phone";
+import { normalizeProductOptions, type SelectedOptionsMap } from "@/lib/product-options";
 import { getErrorMessage } from "@/lib/utils";
 
 type RawOrderReturn = {
@@ -54,6 +55,7 @@ type RawCatalogProduct = {
   price: number | string | null;
   currency?: string | null;
   stock: number | null;
+  options?: unknown;
 };
 
 async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
@@ -68,7 +70,7 @@ async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
       .order("created_at", { ascending: false }),
     db
       .from("products")
-      .select("id, product_code, name, price, currency, stock")
+      .select("id, product_code, name, price, currency, stock, options")
       .eq("store_id", storeId)
       .order("name", { ascending: true }),
   ]);
@@ -119,6 +121,7 @@ async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
     price: Number(p.price ?? 0),
     currency: resolveProductCurrency(storeCurrency, p.currency),
     stock: Number(p.stock ?? 0),
+    options: normalizeProductOptions(p.options),
   }));
 
   return { rows, catalog, error: "" };
@@ -220,7 +223,12 @@ export default function OrdersPage() {
 
   const handleSaveOrderItems = async (
     orderId: string,
-    items: Array<{ product_id: string; quantity: number }>
+    items: Array<{
+      line_key?: string;
+      product_id: string;
+      quantity: number;
+      selected_options?: SelectedOptionsMap;
+    }>
   ): Promise<boolean> => {
     setBusyOrderId(orderId);
     clearOrderError(orderId);
@@ -253,7 +261,7 @@ export default function OrdersPage() {
   const handleCreateOrderReturn = async (
     orderId: string,
     payload: {
-      items: Array<{ product_id: string; quantity: number }>;
+      items: Array<{ line_key?: string; product_id: string; quantity: number }>;
       restock: boolean;
       reason: string;
     }

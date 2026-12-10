@@ -21,6 +21,14 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatPrice, type ProductCurrencyCode } from "@/lib/currency";
+import {
+  computeOptionUnitPrice,
+  formatSelectedOptionsLabel,
+  getDefaultSelectedOptions,
+  hasAvailableOptionCombination,
+  type ProductOptionGroup,
+  type SelectedOptionsMap,
+} from "@/lib/product-options";
 import { getStoreTheme } from "@/lib/store-theme";
 import { normalizeProductImages } from "@/lib/upload";
 
@@ -34,6 +42,7 @@ export type StorefrontProduct = {
   description: string | null;
   image_url: string | null;
   images: string[];
+  options: ProductOptionGroup[];
   category_id: string | null;
   category_name: string | null;
   category_sort_order: number | null;
@@ -51,7 +60,11 @@ interface ProductQuickViewModalProps {
   inCartQty: number;
   initialImageIndex?: number;
   onClose: () => void;
-  onAddQuantity: (product: StorefrontProduct, qtyToAdd: number) => void;
+  onAddQuantity: (
+    product: StorefrontProduct,
+    qtyToAdd: number,
+    selectedOptions?: SelectedOptionsMap
+  ) => void;
   onSelectCategory?: (categoryId: string) => void;
 }
 
@@ -75,11 +88,19 @@ function ProductQuickViewBody({
   inCartQty: number;
   initialImageIndex?: number;
   onClose: () => void;
-  onAddQuantity: (product: StorefrontProduct, qtyToAdd: number) => void;
+  onAddQuantity: (
+    product: StorefrontProduct,
+    qtyToAdd: number,
+    selectedOptions?: SelectedOptionsMap
+  ) => void;
   onSelectCategory?: (categoryId: string) => void;
 }) {
   const theme = getStoreTheme(themeColor);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [selectedOptions, setSelectedOptions] = useState<SelectedOptionsMap>(
+    () => getDefaultSelectedOptions(product.options || [])
+  );
+  const [optionError, setOptionError] = useState("");
   const gallery = useMemo(
     () => normalizeProductImages(product.images, product.image_url),
     [product.images, product.image_url]
@@ -146,13 +167,27 @@ function ProductQuickViewBody({
     }
   };
 
-  const isOutOfStock = product.stock <= 0;
-  const isLowStock = product.stock > 0 && product.stock <= 5;
+  const productOptions = product.options || [];
+  const hasOptions = productOptions.length > 0;
+  const optionsAvailable = hasAvailableOptionCombination(productOptions);
+  const isOutOfStock = product.stock <= 0 || !optionsAvailable;
+  const isLowStock = !isOutOfStock && product.stock > 0 && product.stock <= 5;
   const cleanWhatsapp = storeWhatsapp.replace(/\D/g, "");
 
-  const codeSnippet = product.product_code ? ` (رقم: ${product.product_code})` : "";
-  const inquiryText = `مرحباً ${storeName}، أريد الاستفسار عن المنتج: ${product.name}${codeSnippet} — السعر: ${formatPrice(
+  const effectiveUnitPrice = computeOptionUnitPrice(
     product.price,
+    productOptions,
+    selectedOptions
+  );
+  const chosenOptionsLabel = formatSelectedOptionsLabel(
+    selectedOptions,
+    productOptions
+  );
+
+  const codeSnippet = product.product_code ? ` (رقم: ${product.product_code})` : "";
+  const optSnippet = chosenOptionsLabel ? ` — الخيارات: ${chosenOptionsLabel}` : "";
+  const inquiryText = `مرحباً ${storeName}، أريد الاستفسار عن المنتج: ${product.name}${codeSnippet}${optSnippet} — السعر: ${formatPrice(
+    effectiveUnitPrice,
     product.currency
   )}`;
   const whatsappInquiryUrl = cleanWhatsapp
@@ -170,9 +205,23 @@ function ProductQuickViewBody({
     }
   };
 
+  const handleSelectOption = (groupName: string, valueLabel: string) => {
+    setOptionError("");
+    setSelectedOptions((prev) => ({ ...prev, [groupName]: valueLabel }));
+  };
+
   function handleAdd() {
     if (isOutOfStock) return;
-    onAddQuantity(product, qty);
+    if (hasOptions) {
+      const missingGroup = productOptions.find(
+        (g) => !selectedOptions[g.name]?.trim()
+      );
+      if (missingGroup) {
+        setOptionError(`يرجى اختيار "${missingGroup.name}" قبل الإضافة للسلة.`);
+        return;
+      }
+    }
+    onAddQuantity(product, qty, hasOptions ? selectedOptions : undefined);
     onClose();
   }
 
@@ -399,19 +448,99 @@ function ProductQuickViewBody({
               </div>
 
               <p className={`mt-3 text-xl font-black sm:text-2xl ${theme.priceText}`}>
-                {formatPrice(product.price, product.currency)}
+                {formatPrice(effectiveUnitPrice, product.currency)}
               </p>
             </div>
 
-            {/* منطقة الوصف: تظهر فقط إذا أضاف التاجر وصفاً للمنتج */}
-            {product.description?.trim() ? (
-              <div className="thin-scrollbar min-h-[88px] max-h-[220px] flex-1 overflow-y-auto border-y border-slate-100 bg-slate-50/45 px-5 py-3.5 sm:min-h-[120px] sm:px-6 md:max-h-none">
-                <p className="text-[11px] font-black text-slate-400">
-                  تفاصيل المنتج
-                </p>
-                <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-7 text-slate-600">
-                  {product.description.trim()}
-                </p>
+            {/* منطقة الخيارات والوصف القابلة للتمرير */}
+            {hasOptions || product.description?.trim() ? (
+              <div className="thin-scrollbar min-h-[96px] max-h-[240px] flex-1 space-y-4 overflow-y-auto border-y border-slate-100 bg-slate-50/45 px-5 py-3.5 sm:min-h-[120px] sm:px-6 md:max-h-none">
+                {hasOptions && (
+                  <div className="space-y-3">
+                    {productOptions.map((group) => {
+                      const chosen = selectedOptions[group.name] || "";
+                      return (
+                        <div key={group.name}>
+                          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+                            <span className="font-black text-slate-800">
+                              {group.name}{" "}
+                              <span className="text-rose-500">*</span>
+                            </span>
+                            {chosen ? (
+                              <span className={`font-bold ${theme.categoryText}`}>
+                                {chosen}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-medium text-slate-400">
+                                اختر {group.name}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {group.values.map((val) => {
+                              const isSelected = chosen === val.label;
+                              return (
+                                <button
+                                  key={val.label}
+                                  type="button"
+                                  disabled={!val.available}
+                                  onClick={() =>
+                                    handleSelectOption(group.name, val.label)
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                                    !val.available
+                                      ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through opacity-70"
+                                      : isSelected
+                                      ? `${theme.activeChip} shadow-xs cursor-pointer`
+                                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
+                                  }`}
+                                >
+                                  <span>{val.label}</span>
+                                  {val.available && val.price_delta > 0 && (
+                                    <span
+                                      className={`text-[10px] font-black ${
+                                        isSelected
+                                          ? "text-white/90"
+                                          : theme.priceText
+                                      }`}
+                                    >
+                                      +
+                                      {formatPrice(
+                                        val.price_delta,
+                                        product.currency
+                                      )}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {optionError && (
+                      <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-700">
+                        {optionError}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {product.description?.trim() && (
+                  <div
+                    className={
+                      hasOptions ? "border-t border-slate-200/70 pt-3" : ""
+                    }
+                  >
+                    <p className="text-[11px] font-black text-slate-400">
+                      تفاصيل المنتج
+                    </p>
+                    <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-7 text-slate-600">
+                      {product.description.trim()}
+                    </p>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="border-t border-slate-100 md:flex-1" />
@@ -456,7 +585,7 @@ function ProductQuickViewBody({
                       </span>
                       <span className="max-w-full truncate text-[11px] font-bold opacity-95 sm:text-sm sm:font-black sm:opacity-100">
                         <span className="hidden sm:inline">· </span>
-                        {formatPrice(product.price * qty, product.currency)}
+                        {formatPrice(effectiveUnitPrice * qty, product.currency)}
                       </span>
                     </span>
                   </Button>

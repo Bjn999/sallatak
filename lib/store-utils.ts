@@ -44,6 +44,8 @@ export interface MerchantStore {
   isExpired: boolean;
   effectiveProductLimit: number;
   maxCategories: number;
+  maxOptionGroups: number;
+  maxOptionValues: number;
   createdAt: string;
 }
 
@@ -74,8 +76,16 @@ export function computeStoreDerived(raw: {
     : raw.baseMaxProducts;
 
   const maxCategories = raw.planCode === "free" ? 3 : 30;
+  const maxOptionGroups = raw.planCode === "free" ? 1 : 3;
+  const maxOptionValues = raw.planCode === "free" ? 8 : 15;
 
-  return { isExpired, effectiveProductLimit, maxCategories };
+  return {
+    isExpired,
+    effectiveProductLimit,
+    maxCategories,
+    maxOptionGroups,
+    maxOptionValues,
+  };
 }
 
 export function getCategorySuggestionsForStore(storeCategory?: string | null): string[] {

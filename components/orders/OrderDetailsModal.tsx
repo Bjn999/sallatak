@@ -32,12 +32,23 @@ import {
   type ProductCurrencyCode,
 } from "@/lib/currency";
 import { formatDisplayPhone } from "@/lib/phone";
+import {
+  buildOrderLineKey,
+  computeOptionUnitPrice,
+  formatSelectedOptionsLabel,
+  getDefaultSelectedOptions,
+  type ProductOptionGroup,
+  type SelectedOptionsMap,
+} from "@/lib/product-options";
 
 export interface OrderItem {
+  line_key?: string;
   product_id?: string;
   product_code?: string | null;
   id?: string;
   name: string;
+  selected_options?: SelectedOptionsMap | null;
+  options_label?: string | null;
   price: number;
   currency?: string;
   quantity: number;
@@ -74,6 +85,7 @@ export interface CatalogProductOption {
   price: number;
   currency: ProductCurrencyCode;
   stock: number;
+  options?: ProductOptionGroup[];
 }
 
 export const ORDER_STATUS_META: Record<
@@ -99,6 +111,13 @@ function getItemProductId(item: OrderItem): string {
   return item.product_id || item.id || "";
 }
 
+function getItemLineKey(item: OrderItem): string {
+  const explicit = item.line_key?.trim();
+  if (explicit) return explicit;
+  const pid = getItemProductId(item);
+  return pid ? buildOrderLineKey(pid, item.selected_options) : "";
+}
+
 interface OrderDetailsModalProps {
   order: OrderRecord | null;
   catalogProducts: CatalogProductOption[];
@@ -112,12 +131,17 @@ interface OrderDetailsModalProps {
   onRequestCancel: (order: OrderRecord) => void;
   onSaveItems: (
     orderId: string,
-    items: Array<{ product_id: string; quantity: number }>
+    items: Array<{
+      line_key?: string;
+      product_id: string;
+      quantity: number;
+      selected_options?: SelectedOptionsMap;
+    }>
   ) => Promise<boolean>;
   onCreateReturn: (
     orderId: string,
     payload: {
-      items: Array<{ product_id: string; quantity: number }>;
+      items: Array<{ line_key?: string; product_id: string; quantity: number }>;
       restock: boolean;
       reason: string;
     }
@@ -127,9 +151,12 @@ interface OrderDetailsModalProps {
 type ModalMode = "view" | "edit" | "return";
 
 interface DraftItem {
+  line_key: string;
   product_id: string;
   product_code?: string;
   name: string;
+  selected_options?: SelectedOptionsMap;
+  options_label?: string | null;
   price: number;
   currency: ProductCurrencyCode;
   quantity: number;
@@ -155,6 +182,8 @@ function OrderDetailsModalBody({
   // حالة وضع تعديل الأصناف
   const [draftItems, setDraftItems] = useState<DraftItem[]>([]);
   const [addProductId, setAddProductId] = useState<string>("");
+  const [addProductOptions, setAddProductOptions] =
+    useState<SelectedOptionsMap>({});
 
   // حالة وضع الإرجاع للطلبات المكتملة
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>(
@@ -189,13 +218,13 @@ function OrderDetailsModalBody({
     return map;
   }, [catalogProducts]);
 
-  const returnedQtyByProduct = useMemo(() => {
+  const returnedQtyByLineKey = useMemo(() => {
     const map: Record<string, number> = {};
     for (const ret of order.returns) {
       for (const item of ret.items) {
-        const pid = getItemProductId(item);
-        if (pid) {
-          map[pid] = (map[pid] || 0) + Number(item.quantity || 0);
+        const lkey = getItemLineKey(item);
+        if (lkey) {
+          map[lkey] = (map[lkey] || 0) + Number(item.quantity || 0);
         }
       }
     }
@@ -206,20 +235,22 @@ function OrderDetailsModalBody({
     return order.items
       .map((item) => {
         const pid = getItemProductId(item);
-        const alreadyReturned = pid ? returnedQtyByProduct[pid] || 0 : 0;
+        const lkey = getItemLineKey(item);
+        const alreadyReturned = lkey ? returnedQtyByLineKey[lkey] || 0 : 0;
         const remaining = Math.max(
           0,
           Number(item.quantity || 0) - alreadyReturned
         );
         return {
           ...item,
+          line_key: lkey,
           product_id: pid,
           alreadyReturned,
           remaining,
         };
       })
-      .filter((i) => i.product_id && i.remaining > 0);
-  }, [order.items, returnedQtyByProduct]);
+      .filter((i) => i.line_key && i.product_id && i.remaining > 0);
+  }, [order.items, returnedQtyByLineKey]);
 
   const canReturn =
     order.status === "completed" && remainingReturnableItems.length > 0;
@@ -303,18 +334,23 @@ function OrderDetailsModalBody({
       order.items
         .map((item) => {
           const pid = getItemProductId(item);
+          const lkey = getItemLineKey(item);
           return {
+            line_key: lkey,
             product_id: pid,
             product_code: item.product_code || (pid ? catalogCodeMap[pid] : "") || "",
             name: item.name,
+            selected_options: item.selected_options || undefined,
+            options_label: item.options_label || null,
             price: Number(item.price || 0),
             currency: resolveProductCurrency(storeCurrency, item.currency),
             quantity: Number(item.quantity || 1),
           };
         })
-        .filter((item) => item.product_id)
+        .filter((item) => item.product_id && item.line_key)
     );
     setAddProductId("");
+    setAddProductOptions({});
     setMode("edit");
   };
 
@@ -322,7 +358,7 @@ function OrderDetailsModalBody({
     setLocalError("");
     const init: Record<string, number> = {};
     for (const item of remainingReturnableItems) {
-      init[item.product_id] = 0;
+      init[item.line_key] = 0;
     }
     setReturnQuantities(init);
     setRestockReturned(true);
@@ -330,18 +366,18 @@ function OrderDetailsModalBody({
     setMode("return");
   };
 
-  const changeDraftQty = (productId: string, delta: number) => {
+  const changeDraftQty = (lineKey: string, delta: number) => {
     setLocalError("");
     setDraftItems((prev) =>
       prev.map((item) =>
-        item.product_id === productId
+        item.line_key === lineKey
           ? { ...item, quantity: Math.max(1, item.quantity + delta) }
           : item
       )
     );
   };
 
-  const removeDraftItem = (productId: string) => {
+  const removeDraftItem = (lineKey: string) => {
     if (draftItems.length <= 1) {
       setLocalError(
         "لا يمكن حذف الصنف الأخير. إذا أردت إلغاء الطلب بالكامل، استخدم زر «إلغاء الطلب»."
@@ -349,7 +385,23 @@ function OrderDetailsModalBody({
       return;
     }
     setLocalError("");
-    setDraftItems((prev) => prev.filter((item) => item.product_id !== productId));
+    setDraftItems((prev) => prev.filter((item) => item.line_key !== lineKey));
+  };
+
+  const selectedCatalogProduct = useMemo(
+    () => catalogProducts.find((p) => p.id === addProductId) || null,
+    [catalogProducts, addProductId]
+  );
+
+  const handleSelectAddProduct = (nextId: string) => {
+    setAddProductId(nextId);
+    setLocalError("");
+    const prod = catalogProducts.find((p) => p.id === nextId);
+    if (prod?.options && prod.options.length > 0) {
+      setAddProductOptions(getDefaultSelectedOptions(prod.options));
+    } else {
+      setAddProductOptions({});
+    }
   };
 
   const handleAddProductToDraft = () => {
@@ -357,27 +409,48 @@ function OrderDetailsModalBody({
     const prod = catalogProducts.find((p) => p.id === addProductId);
     if (!prod) return;
 
+    const prodOptions = prod.options || [];
+    if (prodOptions.length > 0) {
+      const missing = prodOptions.find((g) => !addProductOptions[g.name]?.trim());
+      if (missing) {
+        setLocalError(`يرجى اختيار "${missing.name}" قبل إضافة المنتج للطلب.`);
+        return;
+      }
+    }
+
+    const cleanOpts: SelectedOptionsMap | undefined =
+      prodOptions.length > 0 ? { ...addProductOptions } : undefined;
+    const lkey = buildOrderLineKey(prod.id, cleanOpts);
+    const optLabel = cleanOpts
+      ? formatSelectedOptionsLabel(cleanOpts, prodOptions)
+      : null;
+    const unitPrice = computeOptionUnitPrice(prod.price, prodOptions, cleanOpts);
+
     setLocalError("");
     setDraftItems((prev) => {
-      const existing = prev.find((i) => i.product_id === prod.id);
+      const existing = prev.find((i) => i.line_key === lkey);
       if (existing) {
         return prev.map((i) =>
-          i.product_id === prod.id ? { ...i, quantity: i.quantity + 1 } : i
+          i.line_key === lkey ? { ...i, quantity: i.quantity + 1 } : i
         );
       }
       return [
         ...prev,
         {
+          line_key: lkey,
           product_id: prod.id,
           product_code: prod.product_code || "",
           name: prod.name,
-          price: prod.price,
+          selected_options: cleanOpts,
+          options_label: optLabel,
+          price: unitPrice,
           currency: resolveProductCurrency(storeCurrency, prod.currency),
           quantity: 1,
         },
       ];
     });
     setAddProductId("");
+    setAddProductOptions({});
   };
 
   const draftTotalDisplay = useMemo(() => {
@@ -405,7 +478,14 @@ function OrderDetailsModalBody({
     setLocalError("");
     const ok = await onSaveItems(
       order.id,
-      draftItems.map((i) => ({ product_id: i.product_id, quantity: i.quantity }))
+      draftItems.map((i) => ({
+        line_key: i.line_key,
+        product_id: i.product_id,
+        quantity: i.quantity,
+        ...(i.selected_options && Object.keys(i.selected_options).length > 0
+          ? { selected_options: i.selected_options }
+          : {}),
+      }))
     );
     if (ok) {
       setMode("view");
@@ -414,13 +494,14 @@ function OrderDetailsModalBody({
 
   const selectedReturnItems = useMemo(() => {
     return remainingReturnableItems
-      .filter((i) => (returnQuantities[i.product_id] || 0) > 0)
+      .filter((i) => (returnQuantities[i.line_key] || 0) > 0)
       .map((i) => ({
+        line_key: i.line_key,
         product_id: i.product_id,
         name: i.name,
         price: Number(i.price || 0),
         currency: resolveProductCurrency(storeCurrency, i.currency),
-        quantity: returnQuantities[i.product_id] || 0,
+        quantity: returnQuantities[i.line_key] || 0,
       }));
   }, [remainingReturnableItems, returnQuantities, storeCurrency]);
 
@@ -439,7 +520,7 @@ function OrderDetailsModalBody({
   const handleSelectReturnAll = () => {
     const next: Record<string, number> = {};
     for (const item of remainingReturnableItems) {
-      next[item.product_id] = item.remaining;
+      next[item.line_key] = item.remaining;
     }
     setReturnQuantities(next);
   };
@@ -452,6 +533,7 @@ function OrderDetailsModalBody({
     setLocalError("");
     const ok = await onCreateReturn(order.id, {
       items: selectedReturnItems.map((i) => ({
+        line_key: i.line_key,
         product_id: i.product_id,
         quantity: i.quantity,
       })),
@@ -585,12 +667,13 @@ function OrderDetailsModalBody({
                       <div className="divide-y divide-slate-100">
                         {order.items.map((item, idx) => {
                           const pid = getItemProductId(item);
+                          const lkey = getItemLineKey(item);
                           const prodCode =
                             item.product_code ||
                             (pid ? catalogCodeMap[pid] : "") ||
                             "";
-                          const returnedCount = pid
-                            ? returnedQtyByProduct[pid] || 0
+                          const returnedCount = lkey
+                            ? returnedQtyByLineKey[lkey] || 0
                             : 0;
                           const itemCurrency = resolveProductCurrency(
                             storeCurrency,
@@ -602,7 +685,7 @@ function OrderDetailsModalBody({
 
                           return (
                             <div
-                              key={`${order.id}-item-${idx}`}
+                              key={`${order.id}-item-${lkey || idx}`}
                               className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
                             >
                               <div className="min-w-0 flex-1">
@@ -624,6 +707,11 @@ function OrderDetailsModalBody({
                                     </span>
                                   )}
                                 </div>
+                                {item.options_label && (
+                                  <p className="mt-1 inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                                    {item.options_label}
+                                  </p>
+                                )}
                                 <p className="mt-0.5 text-xs text-slate-400">
                                   {formatPrice(item.price, itemCurrency)} ×{" "}
                                   {item.quantity}
@@ -677,7 +765,11 @@ function OrderDetailsModalBody({
                               </div>
                               <p className="text-slate-600">
                                 {ret.items
-                                  .map((i) => `${i.name} × ${i.quantity}`)
+                                  .map((i) =>
+                                    i.options_label
+                                      ? `${i.name} (${i.options_label}) × ${i.quantity}`
+                                      : `${i.name} × ${i.quantity}`
+                                  )
                                   .join(" ، ")}
                               </p>
                               {ret.reason && (
@@ -711,7 +803,7 @@ function OrderDetailsModalBody({
                   <div className="divide-y divide-slate-100">
                     {draftItems.map((item) => (
                       <div
-                        key={item.product_id}
+                        key={item.line_key}
                         className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
                       >
                         <div className="min-w-0 flex-1">
@@ -728,6 +820,11 @@ function OrderDetailsModalBody({
                               {item.name}
                             </p>
                           </div>
+                          {item.options_label && (
+                            <p className="mt-0.5 text-[11px] font-bold text-slate-500">
+                              {item.options_label}
+                            </p>
+                          )}
                           <p className="text-xs text-slate-400">
                             {formatPrice(item.price, item.currency)} للقطعة
                           </p>
@@ -737,7 +834,7 @@ function OrderDetailsModalBody({
                           <div className="flex items-center gap-2 rounded-xl bg-slate-100 p-1">
                             <button
                               type="button"
-                              onClick={() => changeDraftQty(item.product_id, -1)}
+                              onClick={() => changeDraftQty(item.line_key, -1)}
                               className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
                             >
                               <Minus size={14} />
@@ -747,7 +844,7 @@ function OrderDetailsModalBody({
                             </b>
                             <button
                               type="button"
-                              onClick={() => changeDraftQty(item.product_id, 1)}
+                              onClick={() => changeDraftQty(item.line_key, 1)}
                               className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
                             >
                               <Plus size={14} />
@@ -756,7 +853,7 @@ function OrderDetailsModalBody({
 
                           <button
                             type="button"
-                            onClick={() => removeDraftItem(item.product_id)}
+                            onClick={() => removeDraftItem(item.line_key)}
                             className="rounded-lg bg-rose-50 p-2 text-rose-600 hover:bg-rose-100 cursor-pointer"
                             title="حذف الصنف"
                           >
@@ -767,14 +864,14 @@ function OrderDetailsModalBody({
                     ))}
                   </div>
 
-                  <div className="border-t border-slate-100 bg-slate-50 p-4">
-                    <p className="mb-2 text-xs font-bold text-slate-600">
+                  <div className="border-t border-slate-100 bg-slate-50 p-4 space-y-2.5">
+                    <p className="text-xs font-bold text-slate-600">
                       إضافة منتج من الكتالوج
                     </p>
                     <div className="flex gap-2">
                       <select
                         value={addProductId}
-                        onChange={(e) => setAddProductId(e.target.value)}
+                        onChange={(e) => handleSelectAddProduct(e.target.value)}
                         className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold outline-emerald-500"
                       >
                         <option value="">اختر منتجاً لإضافته...</option>
@@ -800,6 +897,51 @@ function OrderDetailsModalBody({
                         <Plus size={15} /> إضافة
                       </Button>
                     </div>
+
+                    {selectedCatalogProduct?.options &&
+                      selectedCatalogProduct.options.length > 0 && (
+                        <div className="grid gap-2 pt-1 sm:grid-cols-2">
+                          {selectedCatalogProduct.options.map((group) => (
+                            <div key={group.name}>
+                              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                                {group.name}
+                              </label>
+                              <select
+                                value={addProductOptions[group.name] || ""}
+                                onChange={(e) =>
+                                  setAddProductOptions((prev) => ({
+                                    ...prev,
+                                    [group.name]: e.target.value,
+                                  }))
+                                }
+                                className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold outline-emerald-500"
+                              >
+                                <option value="">اختر {group.name}...</option>
+                                {group.values.map((val) => (
+                                  <option
+                                    key={val.label}
+                                    value={val.label}
+                                    disabled={!val.available}
+                                  >
+                                    {val.label}
+                                    {!val.available
+                                      ? " (منتهي)"
+                                      : val.price_delta > 0
+                                      ? ` (+${formatPrice(
+                                          val.price_delta,
+                                          resolveProductCurrency(
+                                            storeCurrency,
+                                            selectedCatalogProduct.currency
+                                          )
+                                        )})`
+                                      : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                   </div>
                 </div>
               )}
@@ -827,20 +969,25 @@ function OrderDetailsModalBody({
 
                   <div className="divide-y divide-slate-100">
                     {remainingReturnableItems.map((item) => {
-                      const qty = returnQuantities[item.product_id] || 0;
+                      const qty = returnQuantities[item.line_key] || 0;
                       const itemCurrency = resolveProductCurrency(
                         storeCurrency,
                         item.currency
                       );
                       return (
                         <div
-                          key={item.product_id}
+                          key={item.line_key}
                           className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
                         >
                           <div className="min-w-0 flex-1">
                             <p className="font-bold text-slate-800">
                               {item.name}
                             </p>
+                            {item.options_label && (
+                              <p className="mt-0.5 text-[11px] font-bold text-slate-500">
+                                {item.options_label}
+                              </p>
+                            )}
                             <p className="text-xs text-slate-400">
                               {formatPrice(item.price, itemCurrency)} · قابل
                               للإرجاع: <b>{item.remaining}</b>
@@ -853,7 +1000,7 @@ function OrderDetailsModalBody({
                               onClick={() =>
                                 setReturnQuantities((prev) => ({
                                   ...prev,
-                                  [item.product_id]: Math.max(0, qty - 1),
+                                  [item.line_key]: Math.max(0, qty - 1),
                                 }))
                               }
                               className="grid h-7 w-7 place-items-center rounded-lg bg-white hover:bg-slate-50 cursor-pointer"
@@ -867,7 +1014,7 @@ function OrderDetailsModalBody({
                               onClick={() =>
                                 setReturnQuantities((prev) => ({
                                   ...prev,
-                                  [item.product_id]: Math.min(
+                                  [item.line_key]: Math.min(
                                     item.remaining,
                                     qty + 1
                                   ),

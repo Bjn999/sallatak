@@ -44,9 +44,11 @@ import { getErrorMessage } from "@/lib/utils";
 type OrderStatus = "new" | "processing" | "completed" | "cancelled";
 
 interface TrackedOrderItem {
+  line_key?: string;
   product_id?: string;
   id?: string;
   name: string;
+  options_label?: string | null;
   price: number;
   currency?: string;
   quantity: number;
@@ -791,6 +793,11 @@ function OrderTrackingModalBody({
                             <p className="truncate font-bold text-slate-800">
                               {item.name}
                             </p>
+                            {item.options_label && (
+                              <p className="truncate text-[10px] font-bold text-slate-500">
+                                {item.options_label}
+                              </p>
+                            )}
                             <p className="text-[11px] text-slate-400">
                               {formatPrice(item.price, itemCurr)} ×{" "}
                               {item.quantity}

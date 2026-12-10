@@ -22,6 +22,7 @@ import { getStoreTheme } from "@/lib/store-theme";
 
 export interface ReceiptLineItem {
   name: string;
+  optionsLabel?: string | null;
   quantity: number;
   price: number;
   currency: string;
@@ -368,8 +369,11 @@ async function generateReceiptPngBlob(
     ctx.textAlign = "right";
     ctx.fillStyle = "#0f172a";
     ctx.font = `700 15px ${fontFamily}`;
+    const displayName = item.optionsLabel
+      ? `${item.name} (${item.optionsLabel})`
+      : item.name;
     ctx.fillText(
-      truncateText(ctx, item.name, innerW - 290),
+      truncateText(ctx, displayName, innerW - 290),
       innerRight - 16,
       y + 21
     );
@@ -646,6 +650,11 @@ export function OrderReceiptModal({
                     <p className="truncate font-bold text-slate-800">
                       {item.name}
                     </p>
+                    {item.optionsLabel && (
+                      <p className="mt-0.5 truncate text-[10px] font-bold text-slate-500">
+                        {item.optionsLabel}
+                      </p>
+                    )}
                     <p className="mt-0.5 text-[11px] text-slate-400">
                       {item.quantity} × {formatPrice(item.price, item.currency)}
                     </p>

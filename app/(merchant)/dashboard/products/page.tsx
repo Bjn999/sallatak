@@ -43,6 +43,7 @@ import {
   normalizeProductImages,
   PRODUCT_IMAGES_BUCKET,
 } from "@/lib/upload";
+import { normalizeProductOptions } from "@/lib/product-options";
 import { getErrorMessage } from "@/lib/utils";
 
 type RawProductRow = {
@@ -53,6 +54,7 @@ type RawProductRow = {
   currency?: string | null;
   stock: number | null;
   category_id?: string | null;
+  options?: unknown;
   description: string | null;
   image_url: string | null;
   images?: string[] | null;
@@ -70,7 +72,7 @@ async function queryStoreInventory(storeId: string) {
     supabase
       .from("products")
       .select(
-        "id, product_code, name, price, currency, stock, category_id, description, image_url, images, created_at"
+        "id, product_code, name, price, currency, stock, category_id, options, description, image_url, images, created_at"
       )
       .eq("store_id", storeId)
       .order("created_at", { ascending: false }),
@@ -100,6 +102,7 @@ async function queryStoreInventory(storeId: string) {
       currency: resolveProductCurrency("UNSPECIFIED", p.currency),
       stock: Number(p.stock ?? 0),
       category_id: p.category_id ?? null,
+      options: normalizeProductOptions(p.options),
       description: p.description || "",
       image_url: normalizedImages[0] || "",
       images: normalizedImages,
@@ -354,6 +357,7 @@ export default function ProductsPage() {
             currency: effectiveCurrency,
             stock: data.stock,
             category_id: data.category_id || null,
+            options: data.options,
             description: data.description.trim() || null,
             image_url: primaryImageUrl,
             images: cleanImages,
@@ -394,6 +398,7 @@ export default function ProductsPage() {
             currency: effectiveCurrency,
             stock: data.stock,
             category_id: data.category_id || null,
+            options: data.options,
             description: data.description.trim() || null,
             image_url: primaryImageUrl,
             images: cleanImages,
@@ -744,6 +749,11 @@ export default function ProductsPage() {
                             {categoryNameMap[p.category_id]}
                           </span>
                         )}
+                        {p.options.length > 0 && (
+                          <span className="truncate rounded-full bg-violet-50 border border-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                            {p.options.map((g) => g.name).join(" · ")}
+                          </span>
+                        )}
                       </div>
                       <h2 className="truncate font-black text-slate-900">
                         {p.name}
@@ -835,6 +845,8 @@ export default function ProductsPage() {
           storeId={store.id}
           categories={categories}
           maxCategories={store.maxCategories}
+          maxOptionGroups={store.maxOptionGroups}
+          maxOptionValues={store.maxOptionValues}
           planCode={store.planCode}
           onQuickCreateCategory={handleQuickCreateCategory}
           isLoading={saving}

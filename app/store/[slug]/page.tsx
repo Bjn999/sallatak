@@ -69,6 +69,16 @@ import {
 } from "@/lib/phone";
 import { normalizeProductImages } from "@/lib/upload";
 import {
+  buildOrderLineKey,
+  computeOptionUnitPrice,
+  formatSelectedOptionsLabel,
+  getMinProductPrice,
+  hasAvailableOptionCombination,
+  hasOptionPriceVariation,
+  normalizeProductOptions,
+  type SelectedOptionsMap,
+} from "@/lib/product-options";
+import {
   formatAnnouncementCountdown,
   getAnnouncementState,
   isStoreFeaturedActive,
@@ -160,6 +170,14 @@ const CATEGORY_ALL = "all";
 const CATEGORY_BESTSELLERS = "__bestsellers__";
 const CATEGORY_OTHER = "__other__";
 
+type CartLineEntry = {
+  lineKey: string;
+  productId: string;
+  selectedOptions: SelectedOptionsMap;
+  optionsLabel: string;
+  quantity: number;
+};
+
 export default function PublicStorePage() {
   const { slug } = useParams<{ slug: string }>();
   const toast = useToast();
@@ -168,7 +186,7 @@ export default function PublicStorePage() {
   const [countries, setCountries] =
     useState<CountryPhoneOption[]>(FALLBACK_COUNTRIES);
   const [products, setProducts] = useState<StorefrontProduct[]>([]);
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const [cart, setCart] = useState<Record<string, CartLineEntry>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
@@ -313,6 +331,7 @@ export default function PublicStorePage() {
             description?: string | null;
             image_url?: string | null;
             images?: string[] | null;
+            options?: unknown;
             category_id?: string | null;
             category_name?: string | null;
             category_sort_order?: number | null;
@@ -341,6 +360,7 @@ export default function PublicStorePage() {
                 description: p.description ?? null,
                 image_url: normalizedImages[0] ?? null,
                 images: normalizedImages,
+                options: normalizeProductOptions(p.options),
                 category_id: p.category_id ?? null,
                 category_name: p.category_name ?? null,
                 category_sort_order:
@@ -396,32 +416,83 @@ export default function PublicStorePage() {
     return () => window.clearInterval(intervalId);
   }, [store]);
 
-  const changeQty = (product: StorefrontProduct, delta: number) => {
-    if (product.stock <= 0 && delta > 0) return;
+  const changeQty = (
+    product: StorefrontProduct,
+    delta: number,
+    selectedOptions?: SelectedOptionsMap
+  ) => {
+    const productOptions = product.options || [];
+    const optionsAvailable = hasAvailableOptionCombination(productOptions);
+    if ((product.stock <= 0 || !optionsAvailable) && delta > 0) return;
+
+    const cleanSelected: SelectedOptionsMap = selectedOptions
+      ? { ...selectedOptions }
+      : {};
+    const lineKey = buildOrderLineKey(product.id, cleanSelected);
+    const optionsLabel = formatSelectedOptionsLabel(
+      cleanSelected,
+      productOptions
+    );
+
     setCart((prev) => {
-      const current = prev[product.id] || 0;
+      const current = prev[lineKey]?.quantity || 0;
       const next = Math.max(0, current + delta);
       if (next === 0) {
         const copy = { ...prev };
-        delete copy[product.id];
+        delete copy[lineKey];
         return copy;
       }
-      return { ...prev, [product.id]: next };
+      return {
+        ...prev,
+        [lineKey]: {
+          lineKey,
+          productId: product.id,
+          selectedOptions: cleanSelected,
+          optionsLabel,
+          quantity: next,
+        },
+      };
+    });
+  };
+
+  const changeCartLineQty = (lineKey: string, delta: number) => {
+    setCart((prev) => {
+      const entry = prev[lineKey];
+      if (!entry) return prev;
+      const next = Math.max(0, entry.quantity + delta);
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[lineKey];
+        return copy;
+      }
+      return {
+        ...prev,
+        [lineKey]: { ...entry, quantity: next },
+      };
     });
   };
 
   const handleQuickViewAdd = (
     product: StorefrontProduct,
-    qtyToAdd: number
+    qtyToAdd: number,
+    selectedOptions?: SelectedOptionsMap
   ) => {
-    changeQty(product, qtyToAdd);
-    toast.success(`تمت إضافة "${product.name}" إلى السلة.`);
+    changeQty(product, qtyToAdd, selectedOptions);
+    const optLabel = formatSelectedOptionsLabel(
+      selectedOptions,
+      product.options
+    );
+    toast.success(
+      optLabel
+        ? `تمت إضافة "${product.name}" (${optLabel}) إلى السلة.`
+        : `تمت إضافة "${product.name}" إلى السلة.`
+    );
   };
 
-  const removeFromCart = (productId: string) => {
+  const removeFromCart = (lineKey: string) => {
     setCart((prev) => {
       const copy = { ...prev };
-      delete copy[productId];
+      delete copy[lineKey];
       return copy;
     });
   };
@@ -604,35 +675,67 @@ export default function PublicStorePage() {
     }).length;
   }, [products, searchQuery, activeCategory, availability, displayedProducts.length]);
 
-  const cartCount = useMemo(
-    () => Object.values(cart).reduce((sum, qty) => sum + qty, 0),
-    [cart]
-  );
+  const productById = useMemo(() => {
+    const map = new Map<string, StorefrontProduct>();
+    for (const p of products) map.set(p.id, p);
+    return map;
+  }, [products]);
 
-  const cartItems = useMemo(
-    () => products.filter((p) => (cart[p.id] || 0) > 0),
-    [products, cart]
+  const cartLines = useMemo(() => {
+    const lines: Array<{
+      entry: CartLineEntry;
+      product: StorefrontProduct;
+      unitPrice: number;
+    }> = [];
+    for (const entry of Object.values(cart)) {
+      if (entry.quantity <= 0) continue;
+      const product = productById.get(entry.productId);
+      if (!product) continue;
+      const unitPrice = computeOptionUnitPrice(
+        product.price,
+        product.options,
+        entry.selectedOptions
+      );
+      lines.push({ entry, product, unitPrice });
+    }
+    return lines;
+  }, [cart, productById]);
+
+  const cartQtyByProductId = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const line of cartLines) {
+      map[line.product.id] = (map[line.product.id] || 0) + line.entry.quantity;
+    }
+    return map;
+  }, [cartLines]);
+
+  const cartCount = useMemo(
+    () => cartLines.reduce((sum, line) => sum + line.entry.quantity, 0),
+    [cartLines]
   );
 
   const cartTotalsFormatted = useMemo(() => {
-    const selectedItems = cartItems.map((p) => ({
-      price: p.price,
-      quantity: cart[p.id],
-      currency: p.currency,
+    const selectedItems = cartLines.map((line) => ({
+      price: line.unitPrice,
+      quantity: line.entry.quantity,
+      currency: line.product.currency,
     }));
     const grouped = groupTotalsByCurrency(
       selectedItems,
       store?.currency || "YER"
     );
     return formatCurrencyTotals(grouped, store?.currency || "YER");
-  }, [cart, cartItems, store?.currency]);
+  }, [cartLines, store?.currency]);
 
   async function handleCheckoutSubmit(customerData: CheckoutCustomerData) {
     if (!store) return;
 
-    const payloadItems = cartItems.map((p) => ({
-      product_id: p.id,
-      quantity: cart[p.id],
+    const payloadItems = cartLines.map((line) => ({
+      product_id: line.product.id,
+      quantity: line.entry.quantity,
+      ...(Object.keys(line.entry.selectedOptions).length > 0
+        ? { selected_options: line.entry.selectedOptions }
+        : {}),
     }));
 
     if (payloadItems.length === 0) {
@@ -670,6 +773,7 @@ export default function PublicStorePage() {
 
       const verifiedItems: Array<{
         name: string;
+        options_label?: string | null;
         quantity: number;
         price: number;
         currency?: string;
@@ -698,6 +802,7 @@ export default function PublicStorePage() {
             : unitPrice * qty;
         return {
           name: item.name,
+          optionsLabel: item.options_label ?? null,
           quantity: qty,
           price: unitPrice,
           currency: itemCurr,
@@ -1444,9 +1549,16 @@ export default function PublicStorePage() {
         <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
           {displayedProducts.length > 0 ? (
             displayedProducts.map((p) => {
-              const isOutOfStock = p.stock <= 0;
-              const isLowStock = p.stock > 0 && p.stock <= 5;
-              const inCart = cart[p.id] || 0;
+              const hasOptions = p.options.length > 0;
+              const optionsAvailable = hasAvailableOptionCombination(p.options);
+              const isOutOfStock = p.stock <= 0 || !optionsAvailable;
+              const isLowStock = !isOutOfStock && p.stock > 0 && p.stock <= 5;
+              const inCart = cartQtyByProductId[p.id] || 0;
+              const minDisplayPrice = hasOptions
+                ? getMinProductPrice(p.price, p.options)
+                : p.price;
+              const variesByOption =
+                hasOptions && hasOptionPriceVariation(p.options);
               const activePhotoIdx =
                 p.images.length > 0
                   ? (cardImageIdx[p.id] || 0) % p.images.length
@@ -1606,14 +1718,23 @@ export default function PublicStorePage() {
                         {p.name}
                       </button>
                       <p className="mt-1 line-clamp-2 min-h-[2rem] text-[11px] leading-4 text-slate-500 sm:text-xs sm:leading-5">
-                        {p.description || "اضغط لعرض التفاصيل والطلب السريع"}
+                        {p.description?.trim()
+                          ? p.description.trim()
+                          : hasOptions
+                          ? `متوفر بخيارات: ${p.options.map((g) => g.name).join(" · ")}`
+                          : ""}
                       </p>
                     </div>
 
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                       <div className="min-w-0">
+                        {variesByOption && (
+                          <span className="block text-[10px] font-bold text-slate-400 leading-none mb-0.5">
+                            يبدأ من
+                          </span>
+                        )}
                         <b className={`block truncate text-sm font-black sm:text-base ${theme.priceText}`}>
-                          {formatPrice(p.price, p.currency)}
+                          {formatPrice(minDisplayPrice, p.currency)}
                         </b>
                       </div>
 
@@ -1621,6 +1742,19 @@ export default function PublicStorePage() {
                         <span className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-[11px] font-bold text-slate-400">
                           غير متوفر
                         </span>
+                      ) : hasOptions ? (
+                        <button
+                          type="button"
+                          onClick={() => setQuickViewProduct(p)}
+                          className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-black shadow-xs active:scale-95 transition cursor-pointer sm:px-3 sm:text-xs ${theme.primaryBtn}`}
+                        >
+                          <span>اختر الخيارات</span>
+                          {inCart > 0 && (
+                            <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-black">
+                              {inCart}
+                            </span>
+                          )}
+                        </button>
                       ) : inCart > 0 ? (
                         <div className={`flex items-center gap-1.5 rounded-xl border p-1 ${theme.cartQtyBg}`}>
                           <button
@@ -1906,11 +2040,11 @@ export default function PublicStorePage() {
             ) : (
               <>
                 <div className="flex-1 space-y-3 overflow-y-auto p-5">
-                  {cartItems.map((p) => {
-                    const qty = cart[p.id];
+                  {cartLines.map(({ entry, product: p, unitPrice }) => {
+                    const qty = entry.quantity;
                     return (
                       <div
-                        key={p.id}
+                        key={entry.lineKey}
                         className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50/50 p-3"
                       >
                         <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-white ring-1 ring-slate-200/70">
@@ -1932,18 +2066,23 @@ export default function PublicStorePage() {
                           <b className="block truncate text-sm text-slate-900">
                             {p.name}
                           </b>
+                          {entry.optionsLabel && (
+                            <p className="mt-0.5 truncate text-[11px] font-bold text-slate-500">
+                              {entry.optionsLabel}
+                            </p>
+                          )}
                           <p className={`mt-0.5 text-xs font-bold ${theme.priceText}`}>
-                            {formatPrice(p.price * qty, p.currency)}
+                            {formatPrice(unitPrice * qty, p.currency)}
                           </p>
                           <p className="text-[10px] text-slate-400">
-                            {formatPrice(p.price, p.currency)} للقطعة
+                            {formatPrice(unitPrice, p.currency)} للقطعة
                           </p>
                         </div>
 
                         <div className="flex flex-col items-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => removeFromCart(p.id)}
+                            onClick={() => removeFromCart(entry.lineKey)}
                             className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-500 cursor-pointer"
                             title="إزالة من السلة"
                           >
@@ -1952,7 +2091,9 @@ export default function PublicStorePage() {
                           <div className="flex items-center gap-1.5 rounded-xl bg-white p-1 ring-1 ring-slate-200/80">
                             <button
                               type="button"
-                              onClick={() => changeQty(p, -1)}
+                              onClick={() =>
+                                changeCartLineQty(entry.lineKey, -1)
+                              }
                               className="grid h-6 w-6 place-items-center rounded-lg hover:bg-slate-100 cursor-pointer"
                             >
                               <Minus size={13} />
@@ -1960,7 +2101,9 @@ export default function PublicStorePage() {
                             <b className="min-w-4 text-center text-xs">{qty}</b>
                             <button
                               type="button"
-                              onClick={() => changeQty(p, 1)}
+                              onClick={() =>
+                                changeCartLineQty(entry.lineKey, 1)
+                              }
                               className={`grid h-6 w-6 place-items-center rounded-lg cursor-pointer transition ${theme.primaryBtn}`}
                             >
                               <Plus size={13} />
@@ -2009,7 +2152,9 @@ export default function PublicStorePage() {
         isBestSeller={
           quickViewProduct ? topBestSellerIds.has(quickViewProduct.id) : false
         }
-        inCartQty={quickViewProduct ? cart[quickViewProduct.id] || 0 : 0}
+        inCartQty={
+          quickViewProduct ? cartQtyByProductId[quickViewProduct.id] || 0 : 0
+        }
         initialImageIndex={
           quickViewProduct ? cardImageIdx[quickViewProduct.id] || 0 : 0
         }

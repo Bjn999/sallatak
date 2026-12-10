@@ -17,11 +17,17 @@ import {
   X,
 } from "lucide-react";
 import type { ProductCategoryItem } from "@/components/products/ProductCategoriesModal";
+import { ProductOptionsEditor } from "@/components/products/ProductOptionsEditor";
 import {
   DEFAULT_CURRENCY,
+  getCurrencySymbol,
   PRODUCT_CURRENCIES,
   type ProductCurrencyCode,
 } from "@/lib/currency";
+import {
+  normalizeProductOptions,
+  type ProductOptionGroup,
+} from "@/lib/product-options";
 import { createClient } from "@/lib/supabase/client";
 import {
   extractStoragePathFromPublicUrl,
@@ -86,6 +92,7 @@ export interface ProductFormData {
   currency: ProductCurrencyCode;
   stock: number;
   category_id: string | null;
+  options: ProductOptionGroup[];
   description: string;
   image_url: string;
   images: string[];
@@ -101,6 +108,8 @@ interface ProductFormModalProps {
   storeId: string;
   categories?: ProductCategoryItem[];
   maxCategories?: number;
+  maxOptionGroups?: number;
+  maxOptionValues?: number;
   planCode?: string;
   onQuickCreateCategory?: (name: string) => Promise<ProductCategoryItem | null>;
   isLoading?: boolean;
@@ -119,6 +128,8 @@ function ProductFormBody({
   storeId,
   categories = [],
   maxCategories = 3,
+  maxOptionGroups = 1,
+  maxOptionValues = 8,
   planCode = "free",
   onQuickCreateCategory,
   isLoading = false,
@@ -147,6 +158,9 @@ function ProductFormBody({
   const [quickCatError, setQuickCatError] = useState("");
   const [description, setDescription] = useState(
     () => initialData?.description || ""
+  );
+  const [options, setOptions] = useState<ProductOptionGroup[]>(() =>
+    normalizeProductOptions(initialData?.options)
   );
   const [images, setImages] = useState<string[]>(() =>
     normalizeProductImages(initialData?.images, initialData?.image_url)
@@ -368,6 +382,34 @@ function ProductFormBody({
 
     const cleanImages = normalizeProductImages(images);
 
+    // التحقق من صحة مجموعات الخيارات إن وُجدت
+    const sanitizedOptions: ProductOptionGroup[] = [];
+    const seenGroups = new Set<string>();
+    for (const g of options) {
+      const gName = g.name.trim();
+      if (!gName) {
+        setLocalError("يرجى إدخال اسم لكل مجموعة خيارات أو حذف المجموعة الفارغة.");
+        return;
+      }
+      if (seenGroups.has(gName.toLowerCase())) {
+        setLocalError(`لا يمكن تكرار اسم مجموعة الخيارات "${gName}".`);
+        return;
+      }
+      seenGroups.add(gName.toLowerCase());
+      if (g.values.length === 0) {
+        setLocalError(`يرجى إضافة قيمة واحدة على الأقل داخل خيار "${gName}".`);
+        return;
+      }
+      sanitizedOptions.push({
+        name: gName,
+        values: g.values.map((v) => ({
+          label: v.label.trim(),
+          price_delta: Math.max(0, Math.round(Number(v.price_delta || 0) * 100) / 100),
+          available: Boolean(v.available),
+        })),
+      });
+    }
+
     onSubmit({
       id: initialData?.id || "",
       product_code: initialData?.product_code,
@@ -376,6 +418,7 @@ function ProductFormBody({
       currency: allowCurrencySelect ? currency : defaultCurrency,
       stock: parsedStock,
       category_id: categoryId || null,
+      options: sanitizedOptions,
       description: cleanDescription,
       image_url: cleanImages[0] || "",
       images: cleanImages,
@@ -961,6 +1004,21 @@ function ProductFormBody({
                 )}
               </div>
             </div>
+
+            {/* خيارات المنتج الاختيارية (مقاسات / ألوان / أحجام عبوات) */}
+            <ProductOptionsEditor
+              options={options}
+              onChange={setOptions}
+              maxGroups={maxOptionGroups}
+              maxValuesPerGroup={maxOptionValues}
+              planCode={planCode}
+              currencySymbol={
+                allowCurrencySelect
+                  ? getCurrencySymbol(currency)
+                  : currencySymbol
+              }
+              readOnly={readOnly}
+            />
           </div>
 
           {/* الشريط السفلي الثابت */}
