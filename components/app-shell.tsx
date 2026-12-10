@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   Ban,
   BarChart3,
-  Bell,
   Check,
   ClipboardList,
   Copy,
@@ -17,8 +16,6 @@ import {
   Package,
   Settings,
   Users,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { useToast } from "@/components/ui/toast";
@@ -26,6 +23,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useMerchantStore } from "@/components/dashboard/store-context";
 import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 import { usePwaInstall } from "@/components/pwa/PwaProvider";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 
 const navigation = [
   ["/dashboard", "الرئيسية", BarChart3],
@@ -44,8 +42,7 @@ export function AppShell({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { user, store, newOrdersCount, soundEnabled, toggleSound } =
-    useMerchantStore();
+  const { user, store, newOrdersCount, refreshStore } = useMerchantStore();
   const { canInstall, promptInstall } = usePwaInstall();
   const [copied, setCopied] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
@@ -79,41 +76,18 @@ export function AppShell({
         </Link>
 
         <div className="flex items-center gap-2 sm:gap-3 text-sm font-bold text-slate-600">
-          <Link
-            href="/dashboard/orders"
-            className="relative grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-emerald-700 transition"
-            title={
-              newOrdersCount > 0
-                ? `لديك ${newOrdersCount} طلبات جديدة`
-                : "الطلبات الجديدة"
-            }
-            aria-label="الطلبات الجديدة"
-          >
-            <Bell size={16} />
-            {newOrdersCount > 0 && (
-              <span className="absolute -top-1 -left-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white shadow-xs">
-                {newOrdersCount > 99 ? "99+" : newOrdersCount}
-              </span>
-            )}
-          </Link>
-
-          <button
-            type="button"
-            onClick={toggleSound}
-            className={`hidden h-9 w-9 place-items-center rounded-xl border transition sm:grid cursor-pointer ${
-              soundEnabled
-                ? "border-slate-200 bg-white text-emerald-600 hover:bg-emerald-50"
-                : "border-slate-200 bg-slate-50 text-slate-400 hover:bg-slate-100"
-            }`}
-            title={
-              soundEnabled
-                ? "صوت تنبيه الطلبات الجديدة: مفعّل (اضغط للكتم)"
-                : "صوت تنبيه الطلبات الجديدة: مكتوم (اضغط للتفعيل)"
-            }
-            aria-label="تبديل صوت تنبيه الطلبات"
-          >
-            {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-          </button>
+          <NotificationBell
+            userId={user.id}
+            variant="merchant"
+            onNewNotification={(n) => {
+              if (
+                n.type === "deposit_approved" ||
+                n.type === "deposit_rejected"
+              ) {
+                void refreshStore();
+              }
+            }}
+          />
 
           {canInstall && (
             <button

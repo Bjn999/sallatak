@@ -12,6 +12,7 @@ import { PromoExplainerPlayer } from "@/components/landing/PromoExplainerPlayer"
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getStoreTheme } from "@/lib/store-theme";
+import { triggerPushNotification } from "@/lib/push-client";
 import { getErrorMessage } from "@/lib/utils";
 import {
   ArrowLeft,
@@ -228,7 +229,7 @@ function Landing({
     setContactLoading(true);
     try {
       const db = createClient();
-      const { error } = await db.rpc("submit_contact_message", {
+      const { data: msgResult, error } = await db.rpc("submit_contact_message", {
         p_name: contactName.trim(),
         p_email: contactEmail.trim() || null,
         p_phone: contactPhone.trim() || null,
@@ -237,6 +238,13 @@ function Landing({
       });
 
       if (error) throw error;
+
+      if (msgResult && typeof msgResult === "object" && "id" in msgResult && msgResult.id) {
+        triggerPushNotification({
+          event: "new_contact_message",
+          messageId: String(msgResult.id),
+        });
+      }
 
       setContactSuccess(true);
       toast.success("تم إرسال رسالتك بنجاح.");

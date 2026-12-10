@@ -21,6 +21,7 @@ import {
   MAX_UPLOAD_BYTES,
   prepareDepositReceiptFile,
 } from "@/lib/upload";
+import { triggerPushNotification } from "@/lib/push-client";
 import { getErrorMessage } from "@/lib/utils";
 
 export interface SubmittedDeposit {
@@ -386,6 +387,12 @@ function UnifiedDepositModalBody({
       }
 
       setSubmitted(true);
+      if (created?.id) {
+        triggerPushNotification({
+          event: "new_deposit",
+          depositId: String(created.id),
+        });
+      }
       if (created && onSuccess) {
         onSuccess(created as SubmittedDeposit);
       }

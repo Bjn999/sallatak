@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import { triggerPushNotification } from "@/lib/push-client";
 import { getErrorMessage } from "@/lib/utils";
 
 export type AdminDepositItem = {
@@ -131,6 +132,11 @@ function DepositReviewModalBody({
 
       if (rpcError) throw rpcError;
 
+      triggerPushNotification({
+        event: "deposit_reviewed",
+        depositId: deposit.id,
+      });
+
       onActionSuccess(
         deposit.request_type === "plan_upgrade"
           ? `تم اعتماد السند وتفعيل الباقة السنوية لمتجر "${deposit.store_name}" بنجاح.`
@@ -165,6 +171,11 @@ function DepositReviewModalBody({
       });
 
       if (rpcError) throw rpcError;
+
+      triggerPushNotification({
+        event: "deposit_reviewed",
+        depositId: deposit.id,
+      });
 
       onActionSuccess(`تم رفض طلب الإيداع لمتجر "${deposit.store_name}".`);
     } catch (err: unknown) {

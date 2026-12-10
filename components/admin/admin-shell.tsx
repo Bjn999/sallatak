@@ -22,6 +22,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { useAdmin } from "@/components/admin/admin-context";
 import { BrandLogo } from "@/components/brand-logo";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 
 const primaryNavigation = [
   {
@@ -94,7 +95,7 @@ export function AdminShell({
   active: string;
 }) {
   const router = useRouter();
-  const { admin, badges } = useAdmin();
+  const { admin, badges, refreshBadges } = useAdmin();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const initials = (admin.fullName || admin.email || "م")
@@ -207,6 +208,14 @@ export function AdminShell({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 text-xs font-bold">
+          <NotificationBell
+            userId={admin.id}
+            variant="admin"
+            onNewNotification={() => {
+              void refreshBadges();
+            }}
+          />
+
           <Link
             href="/"
             target="_blank"

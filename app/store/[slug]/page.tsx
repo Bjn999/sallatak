@@ -88,6 +88,7 @@ import {
   normalizeSocialUrl,
 } from "@/lib/store-utils";
 import { getStoreTheme } from "@/lib/store-theme";
+import { triggerPushNotification } from "@/lib/push-client";
 import { getErrorMessage } from "@/lib/utils";
 
 function InstagramIcon({ size = 16 }: { size?: number }) {
@@ -822,6 +823,13 @@ export default function PublicStorePage() {
 
       if (error) {
         throw new Error(error.message || "تعذر إتمام الطلب، حاول مرة أخرى.");
+      }
+
+      if (orderResult?.order_id) {
+        triggerPushNotification({
+          event: "new_order",
+          orderId: String(orderResult.order_id),
+        });
       }
 
       saveCustomerToCache(
