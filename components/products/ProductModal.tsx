@@ -11,6 +11,7 @@ import {
   Loader2,
   Lock,
   Package,
+  Percent,
   Plus,
   Star,
   Trash2,
@@ -20,6 +21,7 @@ import type { ProductCategoryItem } from "@/components/products/ProductCategorie
 import { ProductOptionsEditor } from "@/components/products/ProductOptionsEditor";
 import {
   DEFAULT_CURRENCY,
+  formatPrice,
   getCurrencySymbol,
   PRODUCT_CURRENCIES,
   type ProductCurrencyCode,
@@ -28,6 +30,7 @@ import {
   normalizeProductOptions,
   type ProductOptionGroup,
 } from "@/lib/product-options";
+import { computeProductDiscount } from "@/lib/store-utils";
 import { createClient } from "@/lib/supabase/client";
 import {
   extractStoragePathFromPublicUrl,
@@ -89,6 +92,7 @@ export interface ProductFormData {
   product_code?: string;
   name: string;
   price: number;
+  compare_at_price: number | null;
   currency: ProductCurrencyCode;
   stock: number;
   category_id: string | null;
@@ -110,8 +114,10 @@ interface ProductFormModalProps {
   maxCategories?: number;
   maxOptionGroups?: number;
   maxOptionValues?: number;
+  allowsDiscounts?: boolean;
   planCode?: string;
   onQuickCreateCategory?: (name: string) => Promise<ProductCategoryItem | null>;
+  onRequestUpgrade?: () => void;
   isLoading?: boolean;
   readOnly?: boolean;
   currencySymbol?: string;
@@ -130,8 +136,10 @@ function ProductFormBody({
   maxCategories = 3,
   maxOptionGroups = 1,
   maxOptionValues = 8,
+  allowsDiscounts = false,
   planCode = "free",
   onQuickCreateCategory,
+  onRequestUpgrade,
   isLoading = false,
   readOnly = false,
   currencySymbol = "ر.ي",
@@ -142,6 +150,12 @@ function ProductFormBody({
   const [name, setName] = useState(() => initialData?.name || "");
   const [priceStr, setPriceStr] = useState(() =>
     initialData ? String(initialData.price ?? "") : ""
+  );
+  const [compareAtPriceStr, setCompareAtPriceStr] = useState(() =>
+    initialData?.compare_at_price !== null &&
+    initialData?.compare_at_price !== undefined
+      ? String(initialData.compare_at_price)
+      : ""
   );
   const [currency, setCurrency] = useState<ProductCurrencyCode>(
     () => initialData?.currency || defaultCurrency
@@ -369,6 +383,28 @@ function ProductFormBody({
       return;
     }
 
+    let parsedCompareAt: number | null = null;
+    if (allowsDiscounts && compareAtPriceStr.trim() !== "") {
+      const numCompare = Number(compareAtPriceStr);
+      if (
+        !Number.isFinite(numCompare) ||
+        numCompare <= 0 ||
+        numCompare > PRODUCT_PRICE_MAX
+      ) {
+        setLocalError(
+          "السعر قبل الخصم يجب أن يكون رقماً صحيحاً ولا يتجاوز 99,999,999."
+        );
+        return;
+      }
+      if (numCompare <= parsedPrice) {
+        setLocalError(
+          "السعر قبل الخصم يجب أن يكون أكبر من سعر البيع الحالي."
+        );
+        return;
+      }
+      parsedCompareAt = Math.round(numCompare * 100) / 100;
+    }
+
     const parsedStock =
       stockStr.trim() === "" ? NaN : Number.parseInt(stockStr, 10);
     if (
@@ -415,6 +451,7 @@ function ProductFormBody({
       product_code: initialData?.product_code,
       name: cleanName,
       price: Math.round(parsedPrice * 100) / 100,
+      compare_at_price: parsedCompareAt,
       currency: allowCurrencySelect ? currency : defaultCurrency,
       stock: parsedStock,
       category_id: categoryId || null,
@@ -470,6 +507,17 @@ function ProductFormBody({
   const activeImageUrl = images[activeImgIdx] || null;
   const descLen = description.length;
   const nameLen = name.length;
+  const activeCurrencyCode = allowCurrencySelect ? currency : defaultCurrency;
+  const liveDiscountMeta = computeProductDiscount(
+    priceStr.trim() === "" ? NaN : Number(priceStr),
+    compareAtPriceStr.trim() === "" ? null : Number(compareAtPriceStr)
+  );
+  const compareAtNotHigher =
+    compareAtPriceStr.trim() !== "" &&
+    priceStr.trim() !== "" &&
+    Number.isFinite(Number(compareAtPriceStr)) &&
+    Number.isFinite(Number(priceStr)) &&
+    Number(compareAtPriceStr) <= Number(priceStr);
 
   return (
     <div
@@ -723,6 +771,85 @@ function ProductFormBody({
                     />
                   </div>
                 </div>
+
+                {/* السعر قبل الخصم (حصري للباقة الاحترافية السنوية) */}
+                {allowsDiscounts ? (
+                  <div>
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-1.5 text-xs font-black text-slate-700">
+                        <Percent size={13} className="text-rose-500" />
+                        السعر قبل الخصم{" "}
+                        <span className="font-medium text-slate-400">
+                          (اختياري)
+                        </span>
+                      </label>
+                      {liveDiscountMeta.hasDiscount && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-black text-rose-700">
+                          خصم {liveDiscountMeta.discountPercent}% · توفير{" "}
+                          {formatPrice(
+                            liveDiscountMeta.savingsAmount,
+                            activeCurrencyCode
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        disabled={readOnly}
+                        value={compareAtPriceStr}
+                        onChange={(e) =>
+                          setCompareAtPriceStr(
+                            sanitizePriceInput(e.target.value)
+                          )
+                        }
+                        className={`h-11 w-full rounded-xl border bg-white pl-3.5 pr-9 text-left font-mono text-sm font-bold text-slate-900 outline-none focus:ring-2 disabled:bg-slate-50 disabled:text-slate-500 transition ${
+                          compareAtNotHigher
+                            ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/15"
+                            : "border-slate-200 focus:border-emerald-500 focus:ring-emerald-500/15"
+                        }`}
+                        placeholder="اتركه فارغاً إذا لم يوجد خصم"
+                      />
+                      {compareAtPriceStr && !readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => setCompareAtPriceStr("")}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                          title="إزالة الخصم"
+                          aria-label="إزالة الخصم"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                    {compareAtNotHigher && (
+                      <p className="mt-1 text-[11px] font-bold text-rose-600">
+                        يجب أن يكون السعر قبل الخصم أكبر من سعر البيع الحالي.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2.5 text-xs">
+                    <span className="flex items-center gap-1.5 font-bold text-amber-900">
+                      <Lock size={13} className="shrink-0 text-amber-600" />
+                      الخصومات والسعر قبل التخفيض (الباقة الاحترافية)
+                    </span>
+                    {onRequestUpgrade && !readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleCancelClose();
+                          onRequestUpgrade();
+                        }}
+                        className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-black text-white hover:bg-amber-700 transition cursor-pointer"
+                      >
+                        ترقية الآن
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* وصف المنتج */}
                 <div>

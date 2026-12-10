@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Minus,
   Package,
+  Percent,
   Plus,
   ShoppingBag,
   Sparkles,
@@ -30,6 +31,7 @@ import {
   type SelectedOptionsMap,
 } from "@/lib/product-options";
 import { getStoreTheme } from "@/lib/store-theme";
+import { computeProductDiscount } from "@/lib/store-utils";
 import { normalizeProductImages } from "@/lib/upload";
 
 export type StorefrontProduct = {
@@ -37,6 +39,7 @@ export type StorefrontProduct = {
   product_code: string;
   name: string;
   price: number;
+  compare_at_price: number | null;
   currency: ProductCurrencyCode;
   stock: number;
   description: string | null;
@@ -179,6 +182,16 @@ function ProductQuickViewBody({
     productOptions,
     selectedOptions
   );
+  const optionDelta = Math.max(0, effectiveUnitPrice - product.price);
+  const effectiveCompareAtPrice =
+    product.compare_at_price !== null &&
+    product.compare_at_price > product.price
+      ? Math.round((product.compare_at_price + optionDelta) * 100) / 100
+      : null;
+  const discountMeta = computeProductDiscount(
+    effectiveUnitPrice,
+    effectiveCompareAtPrice
+  );
   const chosenOptionsLabel = formatSelectedOptionsLabel(
     selectedOptions,
     productOptions
@@ -270,6 +283,11 @@ function ProductQuickViewBody({
 
               {/* الشارات فوق الصورة */}
               <div className="pointer-events-none absolute top-4 right-4 z-10 flex flex-wrap gap-1.5">
+                {discountMeta.hasDiscount && !isOutOfStock && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-black text-white shadow-sm">
+                    <Percent size={11} /> خصم {discountMeta.discountPercent}%
+                  </span>
+                )}
                 {isBestSeller && !isOutOfStock && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-orange-500 px-3 py-1 text-[11px] font-black text-white shadow-sm">
                     <Flame size={12} /> الأكثر مبيعاً
@@ -447,9 +465,27 @@ function ProductQuickViewBody({
                 )}
               </div>
 
-              <p className={`mt-3 text-xl font-black sm:text-2xl ${theme.priceText}`}>
-                {formatPrice(effectiveUnitPrice, product.currency)}
-              </p>
+              <div className="mt-3 flex flex-wrap items-baseline gap-2.5">
+                <p className={`text-xl font-black sm:text-2xl ${theme.priceText}`}>
+                  {formatPrice(effectiveUnitPrice, product.currency)}
+                </p>
+                {discountMeta.hasDiscount &&
+                  effectiveCompareAtPrice !== null && (
+                    <>
+                      <span className="text-sm font-bold text-slate-400 line-through">
+                        {formatPrice(effectiveCompareAtPrice, product.currency)}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[11px] font-black text-rose-700">
+                        وفّرت{" "}
+                        {formatPrice(
+                          discountMeta.savingsAmount,
+                          product.currency
+                        )}{" "}
+                        ({discountMeta.discountPercent}%)
+                      </span>
+                    </>
+                  )}
+              </div>
             </div>
 
             {/* منطقة الخيارات والوصف القابلة للتمرير */}

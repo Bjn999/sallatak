@@ -44,6 +44,7 @@ import {
   PRODUCT_IMAGES_BUCKET,
 } from "@/lib/upload";
 import { normalizeProductOptions } from "@/lib/product-options";
+import { computeProductDiscount } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 type RawProductRow = {
@@ -51,6 +52,7 @@ type RawProductRow = {
   product_code?: string | null;
   name: string;
   price: number | string | null;
+  compare_at_price?: number | string | null;
   currency?: string | null;
   stock: number | null;
   category_id?: string | null;
@@ -72,7 +74,7 @@ async function queryStoreInventory(storeId: string) {
     supabase
       .from("products")
       .select(
-        "id, product_code, name, price, currency, stock, category_id, options, description, image_url, images, created_at"
+        "id, product_code, name, price, compare_at_price, currency, stock, category_id, options, description, image_url, images, created_at"
       )
       .eq("store_id", storeId)
       .order("created_at", { ascending: false }),
@@ -99,6 +101,10 @@ async function queryStoreInventory(storeId: string) {
       product_code: p.product_code || "—",
       name: p.name,
       price: Number(p.price ?? 0),
+      compare_at_price:
+        p.compare_at_price !== null && p.compare_at_price !== undefined
+          ? Number(p.compare_at_price)
+          : null,
       currency: resolveProductCurrency("UNSPECIFIED", p.currency),
       stock: Number(p.stock ?? 0),
       category_id: p.category_id ?? null,
@@ -354,6 +360,9 @@ export default function ProductsPage() {
           .update({
             name: cleanName,
             price: data.price,
+            compare_at_price: store.allowsDiscounts
+              ? data.compare_at_price
+              : null,
             currency: effectiveCurrency,
             stock: data.stock,
             category_id: data.category_id || null,
@@ -395,6 +404,9 @@ export default function ProductsPage() {
             store_id: store.id,
             name: cleanName,
             price: data.price,
+            compare_at_price: store.allowsDiscounts
+              ? data.compare_at_price
+              : null,
             currency: effectiveCurrency,
             stock: data.stock,
             category_id: data.category_id || null,
@@ -758,12 +770,34 @@ export default function ProductsPage() {
                       <h2 className="truncate font-black text-slate-900">
                         {p.name}
                       </h2>
-                      <p className="mt-1 text-base font-black text-emerald-600">
-                        {formatPrice(
+                      {(() => {
+                        const effCurr = resolveProductCurrency(
+                          store.currency,
+                          p.currency
+                        );
+                        const discount = computeProductDiscount(
                           p.price,
-                          resolveProductCurrency(store.currency, p.currency)
-                        )}
-                      </p>
+                          p.compare_at_price
+                        );
+                        return (
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <p className="text-base font-black text-emerald-600">
+                              {formatPrice(p.price, effCurr)}
+                            </p>
+                            {discount.hasDiscount &&
+                              p.compare_at_price !== null && (
+                                <>
+                                  <span className="text-xs font-bold text-slate-400 line-through">
+                                    {formatPrice(p.compare_at_price, effCurr)}
+                                  </span>
+                                  <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-black text-rose-600">
+                                    خصم {discount.discountPercent}%
+                                  </span>
+                                </>
+                              )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -847,8 +881,10 @@ export default function ProductsPage() {
           maxCategories={store.maxCategories}
           maxOptionGroups={store.maxOptionGroups}
           maxOptionValues={store.maxOptionValues}
+          allowsDiscounts={store.allowsDiscounts}
           planCode={store.planCode}
           onQuickCreateCategory={handleQuickCreateCategory}
+          onRequestUpgrade={() => setIsUpgradeModalOpen(true)}
           isLoading={saving}
           readOnly={isReadOnlyModal}
           currencySymbol={getCurrencySymbol(store.currency)}

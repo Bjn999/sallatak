@@ -21,6 +21,7 @@ import {
   Minus,
   Package,
   PackageSearch,
+  Percent,
   Plus,
   Receipt,
   Search,
@@ -28,6 +29,7 @@ import {
   ShoppingBag,
   Sparkles,
   Store,
+  Tag,
   Timer,
   Trash2,
   Zap,
@@ -79,6 +81,7 @@ import {
   type SelectedOptionsMap,
 } from "@/lib/product-options";
 import {
+  computeProductDiscount,
   formatAnnouncementCountdown,
   getAnnouncementState,
   isStoreFeaturedActive,
@@ -168,6 +171,7 @@ type AvailabilityFilter = "all" | "in_stock";
 type SortOption = "newest" | "best_selling" | "price_asc" | "price_desc";
 const CATEGORY_ALL = "all";
 const CATEGORY_BESTSELLERS = "__bestsellers__";
+const CATEGORY_DEALS = "__deals__";
 const CATEGORY_OTHER = "__other__";
 
 type CartLineEntry = {
@@ -305,6 +309,8 @@ export default function PublicStorePage() {
             const cleanCat = catParam.trim();
             if (cleanCat === "bestsellers") {
               setSelectedCategory(CATEGORY_BESTSELLERS);
+            } else if (cleanCat === "deals") {
+              setSelectedCategory(CATEGORY_DEALS);
             } else if (cleanCat === "other") {
               setSelectedCategory(CATEGORY_OTHER);
             } else {
@@ -326,6 +332,7 @@ export default function PublicStorePage() {
             product_code?: string | null;
             name: string;
             price: number | string;
+            compare_at_price?: number | string | null;
             currency?: string | null;
             stock?: number | null;
             description?: string | null;
@@ -352,6 +359,11 @@ export default function PublicStorePage() {
                 product_code: p.product_code || "",
                 name: p.name,
                 price: Number(p.price),
+                compare_at_price:
+                  p.compare_at_price !== null &&
+                  p.compare_at_price !== undefined
+                    ? Number(p.compare_at_price)
+                    : null,
                 currency: resolveProductCurrency(
                   storeData.currency || "YER",
                   p.currency
@@ -572,13 +584,26 @@ export default function PublicStorePage() {
     [bestSellersList]
   );
 
-  const showCategoriesBar = storeCategories.length > 0 || bestSellersCount > 0;
+  // العروض والتخفيضات التلقائية (تظهر فقط عند وجود منتج واحد على الأقل عليه خصم)
+  const dealsCount = useMemo(
+    () =>
+      products.filter(
+        (p) => computeProductDiscount(p.price, p.compare_at_price).hasDiscount
+      ).length,
+    [products]
+  );
+
+  const showCategoriesBar =
+    storeCategories.length > 0 || bestSellersCount > 0 || dealsCount > 0;
 
   // التحقق من صلاحية القسم المختار (في حال فتح رابط قديم لقسم حُذف أو صار فارغاً)
   const activeCategory = useMemo(() => {
     if (selectedCategory === CATEGORY_ALL) return CATEGORY_ALL;
     if (selectedCategory === CATEGORY_BESTSELLERS) {
       return bestSellersCount > 0 ? CATEGORY_BESTSELLERS : CATEGORY_ALL;
+    }
+    if (selectedCategory === CATEGORY_DEALS) {
+      return dealsCount > 0 ? CATEGORY_DEALS : CATEGORY_ALL;
     }
     if (selectedCategory === CATEGORY_OTHER) {
       return storeCategories.length > 0 && uncategorizedCount > 0
@@ -588,7 +613,13 @@ export default function PublicStorePage() {
     return storeCategories.some((c) => c.id === selectedCategory)
       ? selectedCategory
       : CATEGORY_ALL;
-  }, [selectedCategory, bestSellersCount, storeCategories, uncategorizedCount]);
+  }, [
+    selectedCategory,
+    bestSellersCount,
+    dealsCount,
+    storeCategories,
+    uncategorizedCount,
+  ]);
 
   const handleSelectCategory = (nextCat: string, scrollIfBelow = false) => {
     setSelectedCategory(nextCat);
@@ -598,6 +629,8 @@ export default function PublicStorePage() {
         url.searchParams.delete("cat");
       } else if (nextCat === CATEGORY_BESTSELLERS) {
         url.searchParams.set("cat", "bestsellers");
+      } else if (nextCat === CATEGORY_DEALS) {
+        url.searchParams.set("cat", "deals");
       } else if (nextCat === CATEGORY_OTHER) {
         url.searchParams.set("cat", "other");
       } else {
@@ -620,6 +653,7 @@ export default function PublicStorePage() {
   const activeCategoryLabel = useMemo(() => {
     if (activeCategory === CATEGORY_ALL) return "تشكيلة المنتجات";
     if (activeCategory === CATEGORY_BESTSELLERS) return "الأكثر مبيعاً";
+    if (activeCategory === CATEGORY_DEALS) return "العروض والتخفيضات";
     if (activeCategory === CATEGORY_OTHER) return "أخرى";
     return (
       storeCategories.find((c) => c.id === activeCategory)?.name ||
@@ -632,6 +666,10 @@ export default function PublicStorePage() {
     const list = products.filter((p) => {
       if (activeCategory === CATEGORY_BESTSELLERS) {
         if (p.sold_count <= 0) return false;
+      } else if (activeCategory === CATEGORY_DEALS) {
+        if (!computeProductDiscount(p.price, p.compare_at_price).hasDiscount) {
+          return false;
+        }
       } else if (activeCategory === CATEGORY_OTHER) {
         if (p.category_id && p.category_name) return false;
       } else if (activeCategory !== CATEGORY_ALL) {
@@ -722,6 +760,31 @@ export default function PublicStorePage() {
     }));
     const grouped = groupTotalsByCurrency(
       selectedItems,
+      store?.currency || "YER"
+    );
+    return formatCurrencyTotals(grouped, store?.currency || "YER");
+  }, [cartLines, store?.currency]);
+
+  // إجمالي التوفير في السلة من المنتجات المخفضة
+  const cartSavingsFormatted = useMemo(() => {
+    const savingsItems = cartLines
+      .map((line) => {
+        const meta = computeProductDiscount(
+          line.product.price,
+          line.product.compare_at_price
+        );
+        if (!meta.hasDiscount) return null;
+        return {
+          price: meta.savingsAmount,
+          quantity: line.entry.quantity,
+          currency: line.product.currency,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    if (savingsItems.length === 0) return null;
+    const grouped = groupTotalsByCurrency(
+      savingsItems,
       store?.currency || "YER"
     );
     return formatCurrencyTotals(grouped, store?.currency || "YER");
@@ -1307,6 +1370,37 @@ export default function PublicStorePage() {
                 </span>
               </button>
 
+              {dealsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategory(CATEGORY_DEALS, true)}
+                  className={`snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-black transition cursor-pointer sm:px-4 sm:py-2 ${
+                    activeCategory === CATEGORY_DEALS
+                      ? `${theme.activeChip} shadow-xs`
+                      : "border-rose-200/90 bg-rose-50/70 text-rose-700 hover:bg-rose-100/70"
+                  }`}
+                >
+                  <Tag
+                    size={13}
+                    className={
+                      activeCategory === CATEGORY_DEALS
+                        ? "text-white"
+                        : "text-rose-500"
+                    }
+                  />
+                  <span>العروض</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                      activeCategory === CATEGORY_DEALS
+                        ? "bg-white/20 text-white"
+                        : "bg-rose-200/70 text-rose-800"
+                    }`}
+                  >
+                    {dealsCount}
+                  </span>
+                </button>
+              )}
+
               {bestSellersCount > 0 && (
                 <button
                   type="button"
@@ -1518,7 +1612,38 @@ export default function PublicStorePage() {
                 aria-label="ترتيب المنتجات"
               >
                 <option value="newest">الأحدث أولاً</option>
-                {bestSellersCount > 0 && (
+                {dealsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategory(CATEGORY_DEALS, true)}
+                  className={`snap-start inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-black transition cursor-pointer sm:px-4 sm:py-2 ${
+                    activeCategory === CATEGORY_DEALS
+                      ? `${theme.activeChip} shadow-xs`
+                      : "border-rose-200/90 bg-rose-50/70 text-rose-700 hover:bg-rose-100/70"
+                  }`}
+                >
+                  <Tag
+                    size={13}
+                    className={
+                      activeCategory === CATEGORY_DEALS
+                        ? "text-white"
+                        : "text-rose-500"
+                    }
+                  />
+                  <span>العروض</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                      activeCategory === CATEGORY_DEALS
+                        ? "bg-white/20 text-white"
+                        : "bg-rose-200/70 text-rose-800"
+                    }`}
+                  >
+                    {dealsCount}
+                  </span>
+                </button>
+              )}
+
+              {bestSellersCount > 0 && (
                   <option value="best_selling">الأكثر مبيعاً</option>
                 )}
                 <option value="price_asc">السعر: الأقل للأعلى</option>
@@ -1531,6 +1656,9 @@ export default function PublicStorePage() {
         {/* عنوان النتائج */}
         <div className="mt-7 flex items-center justify-between">
           <div className="flex items-center gap-2">
+            {activeCategory === CATEGORY_DEALS && !searchQuery.trim() && (
+              <Tag size={20} className="text-rose-500" />
+            )}
             {activeCategory === CATEGORY_BESTSELLERS && !searchQuery.trim() && (
               <Flame size={20} className="text-orange-500" />
             )}
@@ -1557,6 +1685,16 @@ export default function PublicStorePage() {
               const minDisplayPrice = hasOptions
                 ? getMinProductPrice(p.price, p.options)
                 : p.price;
+              const minOptionDelta = Math.max(0, minDisplayPrice - p.price);
+              const minCompareAtPrice =
+                p.compare_at_price !== null && p.compare_at_price > p.price
+                  ? Math.round((p.compare_at_price + minOptionDelta) * 100) /
+                    100
+                  : null;
+              const discountMeta = computeProductDiscount(
+                minDisplayPrice,
+                minCompareAtPrice
+              );
               const variesByOption =
                 hasOptions && hasOptionPriceVariation(p.options);
               const activePhotoIdx =
@@ -1600,6 +1738,11 @@ export default function PublicStorePage() {
 
                     {/* شارات أعلى اليمين */}
                     <div className="absolute top-2.5 right-2.5 flex flex-col gap-1">
+                      {discountMeta.hasDiscount && !isOutOfStock && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-600/95 px-2.5 py-0.5 text-[10px] font-black text-white shadow-xs">
+                          <Percent size={9} /> خصم {discountMeta.discountPercent}%
+                        </span>
+                      )}
                       {topBestSellerIds.has(p.id) && !isOutOfStock && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/95 px-2.5 py-0.5 text-[10px] font-black text-white shadow-xs">
                           <Flame size={10} /> الأكثر مبيعاً
@@ -1733,9 +1876,17 @@ export default function PublicStorePage() {
                             يبدأ من
                           </span>
                         )}
-                        <b className={`block truncate text-sm font-black sm:text-base ${theme.priceText}`}>
-                          {formatPrice(minDisplayPrice, p.currency)}
-                        </b>
+                        <div className="flex flex-wrap items-baseline gap-1.5">
+                          <b className={`block truncate text-sm font-black sm:text-base ${theme.priceText}`}>
+                            {formatPrice(minDisplayPrice, p.currency)}
+                          </b>
+                          {discountMeta.hasDiscount &&
+                            minCompareAtPrice !== null && (
+                              <span className="text-[11px] font-bold text-slate-400 line-through">
+                                {formatPrice(minCompareAtPrice, p.currency)}
+                              </span>
+                            )}
+                        </div>
                       </div>
 
                       {isOutOfStock ? (
@@ -2071,9 +2222,22 @@ export default function PublicStorePage() {
                               {entry.optionsLabel}
                             </p>
                           )}
-                          <p className={`mt-0.5 text-xs font-bold ${theme.priceText}`}>
-                            {formatPrice(unitPrice * qty, p.currency)}
-                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                            <p className={`text-xs font-bold ${theme.priceText}`}>
+                              {formatPrice(unitPrice * qty, p.currency)}
+                            </p>
+                            {p.compare_at_price !== null &&
+                              p.compare_at_price > p.price && (
+                                <span className="text-[10px] font-bold text-slate-400 line-through">
+                                  {formatPrice(
+                                    (p.compare_at_price +
+                                      Math.max(0, unitPrice - p.price)) *
+                                      qty,
+                                    p.currency
+                                  )}
+                                </span>
+                              )}
+                          </div>
                           <p className="text-[10px] text-slate-400">
                             {formatPrice(unitPrice, p.currency)} للقطعة
                           </p>
@@ -2122,6 +2286,15 @@ export default function PublicStorePage() {
                       {cartTotalsFormatted}
                     </span>
                   </div>
+                  {cartSavingsFormatted && (
+                    <div className="mb-2.5 flex items-center justify-between rounded-xl border border-rose-200/80 bg-rose-50/70 px-3 py-1.5 text-xs font-black text-rose-700">
+                      <span className="inline-flex items-center gap-1">
+                        <Tag size={13} />
+                        وفّرت في هذا الطلب
+                      </span>
+                      <span>{cartSavingsFormatted}</span>
+                    </div>
+                  )}
                   <p className="mb-4 flex items-center gap-1 text-[11px] text-slate-400">
                     <CheckCircle2 size={12} className={theme.accentIcon} />
                     سيتم تسجيل طلبك فوراً وإصدار فاتورة إلكترونية باسم {store.name}

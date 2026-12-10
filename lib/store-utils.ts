@@ -46,6 +46,7 @@ export interface MerchantStore {
   maxCategories: number;
   maxOptionGroups: number;
   maxOptionValues: number;
+  allowsDiscounts: boolean;
   createdAt: string;
 }
 
@@ -78,6 +79,7 @@ export function computeStoreDerived(raw: {
   const maxCategories = raw.planCode === "free" ? 3 : 30;
   const maxOptionGroups = raw.planCode === "free" ? 1 : 3;
   const maxOptionValues = raw.planCode === "free" ? 8 : 15;
+  const allowsDiscounts = raw.planCode !== "free";
 
   return {
     isExpired,
@@ -85,6 +87,43 @@ export function computeStoreDerived(raw: {
     maxCategories,
     maxOptionGroups,
     maxOptionValues,
+    allowsDiscounts,
+  };
+}
+
+export interface ProductDiscountMeta {
+  hasDiscount: boolean;
+  discountPercent: number;
+  savingsAmount: number;
+}
+
+export function computeProductDiscount(
+  price: number,
+  compareAtPrice?: number | null
+): ProductDiscountMeta {
+  const safePrice = Number(price ?? 0);
+  const safeCompare =
+    compareAtPrice !== null && compareAtPrice !== undefined
+      ? Number(compareAtPrice)
+      : NaN;
+
+  if (
+    !Number.isFinite(safePrice) ||
+    !Number.isFinite(safeCompare) ||
+    safeCompare <= safePrice ||
+    safeCompare <= 0
+  ) {
+    return { hasDiscount: false, discountPercent: 0, savingsAmount: 0 };
+  }
+
+  const savingsAmount = Math.round((safeCompare - safePrice) * 100) / 100;
+  const rawPct = Math.round(((safeCompare - safePrice) / safeCompare) * 100);
+  const discountPercent = Math.min(99, Math.max(1, rawPct));
+
+  return {
+    hasDiscount: true,
+    discountPercent,
+    savingsAmount,
   };
 }
 
