@@ -434,7 +434,7 @@ function UnifiedDepositModalBody({
         </div>
 
         {/* جسم المودال — تخطيط أفقي من عمودين على الشاشات المتوسطة والكبيرة */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
           {submitted ? (
             <div className="mx-auto max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
               <CheckCircle2 size={40} className="mx-auto text-emerald-600" />
@@ -451,7 +451,7 @@ function UnifiedDepositModalBody({
           ) : (
             <div className="grid gap-5 md:grid-cols-12 md:items-start">
               {/* العمود الأيمن: ملخص الخدمة + حسابات الإيداع */}
-              <div className="space-y-4 md:col-span-6">
+              <div className="min-w-0 space-y-4 md:col-span-6">
                 <div className={`rounded-2xl border p-4 ${meta.accentBox}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -499,9 +499,9 @@ function UnifiedDepositModalBody({
               {/* العمود الأيسر: بيانات التحويل ورفع السند */}
               <form
                 onSubmit={handleSubmit}
-                className="flex flex-col justify-between space-y-4 rounded-2xl border border-slate-100 bg-slate-50/50 p-4 md:col-span-6"
+                className="flex min-w-0 flex-col justify-between space-y-4 rounded-2xl border border-slate-100 bg-slate-50/50 p-4 md:col-span-6"
               >
-                <div className="space-y-3.5">
+                <div className="min-w-0 space-y-3.5">
                   <p className="text-xs font-black text-slate-800">
                     تأكيد بيانات التحويل وسند الإيداع
                   </p>
@@ -552,31 +552,46 @@ function UnifiedDepositModalBody({
                     </div>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="mb-1 block text-xs font-bold text-slate-700">
                       سند الإيداع (صورة أو PDF · حتى 1 ميجابايت)
                     </label>
                     <label
-                      className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-slate-200 bg-white p-4 text-center text-xs font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
+                      className={`flex w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-white p-4 text-center text-xs font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
                         preparingFile ? "pointer-events-none opacity-70" : ""
                       }`}
                     >
-                      <div className="flex max-w-full items-center gap-2">
+                      <div className="flex w-full min-w-0 items-center justify-center gap-2">
                         {preparingFile ? (
                           <Loader2
                             size={16}
-                            className="animate-spin text-emerald-600"
+                            className="shrink-0 animate-spin text-emerald-600"
                           />
                         ) : (
                           <Upload size={16} className="shrink-0" />
                         )}
-                        <span className="truncate">
-                          {preparingFile
-                            ? "جارٍ تجهيز وضغط الملف..."
-                            : file
-                            ? `${file.name} (${formatFileSize(file.size)})`
-                            : "اختر صورة أو PDF لسند الإيداع"}
-                        </span>
+                        {preparingFile ? (
+                          <span className="truncate">
+                            جارٍ تجهيز وضغط الملف...
+                          </span>
+                        ) : file ? (
+                          <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                            <span
+                              dir="ltr"
+                              title={file.name}
+                              className="min-w-0 truncate text-slate-800"
+                            >
+                              {file.name}
+                            </span>
+                            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                              {formatFileSize(file.size)}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="truncate">
+                            اختر صورة أو PDF لسند الإيداع
+                          </span>
+                        )}
                       </div>
                       <span className="text-[11px] font-normal text-slate-400">
                         يتم ضغط الصور الكبيرة تلقائياً لتسريع الرفع
