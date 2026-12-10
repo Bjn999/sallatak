@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Home } from "lucide-react";
+import { AlertCircle, Home } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -17,6 +17,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
 
   async function resolveUserDestination(userId: string) {
     const supabase = createClient();
@@ -68,6 +69,13 @@ export default function Login() {
         if (!active) return;
         router.replace(store ? "/dashboard" : "/onboarding");
         return;
+      }
+      if (!active) return;
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("reason") === "session_expired") {
+          setSessionExpiredNotice(true);
+        }
       }
       setCheckingSession(false);
     });
@@ -137,6 +145,15 @@ export default function Login() {
         
         <h1 className="mt-8 text-2xl font-black">مرحباً بعودتك</h1>
         <p className="mt-2 text-sm text-slate-500">سجّل دخولك لمتابعة إدارة متجرك.</p>
+
+        {sessionExpiredNotice && (
+          <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs font-bold leading-5 text-amber-900">
+            <AlertCircle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+            <span>
+              انتهت صلاحية جلستك لأسباب أمنية. يرجى تسجيل الدخول مجدداً للمتابعة.
+            </span>
+          </div>
+        )}
 
         <label className="mt-6 block text-sm font-bold">
           البريد الإلكتروني

@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import type { CurrencyCode } from "@/lib/currency";
 import { getStoreTheme } from "@/lib/store-theme";
@@ -16,10 +17,17 @@ import {
   type MerchantStore,
   type MerchantUser,
 } from "@/lib/store-utils";
+import {
+  NotificationsProvider,
+  type NotificationRow,
+} from "@/components/notifications/notifications-context";
+import { AuthSessionGuard } from "@/components/auth/AuthSessionGuard";
 
 export type { MerchantStore, MerchantUser };
 
 export const ORDERS_UPDATED_EVENT = "sallatak:orders-updated";
+
+let ordersChannelSeq = 0;
 
 export interface MerchantContextValue {
   user: MerchantUser;
@@ -81,6 +89,7 @@ export function StoreProvider({
   useEffect(() => {
     let active = true;
     const db = createClient();
+    let channel: RealtimeChannel | null = null;
 
     db.from("orders")
       .select("id", { count: "exact", head: true })
@@ -90,34 +99,53 @@ export function StoreProvider({
         if (active) setNewOrdersCount(count || 0);
       });
 
-    const channel = db
-      .channel(`merchant-orders-${store.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-          filter: `store_id=eq.${store.id}`,
-        },
-        (payload) => {
-          if (!active) return;
-
-          void refreshNewOrdersCount();
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(
-              new CustomEvent(ORDERS_UPDATED_EVENT, {
-                detail: { eventType: payload.eventType },
-              })
-            );
-          }
+    const startOrdersRealtime = async () => {
+      try {
+        const {
+          data: { session },
+        } = await db.auth.getSession();
+        if (!active) return;
+        if (session?.access_token) {
+          db.realtime.setAuth(session.access_token);
         }
-      )
-      .subscribe();
+      } catch {
+        // تجاهل
+      }
+      if (!active) return;
+
+      channel = db
+        .channel(`merchant-orders-${store.id}-${++ordersChannelSeq}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "orders",
+            filter: `store_id=eq.${store.id}`,
+          },
+          (payload) => {
+            if (!active) return;
+
+            void refreshNewOrdersCount();
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(
+                new CustomEvent(ORDERS_UPDATED_EVENT, {
+                  detail: { eventType: payload.eventType },
+                })
+              );
+            }
+          }
+        )
+        .subscribe();
+    };
+
+    void startOrdersRealtime();
 
     return () => {
       active = false;
-      void db.removeChannel(channel);
+      if (channel) {
+        void db.removeChannel(channel);
+      }
     };
   }, [store.id, refreshNewOrdersCount]);
 
@@ -251,6 +279,27 @@ export function StoreProvider({
     }
   }, []);
 
+  const handleMerchantNotification = useCallback(
+    (row: NotificationRow) => {
+      if (row.type === "new_order") {
+        void refreshNewOrdersCount();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent(ORDERS_UPDATED_EVENT, {
+              detail: { eventType: "INSERT" },
+            })
+          );
+        }
+      } else if (
+        row.type === "deposit_approved" ||
+        row.type === "deposit_rejected"
+      ) {
+        void refreshStore();
+      }
+    },
+    [refreshNewOrdersCount, refreshStore]
+  );
+
   return (
     <StoreContext.Provider
       value={{
@@ -261,7 +310,14 @@ export function StoreProvider({
         refreshNewOrdersCount,
       }}
     >
-      {children}
+      <AuthSessionGuard expectedUserId={user.id} />
+      <NotificationsProvider
+        userId={user.id}
+        variant="merchant"
+        onNewNotification={handleMerchantNotification}
+      >
+        {children}
+      </NotificationsProvider>
     </StoreContext.Provider>
   );
 }

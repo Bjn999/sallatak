@@ -9,7 +9,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { AdminShell } from "@/components/admin/admin-shell";
-import { useAdmin } from "@/components/admin/admin-context";
+import {
+  ADMIN_DATA_UPDATED_EVENT,
+  useAdmin,
+} from "@/components/admin/admin-context";
 import {
   DepositReviewModal,
   type AdminDepositItem,
@@ -124,8 +127,21 @@ export default function AdminDepositsPage() {
         if (active) setLoading(false);
       });
 
+    const handleLiveUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ type?: string }>).detail;
+      if (detail?.type && detail.type !== "new_deposit") return;
+      fetchAdminDeposits()
+        .then((list) => {
+          if (active) setDeposits(list);
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener(ADMIN_DATA_UPDATED_EVENT, handleLiveUpdate);
+
     return () => {
       active = false;
+      window.removeEventListener(ADMIN_DATA_UPDATED_EVENT, handleLiveUpdate);
     };
   }, [toast]);
 

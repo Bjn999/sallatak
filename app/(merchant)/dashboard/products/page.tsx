@@ -90,7 +90,7 @@ async function queryStoreInventory(storeId: string) {
     return {
       rows: [] as ProductRow[],
       categories: [] as ProductCategoryItem[],
-      error: productsRes.error.message,
+      error: getErrorMessage(productsRes.error, "تعذر تحميل المنتجات."),
     };
   }
 
@@ -457,7 +457,7 @@ export default function ProductsPage() {
       .eq("store_id", store.id);
 
     if (error) {
-      showToast(error.message, "error");
+      showToast(getErrorMessage(error, "تعذر حذف المنتج."), "error");
     } else {
       if (targetProduct && targetProduct.images.length > 0) {
         const pathsToDelete = targetProduct.images

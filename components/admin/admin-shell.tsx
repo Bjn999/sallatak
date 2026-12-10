@@ -23,6 +23,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useAdmin } from "@/components/admin/admin-context";
 import { BrandLogo } from "@/components/brand-logo";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { markIntentionalSignOut } from "@/components/auth/AuthSessionGuard";
 
 const primaryNavigation = [
   {
@@ -95,7 +96,7 @@ export function AdminShell({
   active: string;
 }) {
   const router = useRouter();
-  const { admin, badges, refreshBadges } = useAdmin();
+  const { admin, badges } = useAdmin();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const initials = (admin.fullName || admin.email || "م")
@@ -104,6 +105,7 @@ export function AdminShell({
     .toUpperCase();
 
   const handleLogout = async () => {
+    markIntentionalSignOut();
     const supabase = createClient();
     await supabase.auth.signOut();
     router.replace("/login");
@@ -208,13 +210,7 @@ export function AdminShell({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 text-xs font-bold">
-          <NotificationBell
-            userId={admin.id}
-            variant="admin"
-            onNewNotification={() => {
-              void refreshBadges();
-            }}
-          />
+          <NotificationBell />
 
           <Link
             href="/"

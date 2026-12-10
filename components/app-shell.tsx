@@ -24,6 +24,7 @@ import { useMerchantStore } from "@/components/dashboard/store-context";
 import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 import { usePwaInstall } from "@/components/pwa/PwaProvider";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { markIntentionalSignOut } from "@/components/auth/AuthSessionGuard";
 
 const navigation = [
   ["/dashboard", "الرئيسية", BarChart3],
@@ -42,7 +43,7 @@ export function AppShell({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { user, store, newOrdersCount, refreshStore } = useMerchantStore();
+  const { user, store, newOrdersCount } = useMerchantStore();
   const { canInstall, promptInstall } = usePwaInstall();
   const [copied, setCopied] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
@@ -63,6 +64,7 @@ export function AppShell({
   };
 
   const handleLogout = async () => {
+    markIntentionalSignOut();
     const supabase = createClient();
     await supabase.auth.signOut();
     router.replace("/login");
@@ -76,18 +78,7 @@ export function AppShell({
         </Link>
 
         <div className="flex items-center gap-2 sm:gap-3 text-sm font-bold text-slate-600">
-          <NotificationBell
-            userId={user.id}
-            variant="merchant"
-            onNewNotification={(n) => {
-              if (
-                n.type === "deposit_approved" ||
-                n.type === "deposit_rejected"
-              ) {
-                void refreshStore();
-              }
-            }}
-          />
+          <NotificationBell />
 
           {canInstall && (
             <button

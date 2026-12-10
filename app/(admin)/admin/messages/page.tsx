@@ -12,7 +12,10 @@ import {
   X,
 } from "lucide-react";
 import { AdminShell } from "@/components/admin/admin-shell";
-import { useAdmin } from "@/components/admin/admin-context";
+import {
+  ADMIN_DATA_UPDATED_EVENT,
+  useAdmin,
+} from "@/components/admin/admin-context";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -124,8 +127,21 @@ export default function AdminMessagesPage() {
         if (active) setLoading(false);
       });
 
+    const handleLiveUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ type?: string }>).detail;
+      if (detail?.type && detail.type !== "new_contact_message") return;
+      fetchContactMessages()
+        .then((list) => {
+          if (active) setMessages(list);
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener(ADMIN_DATA_UPDATED_EVENT, handleLiveUpdate);
+
     return () => {
       active = false;
+      window.removeEventListener(ADMIN_DATA_UPDATED_EVENT, handleLiveUpdate);
     };
   }, [toast]);
 

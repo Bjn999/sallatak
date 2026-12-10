@@ -2,6 +2,13 @@
 
 import React, { createContext, useCallback, useContext, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  NotificationsProvider,
+  type NotificationRow,
+} from "@/components/notifications/notifications-context";
+import { AuthSessionGuard } from "@/components/auth/AuthSessionGuard";
+
+export const ADMIN_DATA_UPDATED_EVENT = "sallatak:admin-data-updated";
 
 export interface AdminUser {
   id: string;
@@ -53,11 +60,32 @@ export function AdminProvider({
     });
   }, []);
 
+  const handleAdminNotification = useCallback(
+    (row: NotificationRow) => {
+      void refreshBadges();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent(ADMIN_DATA_UPDATED_EVENT, {
+            detail: { type: row.type },
+          })
+        );
+      }
+    },
+    [refreshBadges]
+  );
+
   return (
     <AdminContext.Provider
       value={{ admin: initialAdmin, badges, refreshBadges }}
     >
-      {children}
+      <AuthSessionGuard expectedUserId={initialAdmin.id} />
+      <NotificationsProvider
+        userId={initialAdmin.id}
+        variant="admin"
+        onNewNotification={handleAdminNotification}
+      >
+        {children}
+      </NotificationsProvider>
     </AdminContext.Provider>
   );
 }

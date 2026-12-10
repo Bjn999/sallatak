@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bell,
@@ -19,7 +19,6 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/ui/toast";
 import {
   isIosDevice,
@@ -28,30 +27,11 @@ import {
   urlBase64ToUint8Array,
 } from "@/lib/push-client";
 import { getErrorMessage } from "@/lib/utils";
-
-export type NotificationType =
-  | "new_order"
-  | "deposit_approved"
-  | "deposit_rejected"
-  | "new_deposit"
-  | "new_contact_message";
-
-export interface NotificationRow {
-  id: string;
-  user_id: string;
-  type: NotificationType;
-  title: string;
-  body: string;
-  url: string;
-  is_read: boolean;
-  created_at: string;
-}
-
-interface NotificationBellProps {
-  userId: string;
-  variant: "merchant" | "admin";
-  onNewNotification?: (row: NotificationRow) => void;
-}
+import {
+  useNotifications,
+  type NotificationRow,
+  type NotificationType,
+} from "@/components/notifications/notifications-context";
 
 type PushBgState =
   | "hidden"
@@ -59,47 +39,6 @@ type PushBgState =
   | "denied"
   | "idle"
   | "subscribed";
-
-function playNotificationChime() {
-  if (typeof window === "undefined") return;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const notes = [
-      { freq: 659.25, start: 0, duration: 0.14 },
-      { freq: 880.0, start: 0.13, duration: 0.24 },
-    ];
-
-    for (const note of notes) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(note.freq, now + note.start);
-      gain.gain.setValueAtTime(0.001, now + note.start);
-      gain.gain.exponentialRampToValueAtTime(0.14, now + note.start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(
-        0.001,
-        now + note.start + note.duration
-      );
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + note.start);
-      osc.stop(now + note.start + note.duration + 0.02);
-    }
-
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 600);
-  } catch {
-    // تجاهل قيود التشغيل التلقائي للصوت في المتصفح
-  }
-}
 
 function formatRelativeTimeAr(iso: string, nowMs: number): string {
   const ms = new Date(iso).getTime();
@@ -177,21 +116,23 @@ function getNotificationMeta(type: NotificationType) {
   }
 }
 
-export function NotificationBell({
-  userId,
-  variant,
-  onNewNotification,
-}: NotificationBellProps) {
+export function NotificationBell() {
   const router = useRouter();
   const toast = useToast();
-  const toastRef = useRef(toast);
-  const onNewRef = useRef(onNewNotification);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
+  const {
+    variant,
+    notifications,
+    unreadCount,
+    loading,
+    markingAll,
+    refreshNotifications,
+    markAsRead,
+    markAllAsRead,
+  } = useNotifications();
+
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [notifications, setNotifications] = useState<NotificationRow[]>([]);
-  const [markingAll, setMarkingAll] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // حالة إشعارات الجهاز في الخلفية (PWA Push) داخل نفس قائمة الجرس
@@ -199,111 +140,6 @@ export function NotificationBell({
   const [pushState, setPushState] = useState<PushBgState>("hidden");
   const [pushBusy, setPushBusy] = useState(false);
   const [pushTesting, setPushTesting] = useState(false);
-
-  useEffect(() => {
-    toastRef.current = toast;
-  }, [toast]);
-
-  useEffect(() => {
-    onNewRef.current = onNewNotification;
-  }, [onNewNotification]);
-
-  const loadNotifications = useCallback(async () => {
-    if (!userId) return;
-    try {
-      const db = createClient();
-      const { data } = await db
-        .from("notifications")
-        .select("id, user_id, type, title, body, url, is_read, created_at")
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false })
-        .limit(30);
-
-      if (Array.isArray(data)) {
-        setNotifications(data as NotificationRow[]);
-      }
-    } catch {
-      // تجاهل إذا لم يُنفّذ جدول الإشعارات بعد
-    } finally {
-      setLoading(false);
-    }
-  }, [userId]);
-
-  // تحميل أولي + استماع فوري بالوقت الحقيقي عبر Supabase Realtime
-  useEffect(() => {
-    if (!userId) return;
-    let active = true;
-    const db = createClient();
-
-    db.from("notifications")
-      .select("id, user_id, type, title, body, url, is_read, created_at")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(30)
-      .then(({ data }) => {
-        if (!active) return;
-        if (Array.isArray(data)) {
-          setNotifications(data as NotificationRow[]);
-        }
-        setLoading(false);
-      });
-
-    const channel = db
-      .channel(`user-notifications-${userId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${userId}`,
-        },
-        (payload) => {
-          if (!active) return;
-          const row = payload.new as NotificationRow | null;
-          if (!row?.id) return;
-
-          setNotifications((prev) => {
-            if (prev.some((n) => n.id === row.id)) return prev;
-            return [row, ...prev].slice(0, 30);
-          });
-          setNowMs(Date.now());
-
-          // تشغيل صوت التنبيه دائماً + إشعار فوري داخل التطبيق
-          playNotificationChime();
-          if (row.type === "deposit_rejected") {
-            toastRef.current.warning(`${row.title} — ${row.body}`);
-          } else {
-            toastRef.current.success(`${row.title} — ${row.body}`);
-          }
-
-          onNewRef.current?.(row);
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${userId}`,
-        },
-        (payload) => {
-          if (!active) return;
-          const updated = payload.new as NotificationRow | null;
-          if (!updated?.id) return;
-          setNotifications((prev) =>
-            prev.map((n) => (n.id === updated.id ? { ...n, ...updated } : n))
-          );
-        }
-      )
-      .subscribe();
-
-    return () => {
-      active = false;
-      void db.removeChannel(channel);
-    };
-  }, [userId]);
 
   // فحص حالة إشعارات الخلفية PWA (اختيارية ومخفية إذا لم تُهيّأ مفاتيح VAPID)
   useEffect(() => {
@@ -356,50 +192,21 @@ export function NotificationBell({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [open]);
 
-  const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.is_read).length,
-    [notifications]
-  );
-
   const handleToggleOpen = () => {
     setNowMs(Date.now());
     setOpen((prev) => {
       const next = !prev;
-      if (next) void loadNotifications();
+      if (next) void refreshNotifications();
       return next;
     });
   };
 
-  const handleClickNotification = async (item: NotificationRow) => {
+  const handleClickNotification = (item: NotificationRow) => {
     setOpen(false);
     if (!item.is_read) {
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, is_read: true } : n))
-      );
-      const db = createClient();
-      void db
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("id", item.id)
-        .eq("user_id", userId);
+      void markAsRead(item.id);
     }
     router.push(item.url || (variant === "admin" ? "/admin" : "/dashboard"));
-  };
-
-  const handleMarkAllRead = async () => {
-    if (unreadCount === 0 || markingAll) return;
-    setMarkingAll(true);
-    try {
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      const db = createClient();
-      await db
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("user_id", userId)
-        .eq("is_read", false);
-    } finally {
-      setMarkingAll(false);
-    }
   };
 
   const handleEnablePush = async () => {
@@ -533,7 +340,7 @@ export function NotificationBell({
                 <button
                   type="button"
                   disabled={markingAll}
-                  onClick={() => void handleMarkAllRead()}
+                  onClick={() => void markAllAsRead()}
                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 transition cursor-pointer disabled:opacity-50"
                 >
                   <CheckCheck size={13} />
@@ -584,7 +391,7 @@ export function NotificationBell({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => void handleClickNotification(item)}
+                    onClick={() => handleClickNotification(item)}
                     className={`flex w-full items-start gap-3 px-4 py-3 text-right transition hover:bg-slate-50 cursor-pointer ${
                       !item.is_read ? "bg-emerald-50/40" : "bg-white"
                     }`}
