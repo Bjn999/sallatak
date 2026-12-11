@@ -286,6 +286,73 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, ...result });
     }
 
+    // 5) تسجيل متجر جديد -> إشعار فوري لجميع مديري المنصة
+    if (event === "new_store") {
+      if (!isUuid(body?.storeId)) {
+        return NextResponse.json({ error: "معرّف المتجر غير صالح." }, { status: 400 });
+      }
+
+      const supabase = await createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        return NextResponse.json({ error: "غير مصرح." }, { status: 401 });
+      }
+
+      const { data: storeRow } = await adminDb
+        .from("stores")
+        .select("id, name, category, owner_id, push_notified_at, profiles(full_name)")
+        .eq("id", body.storeId)
+        .maybeSingle();
+
+      if (!storeRow || storeRow.owner_id !== user.id) {
+        return NextResponse.json({ error: "غير مصرح." }, { status: 403 });
+      }
+
+      const { data: claimed } = await adminDb
+        .from("stores")
+        .update({ push_notified_at: new Date().toISOString() })
+        .eq("id", storeRow.id)
+        .is("push_notified_at", null)
+        .select("id")
+        .maybeSingle();
+
+      if (!claimed) {
+        return NextResponse.json({ ok: true, skipped: "already_notified" });
+      }
+
+      const { data: adminSubs } = await adminDb
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth")
+        .eq("role", "admin");
+
+      const profileObj = Array.isArray(storeRow.profiles)
+        ? storeRow.profiles[0]
+        : (storeRow.profiles as { full_name?: string | null } | null);
+      const ownerName = profileObj?.full_name?.trim() || "";
+
+      const bodyText = [
+        `متجر "${storeRow.name || "متجر جديد"}"`,
+        storeRow.category ? `(${storeRow.category})` : "",
+        ownerName ? `· بواسطة ${ownerName}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const result = await sendPushToSubscriptions(
+        (adminSubs || []) as PushSubscriptionRow[],
+        {
+          title: "🏪 متجر جديد انضم إلى سلتك",
+          body: bodyText,
+          url: "/admin/stores",
+          tag: `store-${storeRow.id}`,
+        }
+      );
+
+      return NextResponse.json({ ok: true, ...result });
+    }
+
     return NextResponse.json({ error: "نوع الحدث غير مدعوم." }, { status: 400 });
   } catch (err: unknown) {
     console.error("Push notify error:", err);

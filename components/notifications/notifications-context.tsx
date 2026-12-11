@@ -18,7 +18,8 @@ export type NotificationType =
   | "deposit_approved"
   | "deposit_rejected"
   | "new_deposit"
-  | "new_contact_message";
+  | "new_contact_message"
+  | "new_store";
 
 export interface NotificationRow {
   id: string;

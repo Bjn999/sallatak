@@ -2,7 +2,8 @@ export type PushEventPayload =
   | { event: "new_order"; orderId: string }
   | { event: "new_deposit"; depositId: string }
   | { event: "deposit_reviewed"; depositId: string }
-  | { event: "new_contact_message"; messageId: string };
+  | { event: "new_contact_message"; messageId: string }
+  | { event: "new_store"; storeId: string };
 
 export function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);

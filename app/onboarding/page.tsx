@@ -16,6 +16,7 @@ import {
   type CountryPhoneOption,
 } from "@/lib/phone";
 import { generateStoreCode } from "@/lib/slug";
+import { triggerPushNotification } from "@/lib/push-client";
 import { getErrorMessage } from "@/lib/utils";
 
 const categories = [
@@ -135,17 +136,27 @@ export default function Onboarding() {
       let lastError: unknown = null;
       for (let attempt = 0; attempt < 3; attempt++) {
         const slug = generateStoreCode(10);
-        const { error } = await supabase.from("stores").insert({
-          owner_id: user.id,
-          name: name.trim(),
-          slug,
-          whatsapp: fullWhatsapp,
-          category,
-          country_code: "YE",
-          currency,
-        });
+        const { data: createdStore, error } = await supabase
+          .from("stores")
+          .insert({
+            owner_id: user.id,
+            name: name.trim(),
+            slug,
+            whatsapp: fullWhatsapp,
+            category,
+            country_code: "YE",
+            currency,
+          })
+          .select("id")
+          .single();
 
         if (!error) {
+          if (createdStore?.id) {
+            triggerPushNotification({
+              event: "new_store",
+              storeId: String(createdStore.id),
+            });
+          }
           router.push("/dashboard");
           return;
         }

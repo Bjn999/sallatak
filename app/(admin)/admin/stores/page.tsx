@@ -11,6 +11,7 @@ import {
   Store,
 } from "lucide-react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { ADMIN_DATA_UPDATED_EVENT } from "@/components/admin/admin-context";
 import {
   StoreManageModal,
   type AdminStoreRow,
@@ -82,8 +83,21 @@ export default function AdminStoresPage() {
         if (active) setLoading(false);
       });
 
+    const handleLiveUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ type?: string }>).detail;
+      if (detail?.type && detail.type !== "new_store") return;
+      fetchAdminStores()
+        .then((list) => {
+          if (active) setStores(list);
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener(ADMIN_DATA_UPDATED_EVENT, handleLiveUpdate);
+
     return () => {
       active = false;
+      window.removeEventListener(ADMIN_DATA_UPDATED_EVENT, handleLiveUpdate);
     };
   }, [toast]);
 

@@ -16,6 +16,7 @@ import {
   Share,
   ShoppingBag,
   Smartphone,
+  Store,
   X,
   XCircle,
 } from "lucide-react";
@@ -106,6 +107,12 @@ function getNotificationMeta(type: NotificationType) {
         Icon: Mail,
         boxClass: "bg-sky-50 text-sky-600",
         label: "رسالة تواصل",
+      };
+    case "new_store":
+      return {
+        Icon: Store,
+        boxClass: "bg-violet-50 text-violet-600",
+        label: "متجر جديد",
       };
     default:
       return {
