@@ -148,6 +148,12 @@ export default function ProductsPage() {
 
   const [selectedProduct, setSelectedProduct] = useState<ProductRow | null>(null);
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+  const [proPlanSnapshot, setProPlanSnapshot] = useState({
+    priceSar: 200,
+    maxProducts: 50,
+    extraSlotSize: store.extraSlotSize || 10,
+    extraSlotPriceSar: store.extraSlotPriceSar || 5,
+  });
 
   const showToast = useCallback(
     (
@@ -181,13 +187,42 @@ export default function ProductsPage() {
 
   useEffect(() => {
     let active = true;
-    queryStoreInventory(store.id).then((result) => {
+    const db = createClient();
+    Promise.all([
+      queryStoreInventory(store.id),
+      db
+        .from("plans")
+        .select("price_sar, max_products, extra_slot_size, extra_slot_price_sar")
+        .eq("code", "pro_annual")
+        .maybeSingle(),
+    ]).then(([result, planRes]) => {
       if (!active) return;
       if (result.error) {
         setErrorMsg(result.error);
       } else {
         setProducts(result.rows);
         setCategories(result.categories);
+      }
+      if (planRes.data) {
+        const p = planRes.data as {
+          price_sar?: number | null;
+          max_products?: number | null;
+          extra_slot_size?: number | null;
+          extra_slot_price_sar?: number | null;
+        };
+        setProPlanSnapshot((prev) => ({
+          priceSar: Number(p.price_sar) > 0 ? Number(p.price_sar) : prev.priceSar,
+          maxProducts:
+            Number(p.max_products) > 0 ? Number(p.max_products) : prev.maxProducts,
+          extraSlotSize:
+            Number(p.extra_slot_size) > 0
+              ? Number(p.extra_slot_size)
+              : prev.extraSlotSize,
+          extraSlotPriceSar:
+            Number(p.extra_slot_price_sar) > 0
+              ? Number(p.extra_slot_price_sar)
+              : prev.extraSlotPriceSar,
+        }));
       }
       setLoading(false);
     });
@@ -265,7 +300,7 @@ export default function ProductsPage() {
     if (atProductLimit) {
       showToast(
         store.planCode === "free"
-          ? `وصلت إلى الحد الأقصى لعدد المنتجات في الباقة المجانية (${store.effectiveProductLimit} منتجات). قم بالترقية للباقة السنوية لرفع الحد إلى 50 منتجاً.`
+          ? `وصلت إلى الحد الأقصى لعدد المنتجات في الباقة المجانية (${store.effectiveProductLimit} منتجاً). قم بالترقية للباقة الاحترافية لرفع الحد إلى ${proPlanSnapshot.maxProducts} منتجاً.`
           : `وصلت إلى الحد الأقصى لعدد المنتجات (${store.effectiveProductLimit} منتج). يمكنك زيادة حصة المنتجات من الإعدادات.`,
         "warning",
         store.planCode === "free"
@@ -588,8 +623,8 @@ export default function ProductsPage() {
             <span>
               وصلت إلى الحد الأقصى المسموح به ({store.effectiveProductLimit} منتج).{" "}
               {store.planCode === "free"
-                ? "اشترك في الباقة الاحترافية السنوية (100 ر.س) لرفع الحد إلى 50 منتجاً."
-                : "يمكنك زيادة 10 منتجات إضافية بـ 5 ر.س من إعدادات المتجر."}
+                ? `اشترك في الباقة الاحترافية السنوية (${proPlanSnapshot.priceSar} ر.س) لرفع الحد إلى ${proPlanSnapshot.maxProducts} منتجاً.`
+                : `يمكنك زيادة ${proPlanSnapshot.extraSlotSize} منتجات إضافية بـ ${proPlanSnapshot.extraSlotPriceSar} ر.س من إعدادات المتجر.`}
             </span>
             {store.planCode === "free" ? (
               <button
@@ -946,7 +981,7 @@ export default function ProductsPage() {
                 يلزم تجديد الاشتراك لرفع القيد
               </h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">
-                انتهت صلاحية اشتراكك السنوي، لذلك تم تعطيل إضافة وتعديل وحذف المنتجات وتقييد المنتجات الإضافية ما بعد الـ 50 منتجاً الأساسية. جدّد اشتراكك الآن لرفع القيد فوراً دون فقدان أي بيانات.
+                انتهت صلاحية اشتراكك السنوي، لذلك تم تعطيل إضافة وتعديل وحذف المنتجات وتقييد المنتجات الإضافية ما بعد الـ {store.baseMaxProducts} منتجاً الأساسية. جدّد اشتراكك الآن لرفع القيد فوراً دون فقدان أي بيانات.
               </p>
               <div className="mt-6 flex items-center justify-end gap-3">
                 <Button

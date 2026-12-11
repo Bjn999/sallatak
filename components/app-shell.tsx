@@ -175,7 +175,7 @@ export function AppShell({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2">
               <AlertTriangle size={16} className="shrink-0 text-amber-600" />
-              انتهت صلاحية اشتراكك السنوي. تم تقييد إضافة وتعديل وحذف المنتجات وإخفاء المنتجات ما بعد الـ 50 منتجاً الأساسية حتى يتم التجديد.
+              انتهت صلاحية اشتراكك السنوي. تم تقييد إضافة وتعديل وحذف المنتجات وإخفاء المنتجات ما بعد الـ {store.baseMaxProducts} منتجاً الأساسية حتى يتم التجديد.
             </span>
             <button
               type="button"

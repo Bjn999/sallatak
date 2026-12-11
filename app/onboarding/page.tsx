@@ -36,6 +36,7 @@ export default function Onboarding() {
   const [whatsappLocal, setWhatsappLocal] = useState("");
   const [category, setCategory] = useState(categories[0]);
   const [countries, setCountries] = useState<CountryPhoneOption[]>(FALLBACK_COUNTRIES);
+  const [freeMaxProducts, setFreeMaxProducts] = useState<number>(10);
   const [currency, setCurrency] = useState<CurrencyCode>(DEFAULT_CURRENCY);
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -82,11 +83,22 @@ export default function Onboarding() {
         return;
       }
 
-      const { data: countriesData } = await supabase
-        .from("countries")
-        .select(COUNTRIES_SELECT_FIELDS)
-        .eq("is_active", true)
-        .order("sort_order", { ascending: true });
+      const [{ data: countriesData }, { data: freePlanData }] = await Promise.all([
+        supabase
+          .from("countries")
+          .select(COUNTRIES_SELECT_FIELDS)
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("plans")
+          .select("max_products")
+          .eq("code", "free")
+          .maybeSingle(),
+      ]);
+
+      if (active && freePlanData && Number(freePlanData.max_products) > 0) {
+        setFreeMaxProducts(Number(freePlanData.max_products));
+      }
 
       if (!active) return;
 
@@ -209,7 +221,7 @@ export default function Onboarding() {
         </span>
         <h1 className="mt-2 text-3xl font-black">أنشئ متجرك</h1>
         <p className="mt-2 text-sm text-slate-500">
-          تبدأ تلقائياً بالباقة المجانية (حتى 10 منتجات) مع رابط متجر مباشر وجاهز للمشاركة.
+          تبدأ تلقائياً بالباقة المجانية (حتى {freeMaxProducts} منتجاً) مع رابط متجر مباشر وجاهز للمشاركة.
         </p>
 
         <div className="mt-7 grid gap-4 md:grid-cols-2">
