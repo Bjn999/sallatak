@@ -42,7 +42,7 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
   const { data, error } = await db
     .from("deposit_requests")
     .select(
-      "id, store_id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, sender_name, sender_phone, transfer_reference, receipt_path, status, note, created_at, reviewed_at, stores(name, slug, whatsapp), plans(name)"
+      "id, store_id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, sender_name, sender_phone, transfer_reference, receipt_path, status, note, created_at, reviewed_at, stores(name, slug, whatsapp), plans(name)"
     )
     .order("created_at", { ascending: false });
 
@@ -56,6 +56,9 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
     featured_period: "monthly" | "yearly" | null;
     requested_featured_days: number | null;
     amount: number | string;
+    original_amount?: number | string | null;
+    discount_amount?: number | string | null;
+    gift_code?: string | null;
     sender_name: string | null;
     sender_phone: string | null;
     transfer_reference: string | null;
@@ -87,6 +90,12 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
       featured_period: row.featured_period ?? null,
       requested_featured_days: Number(row.requested_featured_days ?? 0),
       amount: Number(row.amount ?? 0),
+      original_amount:
+        row.original_amount !== null && row.original_amount !== undefined
+          ? Number(row.original_amount)
+          : null,
+      discount_amount: Number(row.discount_amount ?? 0),
+      gift_code: row.gift_code ?? null,
       sender_name: row.sender_name,
       sender_phone: row.sender_phone,
       transfer_reference: row.transfer_reference ?? null,
@@ -312,7 +321,15 @@ export default function AdminDepositsPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 font-black text-slate-900 whitespace-nowrap">
-                        {dep.amount} ر.س
+                        <div>{dep.amount} ر.س</div>
+                        {dep.gift_code && (dep.discount_amount ?? 0) > 0 && (
+                          <div className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-amber-700">
+                            <span dir="ltr" className="rounded bg-amber-50 px-1.5 py-0.5 font-mono">
+                              {dep.gift_code}
+                            </span>
+                            <span>(-{dep.discount_amount} ر.س)</span>
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600">
                         <span className="block font-bold text-slate-800">

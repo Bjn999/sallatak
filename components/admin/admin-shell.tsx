@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Crown,
   ExternalLink,
+  Gift,
   Globe,
   History,
   Layers,
@@ -48,6 +49,12 @@ const primaryNavigation = [
     href: "/admin/subscriptions",
     label: "الاشتراكات",
     Icon: Crown,
+    badgeKey: null,
+  },
+  {
+    href: "/admin/gift-codes",
+    label: "أكواد الهدايا",
+    Icon: Gift,
     badgeKey: null,
   },
   {

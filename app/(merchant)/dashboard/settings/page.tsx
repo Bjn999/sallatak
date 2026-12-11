@@ -13,6 +13,8 @@ import {
   type DepositPaymentRequest,
   type SubmittedDeposit,
 } from "@/components/dashboard/UnifiedDepositModal";
+import { GiftCodeRedeemCard } from "@/components/dashboard/GiftCodeRedeemCard";
+import type { DepositRequestKind } from "@/lib/gift-codes";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -133,6 +135,7 @@ function SettingsContent() {
         ? { kind: "plan_upgrade", isRenewal: store.isExpired }
         : null
     );
+  const [pendingGiftCode, setPendingGiftCode] = useState("");
 
   // بيانات الحساب
   const [fullName, setFullName] = useState(user.fullName);
@@ -289,7 +292,7 @@ function SettingsContent() {
         db
           .from("deposit_requests")
           .select(
-            "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, transfer_reference, status, note, created_at"
+            "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, currency, sender_name, sender_phone, transfer_reference, status, note, created_at"
           )
           .eq("store_id", store.id)
           .order("created_at", { ascending: false })
@@ -1923,6 +1926,52 @@ function SettingsContent() {
               </div>
             </Card>
 
+            {/* بطاقة أكواد وبطاقات الهدايا / الخصم الموحّدة */}
+            <GiftCodeRedeemCard
+              storeId={store.id}
+              canUseExtraSlots={canBuyExtraSlots}
+              canRequestFeatured={canRequestFeatured}
+              onRedeemed={async () => {
+                await refreshStore();
+                const db = createClient();
+                const { data: addonsData } = await db
+                  .from("store_product_addons")
+                  .select("id, slots_added, price_sar, status, created_at")
+                  .eq("store_id", store.id)
+                  .order("created_at", { ascending: false })
+                  .limit(20);
+                if (addonsData) setAddons(addonsData as ProductAddonRow[]);
+              }}
+              onOpenDepositWithCode={(kind: DepositRequestKind, code: string) => {
+                setPendingGiftCode(code);
+                if (kind === "store_featured") {
+                  setPaymentRequest({
+                    kind: "store_featured",
+                    period: featuredPeriod,
+                    days: selectedFeaturedDays,
+                    amountSar: selectedFeaturedPrice,
+                  });
+                } else if (kind === "extra_slots") {
+                  setPaymentRequest({
+                    kind: "extra_slots",
+                    bundles,
+                    slotsAdded: bundles * store.extraSlotSize,
+                    amountSar: bundles * proExtraSlotPriceSar,
+                  });
+                } else {
+                  setPaymentRequest({
+                    kind: "plan_upgrade",
+                    isRenewal: store.isExpired,
+                    amountSar: proPlanPriceSar,
+                    freeMaxProducts: freePlanMaxProducts,
+                    proMaxProducts: proPlanMaxProducts,
+                    extraSlotSize: proExtraSlotSize,
+                    extraSlotPriceSar: proExtraSlotPriceSar,
+                  });
+                }
+              }}
+            />
+
             {/* شبكة غير متماثلة: العمود الأيمن للخدمات التفاعلية + العمود الأيسر ثابت للسجلات */}
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
               {/* العمود الأيمن (7 أعمدة): التوثيق + زيادة حصة المنتجات (أو مزايا الترقية) */}
@@ -2373,6 +2422,15 @@ function SettingsContent() {
                                 "ar-YE"
                               )}{" "}
                               · {d.amount} ر.س
+                              {d.gift_code && (d.discount_amount ?? 0) > 0 && (
+                                <span className="mr-1 font-bold text-amber-700">
+                                  (خصم {d.discount_amount} ر.س بكود{" "}
+                                  <span dir="ltr" className="font-mono">
+                                    {d.gift_code}
+                                  </span>
+                                  )
+                                </span>
+                              )}
                             </p>
                             {d.transfer_reference && (
                               <p className="mt-0.5 text-[11px] text-slate-500">
@@ -2604,14 +2662,30 @@ function SettingsContent() {
 
       <UnifiedDepositModal
         request={paymentRequest}
-        onClose={() => setPaymentRequest(null)}
+        initialGiftCode={pendingGiftCode}
+        onClose={() => {
+          setPaymentRequest(null);
+          setPendingGiftCode("");
+        }}
         userId={user.id}
         storeId={store.id}
         defaultSenderName={user.fullName}
         defaultSenderPhone={store.whatsapp}
         onSuccess={(created) => {
           setDeposits((prev) => [created, ...prev]);
+          setPendingGiftCode("");
           toast.success("تم إرسال سند الإيداع بنجاح للمراجعة.");
+        }}
+        onGiftRedeemed={async () => {
+          await refreshStore();
+          const db = createClient();
+          const { data: addonsData } = await db
+            .from("store_product_addons")
+            .select("id, slots_added, price_sar, status, created_at")
+            .eq("store_id", store.id)
+            .order("created_at", { ascending: false })
+            .limit(20);
+          if (addonsData) setAddons(addonsData as ProductAddonRow[]);
         }}
       />
     </AppShell>

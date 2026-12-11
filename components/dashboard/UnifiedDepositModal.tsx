@@ -2,11 +2,14 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  AlertCircle,
   BadgeCheck,
   Check,
   CheckCircle2,
+  Gift,
   Loader2,
   PackagePlus,
+  Percent,
   Sparkles,
   Upload,
   X,
@@ -21,6 +24,16 @@ import {
   MAX_UPLOAD_BYTES,
   prepareDepositReceiptFile,
 } from "@/lib/upload";
+import {
+  DEPOSIT_REQUEST_TYPE_LABELS,
+  doesInstantCodeMatchDepositKind,
+  formatGiftDateAr,
+  formatGiftRewardSummary,
+  isInstantRewardType,
+  normalizeGiftCodeInput,
+  type GiftCodePreviewResult,
+  type GiftCodeRedeemResult,
+} from "@/lib/gift-codes";
 import { triggerPushNotification } from "@/lib/push-client";
 import { getErrorMessage } from "@/lib/utils";
 
@@ -31,6 +44,9 @@ export interface SubmittedDeposit {
   featured_period?: "monthly" | "yearly" | null;
   requested_featured_days?: number;
   amount: number;
+  original_amount?: number | null;
+  discount_amount?: number;
+  gift_code?: string | null;
   currency: string;
   sender_name: string | null;
   sender_phone: string | null;
@@ -70,7 +86,9 @@ interface UnifiedDepositModalProps {
   storeId: string;
   defaultSenderName?: string;
   defaultSenderPhone?: string;
+  initialGiftCode?: string;
   onSuccess?: (deposit: SubmittedDeposit) => void;
+  onGiftRedeemed?: (result: GiftCodeRedeemResult) => Promise<void> | void;
 }
 
 function buildReceiptUploadPath(
@@ -118,14 +136,15 @@ function getRequestPresentation(
       ],
       successMessage:
         "سيقوم فريق الإدارة بمراجعة سند التحويل وتفعيل توثيق وتمييز متجرك في أقرب وقت.",
-      submitLabel: `إرسال سند التوثيق (${request.amountSar} ر.س)`,
+      submitLabelPrefix: "إرسال سند التوثيق",
     };
   }
 
   if (request.kind === "extra_slots") {
     return {
       title: "زيادة حصة المنتجات",
-      subtitle: "حوّل المبلغ ثم ارفع سند الإيداع لإضافة الحصة الإضافية لمتجرك.",
+      subtitle:
+        "حوّل المبلغ ثم ارفع سند الإيداع لإضافة الحصة الإضافية لمتجرك.",
       cardTitle: `إضافة +${request.slotsAdded} منتج إضافي`,
       cardBadge: `${request.bundles} ${request.bundles === 1 ? "حزمة" : "حزم"}`,
       amountSar: request.amountSar,
@@ -139,7 +158,7 @@ function getRequestPresentation(
         "تُشترى لمرة واحدة وتبقى مفعّلة مع كل تجديد سنوي",
       ],
       successMessage: `سيقوم فريق الإدارة بمراجعة السند وإضافة +${request.slotsAdded} منتج إلى حصة متجرك في أقرب وقت.`,
-      submitLabel: `إرسال سند إضافة +${request.slotsAdded} منتج (${request.amountSar} ر.س)`,
+      submitLabelPrefix: `إرسال سند إضافة +${request.slotsAdded} منتج`,
     };
   }
 
@@ -153,7 +172,8 @@ function getRequestPresentation(
     title: request.isRenewal
       ? "تجديد الباقة الاحترافية"
       : "ترقية إلى الباقة الاحترافية",
-    subtitle: "حوّل مبلغ الاشتراك ثم ارفع سند الإيداع لتفعيل الباقة فور المراجعة.",
+    subtitle:
+      "حوّل مبلغ الاشتراك ثم ارفع سند الإيداع لتفعيل الباقة فور المراجعة.",
     cardTitle: "الباقة الاحترافية (سنوية)",
     cardBadge: request.isRenewal ? "تجديد سنوي" : "ترقية سنوية",
     amountSar,
@@ -169,7 +189,7 @@ function getRequestPresentation(
     ],
     successMessage:
       "سيقوم فريق الإدارة بمراجعة بيانات التحويل وتفعيل الباقة الاحترافية السنوية في أقرب وقت.",
-    submitLabel: `إرسال سند الإيداع (${amountSar} ر.س)`,
+    submitLabelPrefix: "إرسال سند الإيداع",
   };
 }
 
@@ -180,7 +200,9 @@ function UnifiedDepositModalBody({
   storeId,
   defaultSenderName = "",
   defaultSenderPhone = "",
+  initialGiftCode = "",
   onSuccess,
+  onGiftRedeemed,
 }: Omit<UnifiedDepositModalProps, "request"> & {
   request: DepositPaymentRequest;
 }) {
@@ -193,6 +215,22 @@ function UnifiedDepositModalBody({
   const [fileNote, setFileNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+
+  // حالة الكود الموحّدة الذكية (تقبل أكواد الخصم + بطاقات التفعيل الفورية بدون صدام)
+  const [codeInput, setCodeInput] = useState(() =>
+    normalizeGiftCodeInput(initialGiftCode)
+  );
+  const [checkingCode, setCheckingCode] = useState(
+    () => normalizeGiftCodeInput(initialGiftCode).length >= 3
+  );
+  const [redeemingInstant, setRedeemingInstant] = useState(false);
+  const [codeError, setCodeError] = useState("");
+  const [codePreview, setCodePreview] = useState<GiftCodePreviewResult | null>(
+    null
+  );
+  const [instantSuccess, setInstantSuccess] =
+    useState<GiftCodeRedeemResult | null>(null);
+
   const [livePlans, setLivePlans] = useState<LivePlanSnapshot>({
     freeMax: request.kind === "plan_upgrade" ? request.freeMaxProducts ?? 10 : 10,
     proMax: request.kind === "plan_upgrade" ? request.proMaxProducts ?? 50 : 50,
@@ -204,13 +242,15 @@ function UnifiedDepositModalBody({
       request.kind === "plan_upgrade" ? request.extraSlotPriceSar ?? 5 : 5,
   });
 
-  // جلب القيم الحية للباقات إذا فُتح المودال من خارج صفحة الإعدادات (مثل AppShell)
+  // جلب القيم الحية للباقات إذا فُتح المودال من خارج صفحة الإعدادات
   useEffect(() => {
     if (request.kind !== "plan_upgrade") return;
     let active = true;
     const db = createClient();
     db.from("plans")
-      .select("code, max_products, price_sar, extra_slot_size, extra_slot_price_sar")
+      .select(
+        "code, max_products, price_sar, extra_slot_size, extra_slot_price_sar"
+      )
       .in("code", ["free", "pro_annual"])
       .then(({ data }) => {
         if (!active || !Array.isArray(data)) return;
@@ -253,6 +293,127 @@ function UnifiedDepositModalBody({
   }, [request.kind]);
 
   const meta = getRequestPresentation(request, livePlans);
+
+  const verifyGiftOrDiscountCode = async (
+    rawCode: string,
+    baseAmountSar: number
+  ) => {
+    const clean = normalizeGiftCodeInput(rawCode);
+    if (clean.length < 3) {
+      setCodeError("يرجى إدخال كود صحيح.");
+      setCodePreview(null);
+      return;
+    }
+
+    setCheckingCode(true);
+    setCodeError("");
+    try {
+      const db = createClient();
+      const { data, error } = await db.rpc("preview_platform_gift_code", {
+        p_store_id: storeId,
+        p_code: clean,
+        p_request_type: request.kind,
+        p_base_amount: baseAmountSar,
+      });
+
+      if (error) throw error;
+      const result = data as GiftCodePreviewResult;
+      setCodePreview(result);
+      setCodeInput(result.code || clean);
+    } catch (err: unknown) {
+      setCodePreview(null);
+      setCodeError(getErrorMessage(err, "تعذر التحقق من الكود."));
+    } finally {
+      setCheckingCode(false);
+    }
+  };
+
+  // تطبيق تلقائي إذا فُتح المودال قادماً من بطاقة الكود في الإعدادات مع كود مسبق
+  useEffect(() => {
+    const cleanInitial = normalizeGiftCodeInput(initialGiftCode);
+    if (cleanInitial.length < 3) return;
+    let active = true;
+    const db = createClient();
+
+    db.rpc("preview_platform_gift_code", {
+      p_store_id: storeId,
+      p_code: cleanInitial,
+      p_request_type: request.kind,
+      p_base_amount: meta.amountSar,
+    }).then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setCodePreview(null);
+        setCodeError(getErrorMessage(error, "تعذر التحقق من الكود."));
+      } else {
+        const result = data as GiftCodePreviewResult;
+        setCodePreview(result);
+        setCodeInput(result.code || cleanInitial);
+        setCodeError("");
+      }
+      setCheckingCode(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [initialGiftCode, storeId, request.kind, meta.amountSar]);
+
+  const clearAppliedCode = () => {
+    setCodeInput("");
+    setCodePreview(null);
+    setCodeError("");
+  };
+
+  const isAppliedDiscount =
+    codePreview?.reward_type === "deposit_discount" &&
+    codePreview.matches_request_type !== false &&
+    Number(codePreview.discount_amount ?? 0) > 0 &&
+    codePreview.final_amount !== null &&
+    codePreview.final_amount !== undefined;
+
+  const isInstantCode =
+    codePreview !== null && isInstantRewardType(codePreview.reward_type);
+
+  const isInstantMatchingModal =
+    isInstantCode &&
+    codePreview !== null &&
+    doesInstantCodeMatchDepositKind(codePreview.reward_type, request.kind);
+
+  const effectiveAmountSar = isAppliedDiscount
+    ? Number(codePreview.final_amount)
+    : meta.amountSar;
+
+  const appliedDiscountSar = isAppliedDiscount
+    ? Number(codePreview.discount_amount ?? 0)
+    : 0;
+
+  const handleInstantRedeem = async () => {
+    if (!codePreview || !isInstantCode) return;
+    setRedeemingInstant(true);
+    setCodeError("");
+    try {
+      const db = createClient();
+      const { data, error } = await db.rpc("redeem_platform_gift_code", {
+        p_store_id: storeId,
+        p_code: codePreview.code,
+      });
+
+      if (error) throw error;
+      const result = data as GiftCodeRedeemResult;
+      setInstantSuccess(result);
+      toast.success(result.message || "تم تفعيل الهدية بنجاح!");
+      if (onGiftRedeemed) {
+        await onGiftRedeemed(result);
+      }
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, "تعذر تفعيل بطاقة الهدية.");
+      setCodeError(msg);
+      toast.error(msg);
+    } finally {
+      setRedeemingInstant(false);
+    }
+  };
 
   const handleReceiptSelect = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -317,7 +478,7 @@ function UnifiedDepositModalBody({
 
     try {
       let planId: string | undefined;
-      let resolvedAmount = meta.amountSar;
+      let resolvedAmount = effectiveAmountSar;
 
       if (request.kind === "plan_upgrade") {
         const { data: proPlan, error: planErr } = await supabase
@@ -332,7 +493,9 @@ function UnifiedDepositModalBody({
           );
         }
         planId = proPlan.id;
-        resolvedAmount = Number(proPlan.price_sar ?? resolvedAmount);
+        if (!isAppliedDiscount) {
+          resolvedAmount = Number(proPlan.price_sar ?? resolvedAmount);
+        }
       }
 
       const rawExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
@@ -365,6 +528,10 @@ function UnifiedDepositModalBody({
         receipt_path: uploadedPath,
       };
 
+      if (isAppliedDiscount && codePreview?.code) {
+        insertPayload.gift_code = codePreview.code;
+      }
+
       if (planId) {
         insertPayload.plan_id = planId;
       }
@@ -377,7 +544,7 @@ function UnifiedDepositModalBody({
         .from("deposit_requests")
         .insert(insertPayload)
         .select(
-          "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, currency, sender_name, sender_phone, transfer_reference, status, note, created_at"
+          "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, currency, sender_name, sender_phone, transfer_reference, status, note, created_at"
         )
         .single();
 
@@ -406,7 +573,7 @@ function UnifiedDepositModalBody({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-sm sm:p-5"
-      onClick={() => !submitting && onClose()}
+      onClick={() => !submitting && !redeemingInstant && onClose()}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -432,7 +599,7 @@ function UnifiedDepositModalBody({
           <button
             type="button"
             onClick={onClose}
-            disabled={submitting}
+            disabled={submitting || redeemingInstant}
             className="shrink-0 rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
             aria-label="إغلاق"
           >
@@ -440,9 +607,36 @@ function UnifiedDepositModalBody({
           </button>
         </div>
 
-        {/* جسم المودال — تخطيط أفقي من عمودين على الشاشات المتوسطة والكبيرة */}
+        {/* جسم المودال */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
-          {submitted ? (
+          {instantSuccess ? (
+            <div className="mx-auto max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
+              <CheckCircle2 size={44} className="mx-auto text-emerald-600" />
+              <h3 className="mt-3 text-lg font-black text-emerald-950">
+                {instantSuccess.message}
+              </h3>
+              {instantSuccess.new_ends_at && (
+                <p className="mt-1.5 text-xs font-bold text-emerald-800">
+                  تاريخ انتهاء الباقة الجديد:{" "}
+                  {formatGiftDateAr(instantSuccess.new_ends_at)}
+                </p>
+              )}
+              {instantSuccess.new_featured_until && (
+                <p className="mt-1.5 text-xs font-bold text-emerald-800">
+                  تاريخ انتهاء التوثيق الجديد:{" "}
+                  {formatGiftDateAr(instantSuccess.new_featured_until)}
+                </p>
+              )}
+              {instantSuccess.new_limit && (
+                <p className="mt-1.5 text-xs font-bold text-emerald-800">
+                  الحد الفعلي الجديد للمنتجات: {instantSuccess.new_limit} منتجاً
+                </p>
+              )}
+              <Button onClick={onClose} className="mt-5 w-full">
+                تم، ممتاز!
+              </Button>
+            </div>
+          ) : submitted ? (
             <div className="mx-auto max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
               <CheckCircle2 size={40} className="mx-auto text-emerald-600" />
               <h3 className="mt-3 text-lg font-black text-emerald-900">
@@ -456,188 +650,435 @@ function UnifiedDepositModalBody({
               </Button>
             </div>
           ) : (
-            <div className="grid gap-5 md:grid-cols-12 md:items-start">
-              {/* العمود الأيمن: ملخص الخدمة + حسابات الإيداع */}
-              <div className="min-w-0 space-y-4 md:col-span-6">
-                <div className={`rounded-2xl border p-4 ${meta.accentBox}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${meta.accentCheckBg}`}
-                      >
-                        <Check size={12} />
-                      </span>
-                      <div className="min-w-0">
-                        <h3 className="truncate text-sm font-black text-slate-900">
-                          {meta.cardTitle}
-                        </h3>
-                        <p className={`text-[11px] font-bold ${meta.accentPrice}`}>
-                          {meta.cardBadge}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 text-left">
-                      <p className={`text-lg font-black ${meta.accentPrice}`}>
-                        {meta.amountSar} ر.س
-                      </p>
-                      <p className="text-[10px] font-bold text-slate-500">
-                        {meta.periodSuffix}
-                      </p>
-                    </div>
-                  </div>
-
-                  <ul className="mt-3 space-y-1 border-t border-slate-200/70 pt-2.5 text-[11px] font-bold text-slate-700">
-                    {meta.bullets.map((bullet) => (
-                      <li key={bullet} className="flex items-center gap-1.5">
-                        <Check
-                          size={13}
-                          className={`shrink-0 ${meta.accentPrice}`}
-                        />
-                        <span>{bullet}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <PaymentAccountsBox amountSar={meta.amountSar} />
-              </div>
-
-              {/* العمود الأيسر: بيانات التحويل ورفع السند */}
-              <form
-                onSubmit={handleSubmit}
-                className="flex min-w-0 flex-col justify-between space-y-4 rounded-2xl border border-slate-100 bg-slate-50/50 p-4 md:col-span-6"
-              >
-                <div className="min-w-0 space-y-3.5">
-                  <p className="text-xs font-black text-slate-800">
-                    تأكيد بيانات التحويل وسند الإيداع
-                  </p>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      اسم المُودِع / صاحب الحوالة
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={senderName}
-                      onChange={(e) => setSenderName(e.target.value)}
-                      placeholder="الاسم الثلاثي كما في السند"
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-emerald-500"
-                    />
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        رقم هاتف المُودِع
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        dir="ltr"
-                        value={senderPhone}
-                        onChange={(e) => setSenderPhone(e.target.value)}
-                        placeholder="777000000"
-                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left text-sm outline-emerald-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        رقم الحوالة / العملية (اختياري)
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={80}
-                        dir="ltr"
-                        value={transferReference}
-                        onChange={(e) => setTransferReference(e.target.value)}
-                        placeholder="مثال: 98451230"
-                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left font-mono text-sm outline-emerald-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="min-w-0">
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      سند الإيداع (صورة أو PDF · حتى 1 ميجابايت)
-                    </label>
-                    <label
-                      className={`flex w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-white p-4 text-center text-xs font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
-                        preparingFile ? "pointer-events-none opacity-70" : ""
-                      }`}
+            <div className="space-y-4">
+              {/* شريط الكود الذكي الموحّد (كود خصم أو بطاقة هدية) */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-black text-slate-800">
+                    <Gift size={15} className="text-emerald-600" />
+                    هل لديك كود خصم أو بطاقة هدية؟
+                  </span>
+                  {codePreview && (
+                    <button
+                      type="button"
+                      onClick={clearAppliedCode}
+                      disabled={submitting || redeemingInstant}
+                      className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
                     >
-                      <div className="flex w-full min-w-0 items-center justify-center gap-2">
-                        {preparingFile ? (
-                          <Loader2
-                            size={16}
-                            className="shrink-0 animate-spin text-emerald-600"
-                          />
-                        ) : (
-                          <Upload size={16} className="shrink-0" />
-                        )}
-                        {preparingFile ? (
-                          <span className="truncate">
-                            جارٍ تجهيز وضغط الملف...
-                          </span>
-                        ) : file ? (
-                          <span className="flex min-w-0 max-w-full items-center gap-1.5">
-                            <span
-                              dir="ltr"
-                              title={file.name}
-                              className="min-w-0 truncate text-slate-800"
-                            >
-                              {file.name}
-                            </span>
-                            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                              {formatFileSize(file.size)}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="truncate">
-                            اختر صورة أو PDF لسند الإيداع
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[11px] font-normal text-slate-400">
-                        يتم ضغط الصور الكبيرة تلقائياً لتسريع الرفع
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,.pdf"
-                        disabled={preparingFile || submitting}
-                        className="hidden"
-                        onChange={handleReceiptSelect}
-                      />
-                    </label>
-                    {fileNote && (
-                      <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
-                        {fileNote}
-                      </p>
-                    )}
-                  </div>
+                      إزالة الكود
+                    </button>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-2.5 pt-1">
+                <div className="mt-2 flex gap-2">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={codeInput}
+                    onChange={(e) => {
+                      setCodeInput(normalizeGiftCodeInput(e.target.value));
+                      if (codeError) setCodeError("");
+                      if (codePreview) setCodePreview(null);
+                    }}
+                    placeholder="أدخل الكود هنا (مثال: SAVE-2026 أو GIFT-...)"
+                    maxLength={36}
+                    disabled={checkingCode || submitting || redeemingInstant}
+                    className="h-9 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-left font-mono text-xs font-black uppercase outline-emerald-500"
+                  />
                   <Button
                     type="button"
+                    size="sm"
                     variant="outline"
-                    onClick={onClose}
-                    disabled={submitting || preparingFile}
-                    className="flex-1"
+                    disabled={
+                      checkingCode ||
+                      submitting ||
+                      redeemingInstant ||
+                      codeInput.trim().length < 3
+                    }
+                    onClick={() =>
+                      void verifyGiftOrDiscountCode(codeInput, meta.amountSar)
+                    }
+                    className="h-9 shrink-0"
                   >
-                    إلغاء
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={submitting || preparingFile}
-                    className="flex-[1.8]"
-                  >
-                    {submitting ? "جارٍ الإرسال..." : meta.submitLabel}
+                    {checkingCode ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      "تطبيق"
+                    )}
                   </Button>
                 </div>
-              </form>
+
+                {codeError && (
+                  <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-rose-600">
+                    <AlertCircle size={13} className="shrink-0" />
+                    {codeError}
+                  </p>
+                )}
+
+                {/* حالة 1: كود خصم مطبّق بنجاح */}
+                {isAppliedDiscount && codePreview && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">
+                    <span className="flex items-center gap-1.5">
+                      <Percent size={14} className="text-emerald-600" />
+                      تم تطبيق الخصم ({formatGiftRewardSummary(codePreview)}) ·
+                      وفّرت {appliedDiscountSar} ر.س!
+                    </span>
+                    <span className="font-black text-emerald-700">
+                      الصافي للتحويل: {effectiveAmountSar} ر.س
+                    </span>
+                  </div>
+                )}
+
+                {/* حالة 2: كود خصم لكنه مخصص لخدمة أخرى أو يتجاوز المبلغ */}
+                {codePreview?.reward_type === "deposit_discount" &&
+                  codePreview.matches_request_type === false && (
+                    <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+                      <p className="flex items-center gap-1.5">
+                        <AlertCircle size={14} className="shrink-0" />
+                        {codePreview.mismatch_reason ||
+                          "هذا الكود غير مخصص لهذا النوع من الطلبات."}
+                      </p>
+                      {(codePreview.applicable_request_types || []).length >
+                        0 && (
+                        <p className="mt-1 text-[11px] font-normal text-amber-800">
+                          الطلبات المشمولة بهذا الكود:{" "}
+                          {(codePreview.applicable_request_types || [])
+                            .map((t) => DEPOSIT_REQUEST_TYPE_LABELS[t])
+                            .join("، ")}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                {/* حالة 3: بطاقة تفعيل فورية لخدمة مختلفة عن المودال المفتوح */}
+                {isInstantCode && !isInstantMatchingModal && codePreview && (
+                  <div className="mt-2.5 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs">
+                    <p className="font-black text-sky-950">
+                      🎁 هذا الكود هو بطاقة تفعيل فورية لـ «
+                      {formatGiftRewardSummary(codePreview)}» وليس خصماً على «
+                      {DEPOSIT_REQUEST_TYPE_LABELS[request.kind]}».
+                    </p>
+                    {!codePreview.eligible && codePreview.ineligible_reason ? (
+                      <p className="mt-1 font-bold text-amber-800">
+                        {codePreview.ineligible_reason}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-sky-800">
+                        يمكنك تفعيل هذه الهدية مجاناً الآن مباشرة، أو إزالة
+                        الكود ومتابعة طلبك الحالي.
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {codePreview.eligible && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={redeemingInstant}
+                          onClick={() => void handleInstantRedeem()}
+                        >
+                          {redeemingInstant ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <CheckCircle2 size={14} />
+                          )}
+                          تفعيل ({formatGiftRewardSummary(codePreview)}) الآن
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={redeemingInstant}
+                        onClick={clearAppliedCode}
+                      >
+                        إزالة الكود ومتابعة الطلب
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* حالة 4 (Auto-Pivot): بطاقة تفعيل فورية مطابقة للمودال -> إخفاء التحويل والسند بالكامل! */}
+              {isInstantMatchingModal && codePreview ? (
+                <div className="rounded-3xl border-2 border-emerald-200 bg-emerald-50/70 p-6 text-center">
+                  <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-emerald-600 text-white shadow-sm">
+                    <Gift size={28} />
+                  </span>
+                  <h3 className="mt-3 text-lg font-black text-emerald-950">
+                    بطاقة تفعيل فورية — مجاناً بدون تحويل أو سند!
+                  </h3>
+                  <p className="mt-1 text-sm font-bold text-emerald-800">
+                    {formatGiftRewardSummary(codePreview)}
+                  </p>
+
+                  {codePreview.reward_type === "plan_activation" &&
+                    codePreview.projected_ends_at && (
+                      <p className="mt-1.5 text-xs font-bold text-emerald-700">
+                        {codePreview.is_extension
+                          ? `تمديد تراكمي فوق اشتراكك الحالي حتى: ${formatGiftDateAr(
+                              codePreview.projected_ends_at
+                            )}`
+                          : `يستمر الاشتراك حتى تاريخ: ${formatGiftDateAr(
+                              codePreview.projected_ends_at
+                            )}`}
+                      </p>
+                    )}
+
+                  {codePreview.reward_type === "store_featured" &&
+                    codePreview.eligible &&
+                    codePreview.projected_featured_until && (
+                      <p className="mt-1.5 text-xs font-bold text-emerald-700">
+                        {codePreview.is_extension
+                          ? `تمديد تراكمي للتوثيق حتى: ${formatGiftDateAr(
+                              codePreview.projected_featured_until
+                            )}`
+                          : `يستمر التوثيق حتى تاريخ: ${formatGiftDateAr(
+                              codePreview.projected_featured_until
+                            )}`}
+                      </p>
+                    )}
+
+                  {codePreview.reward_type === "extra_slots" &&
+                    codePreview.eligible && (
+                      <p className="mt-1.5 text-xs font-bold text-emerald-700">
+                        سيرتفع حد متجرك من {codePreview.current_limit} إلى{" "}
+                        {codePreview.projected_limit} منتجاً فوراً.
+                      </p>
+                    )}
+
+                  {!codePreview.eligible && codePreview.ineligible_reason && (
+                    <div className="mx-auto mt-3 max-w-md rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800">
+                      {codePreview.ineligible_reason}
+                    </div>
+                  )}
+
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <Button
+                      type="button"
+                      size="lg"
+                      disabled={!codePreview.eligible || redeemingInstant}
+                      onClick={() => void handleInstantRedeem()}
+                    >
+                      {redeemingInstant ? (
+                        <>
+                          <Loader2 size={16} className="animate-spin" />
+                          جارٍ التفعيل الفوري...
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 size={16} />
+                          تفعيل الآن مجاناً
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={redeemingInstant}
+                      onClick={clearAppliedCode}
+                    >
+                      إزالة الكود والعودة للتحويل البنكي
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid gap-5 md:grid-cols-12 md:items-start">
+                  {/* العمود الأيمن: ملخص الخدمة + حسابات الإيداع */}
+                  <div className="min-w-0 space-y-4 md:col-span-6">
+                    <div className={`rounded-2xl border p-4 ${meta.accentBox}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${meta.accentCheckBg}`}
+                          >
+                            <Check size={12} />
+                          </span>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-sm font-black text-slate-900">
+                              {meta.cardTitle}
+                            </h3>
+                            <p
+                              className={`text-[11px] font-bold ${meta.accentPrice}`}
+                            >
+                              {meta.cardBadge}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-left">
+                          {isAppliedDiscount && (
+                            <p className="text-xs font-bold text-slate-400 line-through">
+                              {meta.amountSar} ر.س
+                            </p>
+                          )}
+                          <p
+                            className={`text-lg font-black ${meta.accentPrice}`}
+                          >
+                            {effectiveAmountSar} ر.س
+                          </p>
+                          <p className="text-[10px] font-bold text-slate-500">
+                            {meta.periodSuffix}
+                          </p>
+                        </div>
+                      </div>
+
+                      <ul className="mt-3 space-y-1 border-t border-slate-200/70 pt-2.5 text-[11px] font-bold text-slate-700">
+                        {meta.bullets.map((bullet) => (
+                          <li key={bullet} className="flex items-center gap-1.5">
+                            <Check
+                              size={13}
+                              className={`shrink-0 ${meta.accentPrice}`}
+                            />
+                            <span>{bullet}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <PaymentAccountsBox amountSar={effectiveAmountSar} />
+                  </div>
+
+                  {/* العمود الأيسر: بيانات التحويل ورفع السند */}
+                  <form
+                    onSubmit={handleSubmit}
+                    className="flex min-w-0 flex-col justify-between space-y-4 rounded-2xl border border-slate-100 bg-slate-50/50 p-4 md:col-span-6"
+                  >
+                    <div className="min-w-0 space-y-3.5">
+                      <p className="text-xs font-black text-slate-800">
+                        تأكيد بيانات التحويل وسند الإيداع
+                      </p>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-slate-700">
+                          اسم المُودِع / صاحب الحوالة
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={senderName}
+                          onChange={(e) => setSenderName(e.target.value)}
+                          placeholder="الاسم الثلاثي كما في السند"
+                          className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-emerald-500"
+                        />
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-xs font-bold text-slate-700">
+                            رقم هاتف المُودِع
+                          </label>
+                          <input
+                            type="tel"
+                            required
+                            dir="ltr"
+                            value={senderPhone}
+                            onChange={(e) => setSenderPhone(e.target.value)}
+                            placeholder="777000000"
+                            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left text-sm outline-emerald-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-bold text-slate-700">
+                            رقم الحوالة / العملية (اختياري)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            dir="ltr"
+                            value={transferReference}
+                            onChange={(e) =>
+                              setTransferReference(e.target.value)
+                            }
+                            placeholder="مثال: 98451230"
+                            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left font-mono text-sm outline-emerald-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-xs font-bold text-slate-700">
+                          سند الإيداع (صورة أو PDF · حتى 1 ميجابايت)
+                        </label>
+                        <label
+                          className={`flex w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-white p-4 text-center text-xs font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
+                            preparingFile ? "pointer-events-none opacity-70" : ""
+                          }`}
+                        >
+                          <div className="flex w-full min-w-0 items-center justify-center gap-2">
+                            {preparingFile ? (
+                              <Loader2
+                                size={16}
+                                className="shrink-0 animate-spin text-emerald-600"
+                              />
+                            ) : (
+                              <Upload size={16} className="shrink-0" />
+                            )}
+                            {preparingFile ? (
+                              <span className="truncate">
+                                جارٍ تجهيز وضغط الملف...
+                              </span>
+                            ) : file ? (
+                              <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                                <span
+                                  dir="ltr"
+                                  title={file.name}
+                                  className="min-w-0 truncate text-slate-800"
+                                >
+                                  {file.name}
+                                </span>
+                                <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                  {formatFileSize(file.size)}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="truncate">
+                                اختر صورة أو PDF لسند الإيداع
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] font-normal text-slate-400">
+                            يتم ضغط الصور الكبيرة تلقائياً لتسريع الرفع
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,.pdf"
+                            disabled={preparingFile || submitting}
+                            className="hidden"
+                            onChange={handleReceiptSelect}
+                          />
+                        </label>
+                        {fileNote && (
+                          <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
+                            {fileNote}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={onClose}
+                        disabled={submitting || preparingFile}
+                        className="flex-1"
+                      >
+                        إلغاء
+                      </Button>
+                      <Button
+                        type="submit"
+                        disabled={submitting || preparingFile}
+                        className="flex-[1.8]"
+                      >
+                        {submitting
+                          ? "جارٍ الإرسال..."
+                          : `${meta.submitLabelPrefix} (${effectiveAmountSar} ر.س)`}
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -648,14 +1089,24 @@ function UnifiedDepositModalBody({
 
 export function UnifiedDepositModal({
   request,
+  initialGiftCode = "",
   ...rest
 }: UnifiedDepositModalProps) {
   if (!request) return null;
   const modalKey =
     request.kind === "store_featured"
-      ? `featured-${request.period}-${request.amountSar}`
+      ? `featured-${request.period}-${request.amountSar}-${initialGiftCode}`
       : request.kind === "extra_slots"
-      ? `slots-${request.bundles}-${request.amountSar}`
-      : `upgrade-${request.isRenewal ? "renew" : "new"}-${request.amountSar ?? "live"}`;
-  return <UnifiedDepositModalBody key={modalKey} request={request} {...rest} />;
+      ? `slots-${request.bundles}-${request.amountSar}-${initialGiftCode}`
+      : `upgrade-${request.isRenewal ? "renew" : "new"}-${
+          request.amountSar ?? "live"
+        }-${initialGiftCode}`;
+  return (
+    <UnifiedDepositModalBody
+      key={modalKey}
+      request={request}
+      initialGiftCode={initialGiftCode}
+      {...rest}
+    />
+  );
 }

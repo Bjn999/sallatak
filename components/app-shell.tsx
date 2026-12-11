@@ -43,7 +43,7 @@ export function AppShell({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { user, store, newOrdersCount } = useMerchantStore();
+  const { user, store, refreshStore, newOrdersCount } = useMerchantStore();
   const { canInstall, promptInstall } = usePwaInstall();
   const [copied, setCopied] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
@@ -283,6 +283,7 @@ export function AppShell({
         isRenewal={store.isExpired}
         defaultSenderName={user.fullName}
         defaultSenderPhone={store.whatsapp}
+        onGiftRedeemed={() => refreshStore()}
       />
     </main>
   );

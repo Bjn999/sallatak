@@ -30,6 +30,9 @@ export type AdminDepositItem = {
   featured_period: "monthly" | "yearly" | null;
   requested_featured_days: number;
   amount: number;
+  original_amount?: number | null;
+  discount_amount?: number;
+  gift_code?: string | null;
   sender_name: string | null;
   sender_phone: string | null;
   transfer_reference: string | null;
@@ -305,9 +308,19 @@ function DepositReviewModalBody({
                     <p className="mt-0.5 font-black text-emerald-700">
                       {deposit.amount} ر.س
                     </p>
-                    <p className="text-[10px] text-slate-400">
-                      أو ما يعادله بالعملة المحلية
-                    </p>
+                    {deposit.gift_code && (deposit.discount_amount ?? 0) > 0 ? (
+                      <p className="text-[10px] font-bold text-amber-700">
+                        بدلاً من {deposit.original_amount ?? deposit.amount + (deposit.discount_amount ?? 0)} ر.س · كود{" "}
+                        <span dir="ltr" className="font-mono">
+                          {deposit.gift_code}
+                        </span>{" "}
+                        (-{deposit.discount_amount} ر.س)
+                      </p>
+                    ) : (
+                      <p className="text-[10px] text-slate-400">
+                        أو ما يعادله بالعملة المحلية
+                      </p>
+                    )}
                   </div>
                   <div>
                     <p className="text-slate-400">اسم المودع / المرسل</p>

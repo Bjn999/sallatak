@@ -46,6 +46,16 @@ const ACTION_META: Record<
     tone: "bg-sky-50 text-sky-700",
     category: "deposits",
   },
+  create_platform_gift_codes: {
+    label: "إنشاء أكواد / بطاقات هدايا",
+    tone: "bg-emerald-50 text-emerald-700",
+    category: "config",
+  },
+  revoke_platform_gift_code: {
+    label: "إيقاف كود هدية",
+    tone: "bg-rose-50 text-rose-700",
+    category: "config",
+  },
   update_featured_pricing: {
     label: "تحديث تسعير توثيق المتاجر",
     tone: "bg-violet-50 text-violet-700",

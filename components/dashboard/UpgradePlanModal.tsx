@@ -5,6 +5,7 @@ import {
   UnifiedDepositModal,
   type SubmittedDeposit,
 } from "@/components/dashboard/UnifiedDepositModal";
+import type { GiftCodeRedeemResult } from "@/lib/gift-codes";
 
 export type { SubmittedDeposit };
 
@@ -16,7 +17,9 @@ interface UpgradePlanModalProps {
   isRenewal?: boolean;
   defaultSenderName?: string;
   defaultSenderPhone?: string;
+  initialGiftCode?: string;
   onSuccess?: (deposit: SubmittedDeposit) => void;
+  onGiftRedeemed?: (result: GiftCodeRedeemResult) => Promise<void> | void;
 }
 
 export function UpgradePlanModal({
