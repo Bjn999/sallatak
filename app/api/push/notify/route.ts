@@ -115,7 +115,7 @@ export async function POST(req: Request) {
       const { data: depositRow } = await adminDb
         .from("deposit_requests")
         .select(
-          "id, store_id, request_type, amount, requested_extra_slots, featured_period, push_notified_at, stores(name, owner_id)"
+          "id, store_id, request_type, amount, requested_extra_slots, featured_period, payment_method, push_notified_at, stores(name, owner_id)"
         )
         .eq("id", body.depositId)
         .maybeSingle();
@@ -154,10 +154,13 @@ export async function POST(req: Request) {
           ? `زيادة +${depositRow.requested_extra_slots || 10} منتج`
           : "ترقية للباقة الاحترافية";
 
+      const isWaReq = depositRow.payment_method === "whatsapp_request";
       const result = await sendPushToSubscriptions(
         (adminSubs || []) as PushSubscriptionRow[],
         {
-          title: "💳 سند إيداع جديد للمراجعة",
+          title: isWaReq
+            ? "💬 طلب ترقية / دفع جديد (واتساب)"
+            : "💳 سند إيداع جديد للمراجعة",
           body: `متجر "${storeObj?.name || "متجر"}" · ${typeLabel} (${Number(
             depositRow.amount ?? 0
           )} ر.س)`,

@@ -66,6 +66,11 @@ const ACTION_META: Record<
     tone: "bg-emerald-50 text-emerald-700",
     category: "payments",
   },
+  update_deposit_flow: {
+    label: "تغيير طريقة استقبال طلبات الدفع",
+    tone: "bg-sky-50 text-sky-700",
+    category: "payments",
+  },
   reject_deposit_request: {
     label: "رفض طلب إيداع",
     tone: "bg-rose-50 text-rose-700",

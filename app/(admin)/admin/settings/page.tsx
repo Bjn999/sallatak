@@ -3,9 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck,
+  CheckCircle2,
   Edit3,
   Landmark,
+  MessageCircle,
   Plus,
+  ReceiptText,
   RefreshCw,
   Send,
   Settings,
@@ -25,10 +28,14 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import {
+  DEFAULT_DEPOSIT_FLOW,
   DEFAULT_FEATURED_PRICING,
   DEFAULT_UNIFIED_TRANSFER,
+  parseDepositFlowConfig,
   parseFeaturedPricing,
   parseUnifiedTransferConfig,
+  type DepositFlowConfig,
+  type DepositFlowMode,
   type FeaturedPricingConfig,
   type UnifiedTransferConfig,
 } from "@/lib/store-utils";
@@ -76,6 +83,7 @@ async function fetchSettingsData(): Promise<{
   general: GeneralSettings;
   featuredPricing: FeaturedPricingConfig;
   unifiedTransfer: UnifiedTransferConfig;
+  depositFlow: DepositFlowConfig;
 }> {
   const db = createClient();
   const [
@@ -83,6 +91,7 @@ async function fetchSettingsData(): Promise<{
     { data: settingsData },
     { data: featuredData },
     { data: transferData },
+    { data: flowData },
   ] = await Promise.all([
     db
       .from("payment_accounts")
@@ -106,6 +115,11 @@ async function fetchSettingsData(): Promise<{
       .select("value")
       .eq("key", "unified_transfer")
       .maybeSingle(),
+    db
+      .from("platform_settings")
+      .select("value")
+      .eq("key", "deposit_flow")
+      .maybeSingle(),
   ]);
 
   if (accErr) throw accErr;
@@ -128,6 +142,7 @@ async function fetchSettingsData(): Promise<{
     general,
     featuredPricing: parseFeaturedPricing(featuredData?.value),
     unifiedTransfer: parseUnifiedTransferConfig(transferData?.value),
+    depositFlow: parseDepositFlowConfig(flowData?.value, general.support_whatsapp),
   };
 }
 
@@ -401,11 +416,15 @@ export default function AdminSettingsPage() {
   const [unifiedTransfer, setUnifiedTransfer] = useState<UnifiedTransferConfig>(
     DEFAULT_UNIFIED_TRANSFER
   );
+  const [depositFlow, setDepositFlow] = useState<DepositFlowConfig>(
+    DEFAULT_DEPOSIT_FLOW
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
   const [savingFeatured, setSavingFeatured] = useState(false);
   const [savingTransfer, setSavingTransfer] = useState(false);
+  const [savingFlow, setSavingFlow] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -426,6 +445,7 @@ export default function AdminSettingsPage() {
         setGeneral(res.general);
         setFeaturedPricing(res.featuredPricing);
         setUnifiedTransfer(res.unifiedTransfer);
+        setDepositFlow(res.depositFlow);
       })
       .catch((err: unknown) => {
         if (active) toast.error(getErrorMessage(err, "تعذر تحميل الإعدادات."));
@@ -447,6 +467,7 @@ export default function AdminSettingsPage() {
       setGeneral(res.general);
       setFeaturedPricing(res.featuredPricing);
       setUnifiedTransfer(res.unifiedTransfer);
+      setDepositFlow(res.depositFlow);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر تحديث الإعدادات."));
     } finally {
@@ -619,6 +640,48 @@ export default function AdminSettingsPage() {
     }
   }
 
+  async function handleSaveDepositFlow(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanWa = depositFlow.whatsapp_number.trim();
+    if (depositFlow.mode === "whatsapp_request" && cleanWa.replace(/\D/g, "").length < 7) {
+      toast.warning("يرجى إدخال رقم واتساب صحيح لاستقبال طلبات الترقية والدفع.");
+      return;
+    }
+
+    setSavingFlow(true);
+    try {
+      const db = createClient();
+      const payload: DepositFlowConfig = {
+        mode: depositFlow.mode,
+        whatsapp_number: cleanWa || DEFAULT_DEPOSIT_FLOW.whatsapp_number,
+      };
+
+      const { error } = await db.from("platform_settings").upsert({
+        key: "deposit_flow",
+        value: payload,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+
+      setDepositFlow(payload);
+      await db.rpc("log_admin_action", {
+        p_action: "update_deposit_flow",
+        p_target_type: "platform_settings",
+        p_target_id: null,
+        p_details: payload,
+      });
+      toast.success(
+        payload.mode === "whatsapp_request"
+          ? "تم تفعيل وضع «الطلب والتواصل عبر واتساب» بنجاح."
+          : "تم تفعيل وضع «الإيداع المباشر ورفع السند» بنجاح."
+      );
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر حفظ طريقة استقبال طلبات الدفع."));
+    } finally {
+      setSavingFlow(false);
+    }
+  }
+
   async function handleSaveUnifiedTransfer(e: React.FormEvent) {
     e.preventDefault();
 
@@ -725,6 +788,129 @@ export default function AdminSettingsPage() {
 
         {tab === "payments" && (
           <div className="mt-6 space-y-6">
+            {/* مفتاح التحكم بطريقة استقبال طلبات الترقية والدفع */}
+            <Card className="border-emerald-200/80 bg-gradient-to-l from-emerald-50/40 via-white to-white p-6">
+              <form onSubmit={handleSaveDepositFlow} className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-600 text-white">
+                      <MessageCircle size={19} />
+                    </span>
+                    <div>
+                      <h2 className="text-base font-black text-slate-900">
+                        طريقة استقبال طلبات الترقية والخدمات المدفوعة
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        اختر كيف يُكمل التاجر طلب الترقية أو التوثيق أو الحزم الإضافية؛ يمكنك التبديل بين الوضعين في أي وقت دون فقدان أي بيانات.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  {(
+                    [
+                      {
+                        value: "whatsapp_request" as DepositFlowMode,
+                        title: "طلب ترقية والتواصل عبر واتساب",
+                        badge: "موصى به حالياً",
+                        icon: MessageCircle,
+                        desc: "يُرسل التاجر طلبه بدون رفع سند مسبق، وتُخفى أرقام حساباتك عن الواجهة، ثم يُتاح له زر واتساب جاهز لإتمام الدفع معك مباشرة قبل الاعتماد.",
+                      },
+                      {
+                        value: "direct_receipt" as DepositFlowMode,
+                        title: "إيداع مباشر مع رفع سند الإيداع",
+                        badge: "للمرحلة التوسعية",
+                        icon: ReceiptText,
+                        desc: "تظهر بيانات الحوالة الموحدة وقائمة الحسابات البنكية للتجار مباشرة داخل النافذة، ويُلزم التاجر برفع صورة أو PDF لسند التحويل.",
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = depositFlow.mode === opt.value;
+                    const OptIcon = opt.icon;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setDepositFlow((prev) => ({
+                            ...prev,
+                            mode: opt.value,
+                          }))
+                        }
+                        className={`flex flex-col items-start rounded-2xl border-2 p-4 text-right transition cursor-pointer ${
+                          selected
+                            ? "border-emerald-600 bg-emerald-50/50 shadow-xs"
+                            : "border-slate-200 bg-white hover:border-slate-300"
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-sm font-black text-slate-900">
+                            <OptIcon
+                              size={16}
+                              className={
+                                selected ? "text-emerald-600" : "text-slate-400"
+                              }
+                            />
+                            {opt.title}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                              selected
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            {selected && <CheckCircle2 size={11} />}
+                            {selected ? "الوضع النشط" : opt.badge}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xs leading-5 text-slate-600">
+                          {opt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-12 sm:items-end">
+                  <label className="block text-xs font-bold text-slate-700 sm:col-span-8">
+                    رقم واتساب المنصة لاستلام طلبات الدفع والتأكيد (مع رمز الدولة)
+                    <input
+                      type="tel"
+                      dir="ltr"
+                      value={depositFlow.whatsapp_number}
+                      onChange={(e) =>
+                        setDepositFlow((prev) => ({
+                          ...prev,
+                          whatsapp_number: e.target.value,
+                        }))
+                      }
+                      placeholder="967733182782"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left font-mono text-sm font-bold outline-emerald-500"
+                    />
+                  </label>
+                  <div className="sm:col-span-4 flex justify-end">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={savingFlow}
+                      className="h-10 w-full sm:w-auto"
+                    >
+                      {savingFlow ? "جارٍ الحفظ..." : "حفظ طريقة الاستقبال"}
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            </Card>
+
+            {depositFlow.mode === "whatsapp_request" && (
+              <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-xs font-bold text-amber-900">
+                ملاحظة: بيانات الحوالة الموحدة وقائمة الحسابات أدناه محفوظة وجاهزة، لكنها{" "}
+                <b>مخفية حالياً عن التجار</b> لأن الوضع النشط هو «طلب ترقية والتواصل عبر واتساب». ستظهر للتجار تلقائياً متى ما بدّلت إلى وضع «الإيداع المباشر».
+              </div>
+            )}
+
             {/* بيانات الحوالة الثابتة عبر الشبكة الموحدة (تظهر أعلى قائمة الحسابات في مودال الإيداع) */}
             <Card className="p-6">
               <form onSubmit={handleSaveUnifiedTransfer} className="space-y-4">

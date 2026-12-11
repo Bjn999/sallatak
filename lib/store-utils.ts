@@ -459,6 +459,59 @@ export function parseUnifiedTransferConfig(
   };
 }
 
+export type DepositFlowMode = "whatsapp_request" | "direct_receipt";
+
+export interface DepositFlowConfig {
+  mode: DepositFlowMode;
+  whatsapp_number: string;
+}
+
+export const DEFAULT_DEPOSIT_FLOW: DepositFlowConfig = {
+  mode: "whatsapp_request",
+  whatsapp_number: "967733182782",
+};
+
+export function parseDepositFlowConfig(
+  raw: unknown,
+  fallbackWhatsapp?: string
+): DepositFlowConfig {
+  const fallbackNumber =
+    (fallbackWhatsapp || "").trim() || DEFAULT_DEPOSIT_FLOW.whatsapp_number;
+
+  if (!raw || typeof raw !== "object") {
+    return {
+      mode: DEFAULT_DEPOSIT_FLOW.mode,
+      whatsapp_number: fallbackNumber,
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const mode: DepositFlowMode =
+    obj.mode === "direct_receipt" ? "direct_receipt" : "whatsapp_request";
+  const rawWa =
+    typeof obj.whatsapp_number === "string" ? obj.whatsapp_number.trim() : "";
+
+  return {
+    mode,
+    whatsapp_number: rawWa || fallbackNumber,
+  };
+}
+
+/**
+ * تطبيع رقم واتساب لإنتاج رابط wa.me صالح
+ * يدعم الأرقام اليمنية المحلية المكونة من 9 أرقام تبدأ بـ 7 بإضافة 967 تلقائياً
+ */
+export function normalizeWhatsAppDigits(raw: string | null | undefined): string {
+  let digits = (raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("00")) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 9 && digits.startsWith("7")) {
+    digits = `967${digits}`;
+  }
+  return digits;
+}
+
 export interface MissingProfileField {
   key: string;
   label: string;

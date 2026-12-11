@@ -9,8 +9,10 @@ import {
   Clock,
   Gift,
   Loader2,
+  MessageCircle,
   PackagePlus,
   Percent,
+  ShieldCheck,
   Sparkles,
   Upload,
   X,
@@ -19,6 +21,12 @@ import { Button } from "@/components/ui/button";
 import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import {
+  DEFAULT_DEPOSIT_FLOW,
+  normalizeWhatsAppDigits,
+  parseDepositFlowConfig,
+  type DepositFlowConfig,
+} from "@/lib/store-utils";
 import {
   BANK_RECEIPTS_BUCKET,
   formatFileSize,
@@ -52,6 +60,7 @@ export interface SubmittedDeposit {
   sender_name: string | null;
   sender_phone: string | null;
   transfer_reference?: string | null;
+  payment_method?: "whatsapp_request" | "direct_receipt" | null;
   status: string;
   note: string | null;
   created_at: string;
@@ -85,6 +94,7 @@ interface UnifiedDepositModalProps {
   onClose: () => void;
   userId: string;
   storeId: string;
+  storeName?: string;
   defaultSenderName?: string;
   defaultSenderPhone?: string;
   initialGiftCode?: string;
@@ -116,13 +126,16 @@ interface LivePlanSnapshot {
 
 function getRequestPresentation(
   request: DepositPaymentRequest,
-  livePlans: LivePlanSnapshot
+  livePlans: LivePlanSnapshot,
+  isWhatsAppMode: boolean
 ) {
   if (request.kind === "store_featured") {
     const periodLabel = request.period === "yearly" ? "سنوي" : "شهري";
     return {
       title: "توثيق وتمييز المتجر",
-      subtitle: "حوّل المبلغ ثم ارفع سند الإيداع لتفعيل التوثيق فور المراجعة.",
+      subtitle: isWhatsAppMode
+        ? "أرسل طلب التوثيق الآن وسنتواصل معك عبر واتساب لإتمام الدفع وتفعيل الشارة."
+        : "حوّل المبلغ ثم ارفع سند الإيداع لتفعيل التوثيق فور المراجعة.",
       cardTitle: `توثيق متجر (${periodLabel} · ${request.days} يوماً)`,
       cardBadge: "محدد للتفعيل",
       amountSar: request.amountSar,
@@ -135,17 +148,21 @@ function getRequestPresentation(
         "شارة «متجر موثّق ✓» في صفحة متجرك والتذييل",
         "ظهور متجرك في قسم المتاجر الموثّقة بالصفحة الرئيسية",
       ],
-      successMessage:
-        "سيقوم فريق الإدارة بمراجعة سند التحويل وتفعيل توثيق وتمييز متجرك في أقرب وقت.",
-      submitLabelPrefix: "إرسال سند التوثيق",
+      successMessage: isWhatsAppMode
+        ? "تم تسجيل طلب توثيق متجرك بنجاح؛ يمكنك المبادرة بالتواصل عبر واتساب الآن لإتمام الدفع وتفعيل الشارة فوراً."
+        : "سيقوم فريق الإدارة بمراجعة سند التحويل وتفعيل توثيق وتمييز متجرك في أقرب وقت.",
+      submitLabelPrefix: isWhatsAppMode
+        ? "إرسال طلب التوثيق"
+        : "إرسال سند التوثيق",
     };
   }
 
   if (request.kind === "extra_slots") {
     return {
       title: "زيادة حصة المنتجات",
-      subtitle:
-        "حوّل المبلغ ثم ارفع سند الإيداع لإضافة الحصة الإضافية لمتجرك.",
+      subtitle: isWhatsAppMode
+        ? "أرسل طلب الحصة الإضافية الآن وسنتواصل معك عبر واتساب لإتمام الدفع والتفعيل."
+        : "حوّل المبلغ ثم ارفع سند الإيداع لإضافة الحصة الإضافية لمتجرك.",
       cardTitle: `إضافة +${request.slotsAdded} منتج إضافي`,
       cardBadge: `${request.bundles} ${request.bundles === 1 ? "حزمة" : "حزم"}`,
       amountSar: request.amountSar,
@@ -158,8 +175,12 @@ function getRequestPresentation(
         `زيادة فورية بمقدار +${request.slotsAdded} منتج إلى حد متجرك`,
         "تُشترى لمرة واحدة وتبقى مفعّلة مع كل تجديد سنوي",
       ],
-      successMessage: `سيقوم فريق الإدارة بمراجعة السند وإضافة +${request.slotsAdded} منتج إلى حصة متجرك في أقرب وقت.`,
-      submitLabelPrefix: `إرسال سند إضافة +${request.slotsAdded} منتج`,
+      successMessage: isWhatsAppMode
+        ? `تم تسجيل طلب إضافة +${request.slotsAdded} منتج بنجاح؛ يمكنك التواصل عبر واتساب الآن لإتمام الدفع والتفعيل فوراً.`
+        : `سيقوم فريق الإدارة بمراجعة السند وإضافة +${request.slotsAdded} منتج إلى حصة متجرك في أقرب وقت.`,
+      submitLabelPrefix: isWhatsAppMode
+        ? `إرسال طلب إضافة +${request.slotsAdded} منتج`
+        : `إرسال سند إضافة +${request.slotsAdded} منتج`,
     };
   }
 
@@ -173,8 +194,9 @@ function getRequestPresentation(
     title: request.isRenewal
       ? "تجديد الباقة الاحترافية"
       : "ترقية إلى الباقة الاحترافية",
-    subtitle:
-      "حوّل مبلغ الاشتراك ثم ارفع سند الإيداع لتفعيل الباقة فور المراجعة.",
+    subtitle: isWhatsAppMode
+      ? "أرسل طلبك الآن وسنتواصل معك عبر واتساب لإتمام الدفع وتفعيل الباقة فوراً."
+      : "حوّل مبلغ الاشتراك ثم ارفع سند الإيداع لتفعيل الباقة فور المراجعة.",
     cardTitle: "الباقة الاحترافية (سنوية)",
     cardBadge: request.isRenewal ? "تجديد سنوي" : "ترقية سنوية",
     amountSar,
@@ -188,9 +210,14 @@ function getRequestPresentation(
       `حزم إضافية (+${slotSize} منتجات بـ ${slotPrice} ر.س لمرة واحدة)`,
       "أهلية توثيق وتمييز المتجر بشارة «متجر موثّق ✓»",
     ],
-    successMessage:
-      "سيقوم فريق الإدارة بمراجعة بيانات التحويل وتفعيل الباقة الاحترافية السنوية في أقرب وقت.",
-    submitLabelPrefix: "إرسال سند الإيداع",
+    successMessage: isWhatsAppMode
+      ? "تم تسجيل طلب الباقة الاحترافية بنجاح؛ يمكنك التواصل عبر واتساب الآن لإتمام الدفع وتفعيل الباقة فوراً."
+      : "سيقوم فريق الإدارة بمراجعة بيانات التحويل وتفعيل الباقة الاحترافية السنوية في أقرب وقت.",
+    submitLabelPrefix: isWhatsAppMode
+      ? request.isRenewal
+        ? "إرسال طلب التجديد"
+        : "إرسال طلب الترقية"
+      : "إرسال سند الإيداع",
   };
 }
 
@@ -199,6 +226,7 @@ function UnifiedDepositModalBody({
   onClose,
   userId,
   storeId,
+  storeName = "",
   defaultSenderName = "",
   defaultSenderPhone = "",
   initialGiftCode = "",
@@ -216,6 +244,12 @@ function UnifiedDepositModalBody({
   const [fileNote, setFileNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submittedDeposit, setSubmittedDeposit] =
+    useState<SubmittedDeposit | null>(null);
+  const [depositFlow, setDepositFlow] = useState<DepositFlowConfig>(
+    DEFAULT_DEPOSIT_FLOW
+  );
+  const [loadingFlow, setLoadingFlow] = useState(true);
 
   // حالة الكود الموحّدة الذكية (تقبل أكواد الخصم + بطاقات التفعيل الفورية بدون صدام)
   const [codeInput, setCodeInput] = useState(() =>
@@ -293,7 +327,35 @@ function UnifiedDepositModalBody({
     };
   }, [request.kind]);
 
-  const meta = getRequestPresentation(request, livePlans);
+  // جلب وضع استقبال الطلبات (واتساب أو إيداع مباشر) + رقم واتساب المنصة
+  useEffect(() => {
+    let active = true;
+    const db = createClient();
+    db.from("platform_settings")
+      .select("key, value")
+      .in("key", ["deposit_flow", "general"])
+      .then(({ data }) => {
+        if (!active) return;
+        const rows = (data || []) as Array<{ key: string; value: unknown }>;
+        const flowRow = rows.find((r) => r.key === "deposit_flow");
+        const genRow = rows.find((r) => r.key === "general");
+        const supportWa =
+          genRow?.value &&
+          typeof genRow.value === "object" &&
+          typeof (genRow.value as Record<string, unknown>).support_whatsapp ===
+            "string"
+            ? String((genRow.value as Record<string, unknown>).support_whatsapp)
+            : "";
+        setDepositFlow(parseDepositFlowConfig(flowRow?.value, supportWa));
+        setLoadingFlow(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const isWhatsAppMode = depositFlow.mode === "whatsapp_request";
+  const meta = getRequestPresentation(request, livePlans, isWhatsAppMode);
 
   const verifyGiftOrDiscountCode = async (
     rawCode: string,
@@ -454,23 +516,33 @@ function UnifiedDepositModalBody({
     const cleanPhone = senderPhone.trim();
 
     if (cleanName.length < 2) {
-      toast.warning("يرجى إدخال اسم المُودِع أو صاحب الحوالة.");
+      toast.warning(
+        isWhatsAppMode
+          ? "يرجى إدخال اسمك الكامل."
+          : "يرجى إدخال اسم المُودِع أو صاحب الحوالة."
+      );
       return;
     }
 
     if (cleanPhone.length < 6) {
-      toast.warning("يرجى إدخال رقم هاتف المُودِع للتواصل.");
+      toast.warning(
+        isWhatsAppMode
+          ? "يرجى إدخال رقم الواتساب للتواصل."
+          : "يرجى إدخال رقم هاتف المُودِع للتواصل."
+      );
       return;
     }
 
-    if (!file) {
-      toast.warning("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
-      return;
-    }
+    if (!isWhatsAppMode) {
+      if (!file) {
+        toast.warning("يرجى رفع صورة أو ملف PDF لسند الإيداع أولاً.");
+        return;
+      }
 
-    if (file.size > MAX_UPLOAD_BYTES) {
-      toast.warning("حجم سند الإيداع يجب ألا يتجاوز 1 ميجابايت.");
-      return;
+      if (file.size > MAX_UPLOAD_BYTES) {
+        toast.warning("حجم سند الإيداع يجب ألا يتجاوز 1 ميجابايت.");
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -499,22 +571,24 @@ function UnifiedDepositModalBody({
         }
       }
 
-      const rawExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "jpg";
-      const fileTag =
-        request.kind === "store_featured"
-          ? `featured-${request.period}`
-          : request.kind === "extra_slots"
-          ? "slots"
-          : "upgrade";
-      uploadedPath = buildReceiptUploadPath(userId, fileTag, safeExt);
+      if (!isWhatsAppMode && file) {
+        const rawExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
+        const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "jpg";
+        const fileTag =
+          request.kind === "store_featured"
+            ? `featured-${request.period}`
+            : request.kind === "extra_slots"
+            ? "slots"
+            : "upgrade";
+        uploadedPath = buildReceiptUploadPath(userId, fileTag, safeExt);
 
-      const { error: uploadErr } = await supabase.storage
-        .from(BANK_RECEIPTS_BUCKET)
-        .upload(uploadedPath, file, {
-          contentType: file.type || undefined,
-        });
-      if (uploadErr) throw uploadErr;
+        const { error: uploadErr } = await supabase.storage
+          .from(BANK_RECEIPTS_BUCKET)
+          .upload(uploadedPath, file, {
+            contentType: file.type || undefined,
+          });
+        if (uploadErr) throw uploadErr;
+      }
 
       const insertPayload: Record<string, unknown> = {
         store_id: storeId,
@@ -525,8 +599,11 @@ function UnifiedDepositModalBody({
         currency: "SAR",
         sender_name: cleanName,
         sender_phone: cleanPhone,
-        transfer_reference: transferReference.trim() || null,
+        transfer_reference: isWhatsAppMode
+          ? null
+          : transferReference.trim() || null,
         receipt_path: uploadedPath,
+        payment_method: isWhatsAppMode ? "whatsapp_request" : "direct_receipt",
       };
 
       if (isAppliedDiscount && codePreview?.code) {
@@ -545,15 +622,20 @@ function UnifiedDepositModalBody({
         .from("deposit_requests")
         .insert(insertPayload)
         .select(
-          "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, currency, sender_name, sender_phone, transfer_reference, status, note, created_at"
+          "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, currency, sender_name, sender_phone, transfer_reference, payment_method, status, note, created_at"
         )
         .single();
 
       if (insertErr) {
-        await supabase.storage.from(BANK_RECEIPTS_BUCKET).remove([uploadedPath]);
+        if (uploadedPath) {
+          await supabase.storage
+            .from(BANK_RECEIPTS_BUCKET)
+            .remove([uploadedPath]);
+        }
         throw insertErr;
       }
 
+      setSubmittedDeposit((created as SubmittedDeposit) || null);
       setSubmitted(true);
       if (created?.id) {
         triggerPushNotification({
@@ -565,11 +647,43 @@ function UnifiedDepositModalBody({
         onSuccess(created as SubmittedDeposit);
       }
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, "حدث خطأ أثناء إرسال سند الإيداع."));
+      toast.error(
+        getErrorMessage(
+          err,
+          isWhatsAppMode
+            ? "حدث خطأ أثناء إرسال الطلب."
+            : "حدث خطأ أثناء إرسال سند الإيداع."
+        )
+      );
     } finally {
       setSubmitting(false);
     }
   };
+
+  const platformWaDigits = normalizeWhatsAppDigits(depositFlow.whatsapp_number);
+  const whatsappConfirmUrl = (() => {
+    if (!platformWaDigits) return "";
+    const finalAmount = submittedDeposit?.amount ?? effectiveAmountSar;
+    const appliedCode = submittedDeposit?.gift_code ?? (isAppliedDiscount ? codePreview?.code : null);
+    const shortId = submittedDeposit?.id
+      ? submittedDeposit.id.slice(0, 8).toUpperCase()
+      : "";
+    const lines = [
+      "مرحباً إدارة منصة سلتك 👋",
+      "أرسلت طلب خدمة من لوحة التحكم وأرغب في إتمام الدفع والتفعيل:",
+      storeName ? `• المتجر: ${storeName}` : "",
+      `• الخدمة: ${meta.cardTitle}`,
+      appliedCode
+        ? `• المبلغ المطلوب: ${finalAmount} ر.س (بعد كود الخصم: ${appliedCode})`
+        : `• المبلغ المطلوب: ${finalAmount} ر.س`,
+      `• الاسم: ${senderName.trim() || defaultSenderName}`,
+      `• رقم التواصل: ${senderPhone.trim() || defaultSenderPhone}`,
+      shortId ? `• رقم الطلب: #${shortId}` : "",
+    ].filter(Boolean);
+    return `https://wa.me/${platformWaDigits}?text=${encodeURIComponent(
+      lines.join("\n")
+    )}`;
+  })();
 
   return (
     <div
@@ -638,29 +752,99 @@ function UnifiedDepositModalBody({
               </Button>
             </div>
           ) : submitted ? (
-            <div className="mx-auto max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
-              <CheckCircle2 size={40} className="mx-auto text-emerald-600" />
-              <h3 className="mt-3 text-lg font-black text-emerald-900">
-                تم استلام سند الإيداع بنجاح
-              </h3>
-              <p className="mt-1.5 text-xs leading-6 text-emerald-800">
-                {meta.successMessage}
-              </p>
-              <div className="mt-4 rounded-xl border border-emerald-200/80 bg-white/85 p-3.5 text-right text-xs leading-6 text-slate-700">
-                <p className="flex items-center gap-1.5 font-black text-emerald-900">
-                  <Clock size={14} className="shrink-0 text-emerald-600" />
-                  مدة المراجعة والتفعيل
+            isWhatsAppMode ? (
+              <div className="mx-auto max-w-md rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 text-center">
+                <CheckCircle2 size={42} className="mx-auto text-emerald-600" />
+                <h3 className="mt-3 text-lg font-black text-emerald-950">
+                  تم استلام طلبك بنجاح!
+                </h3>
+                <p className="mt-1.5 text-xs leading-6 text-emerald-900/90">
+                  {meta.successMessage}
                 </p>
-                <p className="mt-1 text-[11.5px] leading-5 text-slate-600">
-                  تتم مراجعة السند والرد عليه <b>خلال 24 ساعة كحد أقصى</b> (حسب
-                  ضغط الطلبات، وغالباً في وقت أسرع). لا داعي للقلق إن لم يظهر
-                  التغيير فوراً؛ سيتفعّل طلبك تلقائياً فور الاعتماد ويمكنك متابعة
-                  حالته من <b>سجل طلبات الإيداع</b>.
+
+                <div className="mt-4 rounded-xl border border-emerald-200/80 bg-white/90 p-3.5 text-right text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">الخدمة</span>
+                    <span className="font-black text-slate-900">
+                      {meta.cardTitle}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">المبلغ المطلوب</span>
+                    <span className="font-black text-emerald-700">
+                      {submittedDeposit?.amount ?? effectiveAmountSar} ر.س
+                    </span>
+                  </div>
+                  {submittedDeposit?.id && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500">رقم الطلب</span>
+                      <span
+                        dir="ltr"
+                        className="font-mono font-black text-slate-700"
+                      >
+                        #{submittedDeposit.id.slice(0, 8).toUpperCase()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {whatsappConfirmUrl && (
+                  <a
+                    href={whatsappConfirmUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-black text-white shadow-sm hover:bg-emerald-700 transition"
+                  >
+                    <MessageCircle size={18} />
+                    تواصل عبر واتساب لإتمام الدفع الآن
+                  </a>
+                )}
+
+                <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] leading-5 text-slate-600">
+                  <Clock size={13} className="shrink-0 text-emerald-600" />
+                  يمكنك المبادرة عبر واتساب الآن لتسريع التفعيل، أو انتظار تواصلنا
+                  معك خلال 24 ساعة كحد أقصى.
                 </p>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onClose}
+                  className="mt-4 w-full bg-white"
+                >
+                  إغلاق
+                </Button>
               </div>
-              <Button onClick={onClose} className="mt-5 w-full">
-                حسناً
-              </Button>
+            ) : (
+              <div className="mx-auto max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
+                <CheckCircle2 size={40} className="mx-auto text-emerald-600" />
+                <h3 className="mt-3 text-lg font-black text-emerald-900">
+                  تم استلام سند الإيداع بنجاح
+                </h3>
+                <p className="mt-1.5 text-xs leading-6 text-emerald-800">
+                  {meta.successMessage}
+                </p>
+                <div className="mt-4 rounded-xl border border-emerald-200/80 bg-white/85 p-3.5 text-right text-xs leading-6 text-slate-700">
+                  <p className="flex items-center gap-1.5 font-black text-emerald-900">
+                    <Clock size={14} className="shrink-0 text-emerald-600" />
+                    مدة المراجعة والتفعيل
+                  </p>
+                  <p className="mt-1 text-[11.5px] leading-5 text-slate-600">
+                    تتم مراجعة السند والرد عليه <b>خلال 24 ساعة كحد أقصى</b> (حسب
+                    ضغط الطلبات، وغالباً في وقت أسرع). لا داعي للقلق إن لم يظهر
+                    التغيير فوراً؛ سيتفعّل طلبك تلقائياً فور الاعتماد ويمكنك متابعة
+                    حالته من <b>سجل طلبات الإيداع</b>.
+                  </p>
+                </div>
+                <Button onClick={onClose} className="mt-5 w-full">
+                  حسناً
+                </Button>
+              </div>
+            )
+          ) : loadingFlow ? (
+            <div className="flex flex-col items-center justify-center gap-2.5 py-16 text-slate-400">
+              <Loader2 size={28} className="animate-spin text-emerald-600" />
+              <p className="text-xs font-bold">جارٍ تجهيز تفاصيل الطلب...</p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -737,7 +921,8 @@ function UnifiedDepositModalBody({
                       وفّرت {appliedDiscountSar} ر.س!
                     </span>
                     <span className="font-black text-emerald-700">
-                      الصافي للتحويل: {effectiveAmountSar} ر.س
+                      {isWhatsAppMode ? "المبلغ النهائي:" : "الصافي للتحويل:"}{" "}
+                      {effectiveAmountSar} ر.س
                     </span>
                   </div>
                 )}
@@ -890,7 +1075,9 @@ function UnifiedDepositModalBody({
                       disabled={redeemingInstant}
                       onClick={clearAppliedCode}
                     >
-                      إزالة الكود والعودة للتحويل البنكي
+                      {isWhatsAppMode
+                        ? "إزالة الكود والعودة للطلب"
+                        : "إزالة الكود والعودة للتحويل البنكي"}
                     </Button>
                   </div>
                 </div>
@@ -948,37 +1135,75 @@ function UnifiedDepositModalBody({
                       </ul>
                     </div>
 
-                    <PaymentAccountsBox amountSar={effectiveAmountSar} />
+                    {isWhatsAppMode ? (
+                      <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+                        <p className="flex items-center gap-1.5 text-xs font-black text-emerald-950">
+                          <ShieldCheck size={15} className="text-emerald-600" />
+                          كيف تتم عملية الدفع والتفعيل؟
+                        </p>
+                        <ol className="mt-2.5 space-y-2 text-[11.5px] leading-5 text-slate-700">
+                          <li className="flex items-start gap-2">
+                            <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-emerald-600 text-[10px] font-black text-white">
+                              1
+                            </span>
+                            <span>
+                              أرسل طلبك الآن من النموذج المقابل{" "}
+                              <b>دون الحاجة للتحويل المسبق</b>.
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-emerald-600 text-[10px] font-black text-white">
+                              2
+                            </span>
+                            <span>
+                              تواصل معنا مباشرة عبر <b>واتساب المنصة</b> (أو انتظر
+                              تواصلنا معك) لتزويدك ببيانات الإيداع وتفعيل الخدمة
+                              فوراً.
+                            </span>
+                          </li>
+                        </ol>
+                      </div>
+                    ) : (
+                      <PaymentAccountsBox amountSar={effectiveAmountSar} />
+                    )}
                   </div>
 
-                  {/* العمود الأيسر: بيانات التحويل ورفع السند */}
+                  {/* العمود الأيسر: بيانات التواصل أو بيانات التحويل ورفع السند */}
                   <form
                     onSubmit={handleSubmit}
                     className="flex min-w-0 flex-col justify-between space-y-4 rounded-2xl border border-slate-100 bg-slate-50/50 p-4 md:col-span-6"
                   >
                     <div className="min-w-0 space-y-3.5">
                       <p className="text-xs font-black text-slate-800">
-                        تأكيد بيانات التحويل وسند الإيداع
+                        {isWhatsAppMode
+                          ? "بيانات التواصل لإتمام الطلب عبر واتساب"
+                          : "تأكيد بيانات التحويل وسند الإيداع"}
                       </p>
 
                       <div>
                         <label className="mb-1 block text-xs font-bold text-slate-700">
-                          اسم المُودِع / صاحب الحوالة
+                          {isWhatsAppMode
+                            ? "اسمك الكامل"
+                            : "اسم المُودِع / صاحب الحوالة"}
                         </label>
                         <input
                           type="text"
                           required
                           value={senderName}
                           onChange={(e) => setSenderName(e.target.value)}
-                          placeholder="الاسم الثلاثي كما في السند"
+                          placeholder={
+                            isWhatsAppMode
+                              ? "مثال: محمد علي"
+                              : "الاسم الثلاثي كما في السند"
+                          }
                           className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-emerald-500"
                         />
                       </div>
 
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      {isWhatsAppMode ? (
                         <div>
                           <label className="mb-1 block text-xs font-bold text-slate-700">
-                            رقم هاتف المُودِع
+                            رقم الواتساب للتواصل
                           </label>
                           <input
                             type="tel"
@@ -989,84 +1214,110 @@ function UnifiedDepositModalBody({
                             placeholder="777000000"
                             className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left text-sm outline-emerald-500"
                           />
+                          <p className="mt-1.5 text-[11px] text-slate-500">
+                            سنتواصل معك على هذا الرقم عبر واتساب لتأكيد بيانات
+                            الدفع وتفعيل الخدمة، كما سيظهر لك زر واتساب مباشر
+                            فور إرسال الطلب.
+                          </p>
                         </div>
-
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-slate-700">
-                            رقم الحوالة / العملية (اختياري)
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={80}
-                            dir="ltr"
-                            value={transferReference}
-                            onChange={(e) =>
-                              setTransferReference(e.target.value)
-                            }
-                            placeholder="مثال: 98451230"
-                            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left font-mono text-sm outline-emerald-500"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="min-w-0">
-                        <label className="mb-1 block text-xs font-bold text-slate-700">
-                          سند الإيداع (صورة أو PDF · حتى 1 ميجابايت)
-                        </label>
-                        <label
-                          className={`flex w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-white p-4 text-center text-xs font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
-                            preparingFile ? "pointer-events-none opacity-70" : ""
-                          }`}
-                        >
-                          <div className="flex w-full min-w-0 items-center justify-center gap-2">
-                            {preparingFile ? (
-                              <Loader2
-                                size={16}
-                                className="shrink-0 animate-spin text-emerald-600"
+                      ) : (
+                        <>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-xs font-bold text-slate-700">
+                                رقم هاتف المُودِع
+                              </label>
+                              <input
+                                type="tel"
+                                required
+                                dir="ltr"
+                                value={senderPhone}
+                                onChange={(e) => setSenderPhone(e.target.value)}
+                                placeholder="777000000"
+                                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left text-sm outline-emerald-500"
                               />
-                            ) : (
-                              <Upload size={16} className="shrink-0" />
-                            )}
-                            {preparingFile ? (
-                              <span className="truncate">
-                                جارٍ تجهيز وضغط الملف...
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-xs font-bold text-slate-700">
+                                رقم الحوالة / العملية (اختياري)
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={80}
+                                dir="ltr"
+                                value={transferReference}
+                                onChange={(e) =>
+                                  setTransferReference(e.target.value)
+                                }
+                                placeholder="مثال: 98451230"
+                                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-left font-mono text-sm outline-emerald-500"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="min-w-0">
+                            <label className="mb-1 block text-xs font-bold text-slate-700">
+                              سند الإيداع (صورة أو PDF · حتى 1 ميجابايت)
+                            </label>
+                            <label
+                              className={`flex w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-white p-4 text-center text-xs font-bold text-slate-500 hover:border-emerald-400 hover:bg-emerald-50/30 transition ${
+                                preparingFile
+                                  ? "pointer-events-none opacity-70"
+                                  : ""
+                              }`}
+                            >
+                              <div className="flex w-full min-w-0 items-center justify-center gap-2">
+                                {preparingFile ? (
+                                  <Loader2
+                                    size={16}
+                                    className="shrink-0 animate-spin text-emerald-600"
+                                  />
+                                ) : (
+                                  <Upload size={16} className="shrink-0" />
+                                )}
+                                {preparingFile ? (
+                                  <span className="truncate">
+                                    جارٍ تجهيز وضغط الملف...
+                                  </span>
+                                ) : file ? (
+                                  <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                                    <span
+                                      dir="ltr"
+                                      title={file.name}
+                                      className="min-w-0 truncate text-slate-800"
+                                    >
+                                      {file.name}
+                                    </span>
+                                    <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                      {formatFileSize(file.size)}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="truncate">
+                                    اختر صورة أو PDF لسند الإيداع
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] font-normal text-slate-400">
+                                يتم ضغط الصور الكبيرة تلقائياً لتسريع الرفع
                               </span>
-                            ) : file ? (
-                              <span className="flex min-w-0 max-w-full items-center gap-1.5">
-                                <span
-                                  dir="ltr"
-                                  title={file.name}
-                                  className="min-w-0 truncate text-slate-800"
-                                >
-                                  {file.name}
-                                </span>
-                                <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                                  {formatFileSize(file.size)}
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="truncate">
-                                اختر صورة أو PDF لسند الإيداع
-                              </span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,.pdf"
+                                disabled={preparingFile || submitting}
+                                className="hidden"
+                                onChange={handleReceiptSelect}
+                              />
+                            </label>
+                            {fileNote && (
+                              <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
+                                {fileNote}
+                              </p>
                             )}
                           </div>
-                          <span className="text-[11px] font-normal text-slate-400">
-                            يتم ضغط الصور الكبيرة تلقائياً لتسريع الرفع
-                          </span>
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp,.pdf"
-                            disabled={preparingFile || submitting}
-                            className="hidden"
-                            onChange={handleReceiptSelect}
-                          />
-                        </label>
-                        {fileNote && (
-                          <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
-                            {fileNote}
-                          </p>
-                        )}
-                      </div>
+                        </>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2.5 pt-1">

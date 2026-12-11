@@ -1131,12 +1131,15 @@ export default function ProductsPage() {
           onClose={() => setIsUpgradeModalOpen(false)}
           userId={user.id}
           storeId={store.id}
+          storeName={store.name}
           isRenewal={store.isExpired}
           defaultSenderName={user.fullName}
           defaultSenderPhone={store.whatsapp}
-          onSuccess={() => {
+          onSuccess={(created) => {
             showToast(
-              "تم إرسال سند الإيداع للمراجعة. يمكنك متابعة حالته من إعدادات المتجر.",
+              created.payment_method === "whatsapp_request"
+                ? "تم استلام طلب الترقية بنجاح. يمكنك متابعته من إعدادات المتجر."
+                : "تم إرسال سند الإيداع للمراجعة. يمكنك متابعة حالته من إعدادات المتجر.",
               "success"
             );
           }}

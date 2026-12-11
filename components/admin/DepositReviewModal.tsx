@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { triggerPushNotification } from "@/lib/push-client";
+import { normalizeWhatsAppDigits } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 export type AdminDepositItem = {
@@ -36,7 +37,8 @@ export type AdminDepositItem = {
   sender_name: string | null;
   sender_phone: string | null;
   transfer_reference: string | null;
-  receipt_path: string;
+  receipt_path: string | null;
+  payment_method?: "whatsapp_request" | "direct_receipt" | null;
   status: "pending" | "approved" | "rejected";
   note: string | null;
   created_at: string;
@@ -97,7 +99,10 @@ function DepositReviewModalBody({
   const [urlError, setUrlError] = useState("");
   const [submitting, setSubmitting] = useState<"approve" | "reject" | null>(null);
 
-  const isPdf = deposit.receipt_path.toLowerCase().endsWith(".pdf");
+  const hasReceipt = Boolean(deposit.receipt_path);
+  const isWhatsAppRequest =
+    deposit.payment_method === "whatsapp_request" || !hasReceipt;
+  const isPdf = (deposit.receipt_path || "").toLowerCase().endsWith(".pdf");
 
   useEffect(() => {
     if (!deposit.receipt_path) return;
@@ -142,12 +147,12 @@ function DepositReviewModalBody({
 
       onActionSuccess(
         deposit.request_type === "plan_upgrade"
-          ? `تم اعتماد السند وتفعيل الباقة السنوية لمتجر "${deposit.store_name}" بنجاح.`
+          ? `تم اعتماد الطلب وتفعيل الباقة السنوية لمتجر "${deposit.store_name}" بنجاح.`
           : deposit.request_type === "store_featured"
-          ? `تم اعتماد السند وتوثيق متجر "${deposit.store_name}" (${
+          ? `تم اعتماد الطلب وتوثيق متجر "${deposit.store_name}" (${
               deposit.featured_period === "yearly" ? "سنوي" : "شهري"
             } · ${deposit.requested_featured_days || 30} يوماً) بنجاح.`
-          : `تم اعتماد السند وإضافة +${deposit.requested_extra_slots} منتج لمتجر "${deposit.store_name}" بنجاح.`
+          : `تم اعتماد الطلب وإضافة +${deposit.requested_extra_slots} منتج لمتجر "${deposit.store_name}" بنجاح.`
       );
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر اعتماد الطلب."));
@@ -188,10 +193,28 @@ function DepositReviewModalBody({
     }
   }
 
-  const cleanPhone = (deposit.sender_phone || deposit.store_whatsapp || "").replace(
-    /\D/g,
-    ""
+  const cleanPhone = normalizeWhatsAppDigits(
+    deposit.sender_phone || deposit.store_whatsapp
   );
+
+  const requestTypeLabel =
+    deposit.request_type === "plan_upgrade"
+      ? "ترقية / تجديد الباقة الاحترافية السنوية"
+      : deposit.request_type === "store_featured"
+      ? `توثيق وتمييز المتجر (${
+          deposit.featured_period === "yearly" ? "سنوي" : "شهري"
+        } · ${deposit.requested_featured_days || 30} يوماً)`
+      : `إضافة +${deposit.requested_extra_slots} منتج إضافي`;
+
+  const adminWhatsAppUrl = cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(
+        [
+          `مرحباً أ. ${deposit.sender_name || deposit.store_name}، معك إدارة منصة سلتك 👋`,
+          `بخصوص طلبك لمتجر "${deposit.store_name}" (${requestTypeLabel}) بمبلغ ${deposit.amount} ر.س.`,
+          "يرجى التواصل هنا لتزويدك ببيانات الإيداع وإرسال صورة الحوالة لنقوم بالتفعيل فوراً.",
+        ].join("\n")
+      )}`
+    : "";
 
   return (
     <div
@@ -203,7 +226,9 @@ function DepositReviewModalBody({
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 md:px-6">
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-lg font-black text-slate-900">
-              مراجعة سند الإيداع
+              {isWhatsAppRequest
+                ? "مراجعة طلب ترقية / دفع (واتساب)"
+                : "مراجعة سند الإيداع"}
             </h2>
             {getStatusBadge(deposit.status)}
           </div>
@@ -220,50 +245,88 @@ function DepositReviewModalBody({
 
         {/* محتوى بعمودين */}
         <div className="grid flex-1 gap-6 overflow-y-auto p-5 md:grid-cols-2 md:p-6">
-          {/* العمود الأيمن: معاينة السند */}
+          {/* العمود الأيمن: معاينة السند أو بطاقة التواصل عبر واتساب */}
           <div className="flex flex-col">
-            <div className="mb-2.5 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-black text-slate-700">
-                {isPdf ? <FileText size={15} /> : <ImageIcon size={15} />}
-                صورة / ملف السند المرفق
-              </span>
-              {signedUrl && (
-                <a
-                  href={signedUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
-                >
-                  فتح بحجم كامل <ExternalLink size={13} />
-                </a>
-              )}
-            </div>
+            {isWhatsAppRequest && !hasReceipt ? (
+              <div className="flex min-h-[280px] flex-1 flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 text-center md:min-h-[380px]">
+                <span className="grid h-14 w-14 place-items-center rounded-2xl bg-emerald-600 text-white shadow-sm">
+                  <MessageCircle size={28} />
+                </span>
+                <h3 className="mt-4 text-base font-black text-emerald-950">
+                  طلب دفع وتفعيل عبر واتساب
+                </h3>
+                <p className="mt-2 max-w-xs text-xs leading-6 text-emerald-900/80">
+                  أرسل التاجر هذا الطلب بدون رفع سند مسبق، بانتظار التنسيق عبر
+                  واتساب لإتمام التحويل ثم اعتماد وتفعيل الطلب من هنا.
+                </p>
 
-            <div className="flex min-h-[280px] flex-1 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-2 md:min-h-[380px]">
-              {loadingUrl ? (
-                <div className="flex flex-col items-center gap-2 text-slate-400">
-                  <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
-                  <span className="text-xs font-bold">جارٍ تحميل السند...</span>
+                {adminWhatsAppUrl ? (
+                  <a
+                    href={adminWhatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-5 inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-black text-white shadow-sm hover:bg-emerald-700 transition"
+                  >
+                    <MessageCircle size={16} />
+                    مراسلة التاجر عبر واتساب الآن
+                  </a>
+                ) : (
+                  <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                    لا يوجد رقم واتساب مسجّل لهذا الطلب.
+                  </p>
+                )}
+
+                <p className="mt-4 text-[11px] text-slate-500">
+                  بعد استلام الحوالة وتأكيدها في واتساب، يمكنك تسجيل رقم المرجع في
+                  خانة الملاحظات والضغط على <b>«اعتماد وتفعيل فوري»</b>.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-black text-slate-700">
+                    {isPdf ? <FileText size={15} /> : <ImageIcon size={15} />}
+                    صورة / ملف السند المرفق
+                  </span>
+                  {signedUrl && (
+                    <a
+                      href={signedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
+                    >
+                      فتح بحجم كامل <ExternalLink size={13} />
+                    </a>
+                  )}
                 </div>
-              ) : urlError || !signedUrl ? (
-                <div className="p-6 text-center text-xs font-bold text-rose-600">
-                  {urlError || "لا يوجد ملف مرفق."}
+
+                <div className="flex min-h-[280px] flex-1 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-2 md:min-h-[380px]">
+                  {loadingUrl ? (
+                    <div className="flex flex-col items-center gap-2 text-slate-400">
+                      <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
+                      <span className="text-xs font-bold">جارٍ تحميل السند...</span>
+                    </div>
+                  ) : urlError || !signedUrl ? (
+                    <div className="p-6 text-center text-xs font-bold text-rose-600">
+                      {urlError || "لا يوجد ملف مرفق."}
+                    </div>
+                  ) : isPdf ? (
+                    <iframe
+                      src={signedUrl}
+                      title="معاينة سند الإيداع"
+                      className="h-[380px] w-full rounded-xl bg-white"
+                    />
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={signedUrl}
+                      alt="سند الإيداع البنكي"
+                      className="max-h-[420px] w-full rounded-xl object-contain"
+                    />
+                  )}
                 </div>
-              ) : isPdf ? (
-                <iframe
-                  src={signedUrl}
-                  title="معاينة سند الإيداع"
-                  className="h-[380px] w-full rounded-xl bg-white"
-                />
-              ) : (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={signedUrl}
-                  alt="سند الإيداع البنكي"
-                  className="max-h-[420px] w-full rounded-xl object-contain"
-                />
-              )}
-            </div>
+              </>
+            )}
           </div>
 
           {/* العمود الأيسر: تفاصيل الطلب والإجراءات */}

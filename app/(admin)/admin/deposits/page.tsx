@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   Eye,
+  MessageCircle,
   ReceiptText,
   RefreshCw,
   XCircle,
@@ -42,7 +43,7 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
   const { data, error } = await db
     .from("deposit_requests")
     .select(
-      "id, store_id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, sender_name, sender_phone, transfer_reference, receipt_path, status, note, created_at, reviewed_at, stores(name, slug, whatsapp), plans(name)"
+      "id, store_id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, sender_name, sender_phone, transfer_reference, receipt_path, payment_method, status, note, created_at, reviewed_at, stores(name, slug, whatsapp), plans(name)"
     )
     .order("created_at", { ascending: false });
 
@@ -62,7 +63,8 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
     sender_name: string | null;
     sender_phone: string | null;
     transfer_reference: string | null;
-    receipt_path: string;
+    receipt_path: string | null;
+    payment_method?: "whatsapp_request" | "direct_receipt" | null;
     status: "pending" | "approved" | "rejected";
     note: string | null;
     created_at: string;
@@ -99,7 +101,10 @@ async function fetchAdminDeposits(): Promise<AdminDepositItem[]> {
       sender_name: row.sender_name,
       sender_phone: row.sender_phone,
       transfer_reference: row.transfer_reference ?? null,
-      receipt_path: row.receipt_path,
+      receipt_path: row.receipt_path ?? null,
+      payment_method:
+        row.payment_method ??
+        (row.receipt_path ? "direct_receipt" : "whatsapp_request"),
       status: row.status,
       note: row.note,
       created_at: row.created_at,
@@ -200,10 +205,10 @@ export default function AdminDepositsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-black text-slate-900">
-              مراجعة طلبات الإيداع
+              مراجعة طلبات الترقية والإيداع
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              معاينة سندات التحويل البنكي واعتماد ترقيات الباقة السنوية، حزم المنتجات الإضافية، وطلبات توثيق المتاجر.
+              متابعة طلبات الدفع عبر واتساب ومعاينة سندات التحويل البنكي لاعتماد ترقيات الباقة السنوية، حزم المنتجات الإضافية، وطلبات توثيق المتاجر.
             </p>
           </div>
           <button
@@ -306,19 +311,32 @@ export default function AdminDepositsPage() {
                         {dep.store_name}
                       </td>
                       <td className="px-4 py-3 text-xs font-bold text-slate-700">
-                        {dep.request_type === "plan_upgrade" ? (
-                          <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-700">
-                            ترقية / تجديد سنوي
-                          </span>
-                        ) : dep.request_type === "store_featured" ? (
-                          <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-amber-800">
-                            توثيق ({dep.featured_period === "yearly" ? "سنوي" : "شهري"})
-                          </span>
-                        ) : (
-                          <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-sky-700">
-                            حزمة +{dep.requested_extra_slots} منتج
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {dep.request_type === "plan_upgrade" ? (
+                            <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-700">
+                              ترقية / تجديد سنوي
+                            </span>
+                          ) : dep.request_type === "store_featured" ? (
+                            <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-amber-800">
+                              توثيق ({dep.featured_period === "yearly" ? "سنوي" : "شهري"})
+                            </span>
+                          ) : (
+                            <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-sky-700">
+                              حزمة +{dep.requested_extra_slots} منتج
+                            </span>
+                          )}
+                          {dep.payment_method === "whatsapp_request" ||
+                          !dep.receipt_path ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/10 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                              <MessageCircle size={11} />
+                              واتساب
+                            </span>
+                          ) : (
+                            <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              سند مرفق
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 font-black text-slate-900 whitespace-nowrap">
                         <div>{dep.amount} ر.س</div>
@@ -375,7 +393,11 @@ export default function AdminDepositsPage() {
                           }`}
                         >
                           <Eye size={14} />
-                          {dep.status === "pending" ? "مراجعة السند" : "عرض التفاصيل"}
+                          {dep.status === "pending"
+                            ? dep.receipt_path
+                              ? "مراجعة السند"
+                              : "مراجعة الطلب"
+                            : "عرض التفاصيل"}
                         </button>
                       </td>
                     </tr>

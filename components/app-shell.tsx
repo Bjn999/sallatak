@@ -339,6 +339,7 @@ export function AppShell({
         onClose={() => setUpgradeOpen(false)}
         userId={user.id}
         storeId={store.id}
+        storeName={store.name}
         isRenewal={store.isExpired}
         defaultSenderName={user.fullName}
         defaultSenderPhone={store.whatsapp}

@@ -14,6 +14,7 @@ interface UpgradePlanModalProps {
   onClose: () => void;
   userId: string;
   storeId: string;
+  storeName?: string;
   isRenewal?: boolean;
   defaultSenderName?: string;
   defaultSenderPhone?: string;

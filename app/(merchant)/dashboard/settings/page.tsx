@@ -296,7 +296,7 @@ function SettingsContent() {
         db
           .from("deposit_requests")
           .select(
-            "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, currency, sender_name, sender_phone, transfer_reference, status, note, created_at"
+            "id, request_type, requested_extra_slots, featured_period, requested_featured_days, amount, original_amount, discount_amount, gift_code, currency, sender_name, sender_phone, transfer_reference, payment_method, status, note, created_at"
           )
           .eq("store_id", store.id)
           .order("created_at", { ascending: false })
@@ -2504,7 +2504,7 @@ function SettingsContent() {
                 <Card className="p-5">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-black text-slate-900">
-                      سجل طلبات الإيداع
+                      سجل طلبات الترقية والإيداع
                     </h3>
                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
                       {deposits.length}
@@ -2513,7 +2513,7 @@ function SettingsContent() {
 
                   {deposits.length === 0 ? (
                     <p className="mt-4 rounded-xl bg-slate-50 px-4 py-6 text-center text-xs font-bold text-slate-400">
-                      لا توجد طلبات إيداع مسجّلة حتى الآن.
+                      لا توجد طلبات مسجّلة حتى الآن.
                     </p>
                   ) : (
                     <div className="mt-3.5 max-h-[340px] space-y-2 overflow-y-auto pl-1">
@@ -2543,6 +2543,11 @@ function SettingsContent() {
                                 "ar-YE"
                               )}{" "}
                               · {d.amount} ر.س
+                              {d.payment_method === "whatsapp_request" && (
+                                <span className="mr-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                                  واتساب
+                                </span>
+                              )}
                               {d.gift_code && (d.discount_amount ?? 0) > 0 && (
                                 <span className="mr-1 font-bold text-amber-700">
                                   (خصم {d.discount_amount} ر.س بكود{" "}
@@ -2790,13 +2795,16 @@ function SettingsContent() {
         }}
         userId={user.id}
         storeId={store.id}
+        storeName={store.name}
         defaultSenderName={user.fullName}
         defaultSenderPhone={store.whatsapp}
         onSuccess={(created) => {
           setDeposits((prev) => [created, ...prev]);
           setPendingGiftCode("");
           toast.success(
-            "تم إرسال سند الإيداع بنجاح، وستتم مراجعته والرد خلال 24 ساعة كحد أقصى."
+            created.payment_method === "whatsapp_request"
+              ? "تم استلام طلبك بنجاح؛ يمكنك إتمام الدفع الآن عبر واتساب المنصة."
+              : "تم إرسال سند الإيداع بنجاح، وستتم مراجعته والرد خلال 24 ساعة كحد أقصى."
           );
         }}
         onGiftRedeemed={async () => {
