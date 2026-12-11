@@ -42,11 +42,20 @@ export interface MerchantStore {
   extraSlotSize: number;
   extraSlotPriceSar: number;
   isExpired: boolean;
+  isTrialActive: boolean;
+  isTrialExpired: boolean;
+  trialDaysRemaining: number | null;
+  isProActive: boolean;
+  isPaidProActive: boolean;
+  effectivePlanCode: string;
   effectiveProductLimit: number;
   maxCategories: number;
   maxOptionGroups: number;
   maxOptionValues: number;
   allowsDiscounts: boolean;
+  allowsCustomTheme: boolean;
+  allowsCoverImage: boolean;
+  allowsAnnouncementBar: boolean;
   createdAt: string;
 }
 
@@ -63,31 +72,82 @@ export function computeStoreDerived(raw: {
   planCode: string;
   baseMaxProducts: number;
   allowsExtraSlots: boolean;
+  freeMaxProducts?: number;
 }) {
+  const nowMs = Date.now();
+  const expiresMs = raw.subscriptionExpiresAt
+    ? new Date(raw.subscriptionExpiresAt).getTime()
+    : null;
+  const hasValidExpiry = expiresMs !== null && !Number.isNaN(expiresMs);
+
+  const isTrialActive =
+    raw.planCode !== "free" &&
+    raw.subscriptionStatus === "trial" &&
+    hasValidExpiry &&
+    expiresMs > nowMs;
+
+  const isTrialExpired =
+    raw.subscriptionStatus === "trial" && (!hasValidExpiry || expiresMs <= nowMs);
+
+  const trialDaysRemaining =
+    isTrialActive && hasValidExpiry
+      ? Math.max(1, Math.ceil((expiresMs - nowMs) / 86400000))
+      : null;
+
+  // انتهاء الاشتراك المدفوع فقط (انتهاء التجربة المجانية يعود بسلاسة للباقة المجانية بدون تجميد)
   const isExpired =
     raw.subscriptionStatus === "expired" ||
     (raw.planCode !== "free" &&
-      raw.subscriptionExpiresAt !== null &&
-      new Date(raw.subscriptionExpiresAt).getTime() <= Date.now());
+      raw.subscriptionStatus === "active" &&
+      hasValidExpiry &&
+      expiresMs <= nowMs);
+
+  const isPaidProActive =
+    raw.planCode !== "free" &&
+    raw.subscriptionStatus === "active" &&
+    !isExpired;
+
+  const isProActive = isPaidProActive || isTrialActive;
+  const effectivePlanCode = isProActive ? raw.planCode : "free";
+  const freeLimit =
+    typeof raw.freeMaxProducts === "number" && raw.freeMaxProducts > 0
+      ? raw.freeMaxProducts
+      : 10;
 
   const effectiveProductLimit = isExpired
-    ? 50
-    : raw.allowsExtraSlots && raw.subscriptionStatus === "active"
+    ? raw.baseMaxProducts
+    : raw.allowsExtraSlots && isPaidProActive
     ? raw.baseMaxProducts + raw.extraProductSlots
+    : isTrialActive
+    ? raw.baseMaxProducts
+    : isTrialExpired
+    ? freeLimit
     : raw.baseMaxProducts;
 
-  const maxCategories = raw.planCode === "free" ? 3 : 30;
-  const maxOptionGroups = raw.planCode === "free" ? 1 : 3;
-  const maxOptionValues = raw.planCode === "free" ? 8 : 15;
-  const allowsDiscounts = raw.planCode !== "free";
+  const maxCategories = isProActive ? 30 : 3;
+  const maxOptionGroups = isProActive ? 3 : 1;
+  const maxOptionValues = isProActive ? 15 : 8;
+  const allowsDiscounts = isProActive;
+  const allowsCustomTheme = isProActive;
+  const allowsCoverImage = isProActive;
+  const allowsAnnouncementBar = isProActive;
 
   return {
     isExpired,
+    isTrialActive,
+    isTrialExpired,
+    trialDaysRemaining,
+    isProActive,
+    isPaidProActive,
+    effectivePlanCode,
     effectiveProductLimit,
     maxCategories,
     maxOptionGroups,
     maxOptionValues,
     allowsDiscounts,
+    allowsCustomTheme,
+    allowsCoverImage,
+    allowsAnnouncementBar,
   };
 }
 

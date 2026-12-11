@@ -540,18 +540,33 @@ export default function AdminSubscriptionsPage() {
                         </td>
 
                         <td className="px-4 py-3 text-xs whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-black ${
-                              row.plan_code === "free"
-                                ? "bg-slate-100 text-slate-600"
-                                : row.is_expired
-                                ? "bg-rose-50 text-rose-700"
-                                : "bg-emerald-50 text-emerald-700"
-                            }`}
-                          >
-                            {row.plan_code !== "free" && <Crown size={12} />}
-                            {row.plan_name}
-                          </span>
+                          {row.subscription_status === "trial" ? (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-black ${
+                                row.days_remaining !== null && row.days_remaining > 0
+                                  ? "bg-sky-50 text-sky-700"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              <Crown size={12} />
+                              {row.days_remaining !== null && row.days_remaining > 0
+                                ? "تجربة احترافية (30 يوم)"
+                                : "انتهت التجربة (مجاني)"}
+                            </span>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-black ${
+                                row.plan_code === "free"
+                                  ? "bg-slate-100 text-slate-600"
+                                  : row.is_expired
+                                  ? "bg-rose-50 text-rose-700"
+                                  : "bg-emerald-50 text-emerald-700"
+                              }`}
+                            >
+                              {row.plan_code !== "free" && <Crown size={12} />}
+                              {row.plan_name}
+                            </span>
+                          )}
                         </td>
 
                         <td className="px-4 py-3 text-xs whitespace-nowrap">

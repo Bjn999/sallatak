@@ -178,21 +178,27 @@ export function StoreProvider({
     });
 
     if (storeRow) {
-      const [{ data: subRow }, { data: addonsData }] = await Promise.all([
-        db
-          .from("store_subscriptions")
-          .select(
-            "id, status, starts_at, ends_at, plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar)"
-          )
-          .eq("store_id", storeRow.id)
-          .eq("is_current", true)
-          .maybeSingle(),
-        db
-          .from("store_product_addons")
-          .select("slots_added, status")
-          .eq("store_id", storeRow.id)
-          .eq("status", "active"),
-      ]);
+      const [{ data: subRow }, { data: addonsData }, { data: freePlanRow }] =
+        await Promise.all([
+          db
+            .from("store_subscriptions")
+            .select(
+              "id, status, starts_at, ends_at, plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar)"
+            )
+            .eq("store_id", storeRow.id)
+            .eq("is_current", true)
+            .maybeSingle(),
+          db
+            .from("store_product_addons")
+            .select("slots_added, status")
+            .eq("store_id", storeRow.id)
+            .eq("status", "active"),
+          db
+            .from("plans")
+            .select("max_products")
+            .eq("code", "free")
+            .maybeSingle(),
+        ]);
 
       const country = (
         Array.isArray(storeRow.countries)
@@ -221,6 +227,11 @@ export function StoreProvider({
       const subscriptionStatus = subRow?.status || "active";
       const subscriptionExpiresAt = subRow?.ends_at || null;
 
+      const freeMaxProducts =
+        freePlanRow && Number(freePlanRow.max_products) > 0
+          ? Number(freePlanRow.max_products)
+          : 10;
+
       const derived = computeStoreDerived({
         subscriptionStatus,
         subscriptionExpiresAt,
@@ -228,6 +239,7 @@ export function StoreProvider({
         planCode,
         baseMaxProducts,
         allowsExtraSlots,
+        freeMaxProducts,
       });
 
       setStore({

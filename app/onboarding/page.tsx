@@ -220,8 +220,13 @@ export default function Onboarding() {
           الخطوة الأخيرة
         </span>
         <h1 className="mt-2 text-3xl font-black">أنشئ متجرك</h1>
-        <p className="mt-2 text-sm text-slate-500">
-          تبدأ تلقائياً بالباقة المجانية (حتى {freeMaxProducts} منتجاً) مع رابط متجر مباشر وجاهز للمشاركة.
+        <p className="mt-2 text-sm leading-6 text-slate-500">
+          تبدأ تلقائياً بـ{" "}
+          <b className="text-emerald-700">
+            تجربة مجانية للباقة الاحترافية لمدة 30 يوماً
+          </b>{" "}
+          (كامل المزايا)، وبعدها يعود متجرك تلقائياً للباقة المجانية (حتى{" "}
+          {freeMaxProducts} منتجات ظاهرة) بدون حذف أي بيانات.
         </p>
 
         <div className="mt-7 grid gap-4 md:grid-cols-2">

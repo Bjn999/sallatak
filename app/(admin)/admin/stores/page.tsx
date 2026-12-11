@@ -42,11 +42,16 @@ function formatDateAr(value: string) {
   });
 }
 
-async function fetchAdminStores(): Promise<AdminStoreRow[]> {
+type AdminStoreListRow = AdminStoreRow & {
+  is_trial_active: boolean;
+};
+
+async function fetchAdminStores(): Promise<AdminStoreListRow[]> {
   const db = createClient();
   const { data, error } = await db.rpc("get_admin_stores_list");
   if (error) throw error;
 
+  const nowMs = Date.now();
   return ((data || []) as AdminStoreRow[]).map((row) => ({
     ...row,
     effective_limit: Number(row.effective_limit ?? 10),
@@ -54,12 +59,16 @@ async function fetchAdminStores(): Promise<AdminStoreRow[]> {
     products_count: Number(row.products_count ?? 0),
     orders_count: Number(row.orders_count ?? 0),
     customers_count: Number(row.customers_count ?? 0),
+    is_trial_active:
+      row.subscription_status === "trial" &&
+      Boolean(row.subscription_ends_at) &&
+      new Date(row.subscription_ends_at as string).getTime() > nowMs,
   }));
 }
 
 export default function AdminStoresPage() {
   const toast = useToast();
-  const [stores, setStores] = useState<AdminStoreRow[]>([]);
+  const [stores, setStores] = useState<AdminStoreListRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
@@ -293,7 +302,20 @@ export default function AdminStoresPage() {
 
                       <td className="px-4 py-3 text-xs">
                         <div className="flex items-center gap-1.5">
-                          {s.plan_code !== "free" ? (
+                          {s.subscription_status === "trial" ? (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-black ${
+                                s.is_trial_active
+                                  ? "bg-sky-50 text-sky-700"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              <Crown size={12} />
+                              {s.is_trial_active
+                                ? "تجربة مجانية"
+                                : "مجانية (انتهت التجربة)"}
+                            </span>
+                          ) : s.plan_code !== "free" ? (
                             <span
                               className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-black ${
                                 s.is_expired

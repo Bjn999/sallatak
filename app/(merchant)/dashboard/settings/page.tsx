@@ -643,19 +643,24 @@ function SettingsContent() {
         nextCoverUrl = pubData.publicUrl;
       }
 
+      const appearancePayload: Record<string, unknown> = {
+        logo_url: nextLogoUrl,
+      };
+
+      if (store.isProActive) {
+        appearancePayload.cover_url = nextCoverUrl;
+        appearancePayload.theme_color = themeColor;
+        appearancePayload.announcement_enabled = announcementEnabled;
+        appearancePayload.announcement_text = cleanAnnouncement || null;
+        appearancePayload.announcement_starts_at = nextStartsAtIso;
+        appearancePayload.announcement_ends_at = nextEndsAtIso;
+        appearancePayload.announcement_show_countdown =
+          announcementMode === "scheduled" ? announcementShowCountdown : false;
+      }
+
       const { error } = await db
         .from("stores")
-        .update({
-          logo_url: nextLogoUrl,
-          cover_url: nextCoverUrl,
-          theme_color: themeColor,
-          announcement_enabled: announcementEnabled,
-          announcement_text: cleanAnnouncement || null,
-          announcement_starts_at: nextStartsAtIso,
-          announcement_ends_at: nextEndsAtIso,
-          announcement_show_countdown:
-            announcementMode === "scheduled" ? announcementShowCountdown : false,
-        })
+        .update(appearancePayload)
         .eq("id", store.id)
         .eq("owner_id", user.id);
 
@@ -765,9 +770,13 @@ function SettingsContent() {
       ? featuredPricing.yearly_days
       : featuredPricing.monthly_days;
 
-  const activeTheme = getStoreTheme(themeColor);
+  const activeTheme = getStoreTheme(
+    store.allowsCustomTheme ? themeColor : "emerald"
+  );
   const activeLogoPreview = logoPreviewUrl || logoUrl;
-  const activeCoverPreview = coverPreviewUrl || coverUrl;
+  const activeCoverPreview = store.allowsCoverImage
+    ? coverPreviewUrl || coverUrl
+    : "";
   const storeInitial = (storeName.trim() || store.name || "م").charAt(0);
 
   return (
@@ -1191,18 +1200,24 @@ function SettingsContent() {
                     </div>
                   </div>
 
-                  {/* صورة الغلاف */}
+                  {/* صورة الغلاف (ميزة احترافية) */}
                   <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <p className="text-xs font-black text-slate-800">
-                          صورة الغلاف (Cover Banner)
+                        <p className="flex flex-wrap items-center gap-1.5 text-xs font-black text-slate-800">
+                          <span>صورة الغلاف (Cover Banner)</span>
+                          {!store.allowsCoverImage && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-black text-amber-700 ring-1 ring-amber-200/80">
+                              <Lock size={10} />
+                              ميزة احترافية
+                            </span>
+                          )}
                         </p>
                         <p className="mt-0.5 text-[11px] text-slate-400">
                           عريضة (مثل 1600×500)
                         </p>
                       </div>
-                      {activeCoverPreview && (
+                      {store.allowsCoverImage && activeCoverPreview && (
                         <button
                           type="button"
                           onClick={handleRemoveCover}
@@ -1214,94 +1229,145 @@ function SettingsContent() {
                       )}
                     </div>
 
-                    <div className="mt-3.5 flex items-center gap-3">
-                      <div className="relative grid h-16 w-24 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white">
-                        {activeCoverPreview ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={activeCoverPreview}
-                            alt="صورة غلاف المتجر"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div
-                            className={`grid h-full w-full place-items-center text-white/80 ${activeTheme.heroBg}`}
-                          >
-                            <ImageIcon size={20} />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
-                          {preparingCover ? (
-                            <>
-                              <Loader2
-                                size={14}
-                                className="animate-spin text-emerald-600"
-                              />
-                              جارٍ التجهيز...
-                            </>
+                    {store.allowsCoverImage ? (
+                      <div className="mt-3.5 flex items-center gap-3">
+                        <div className="relative grid h-16 w-24 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white">
+                          {activeCoverPreview ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={activeCoverPreview}
+                              alt="صورة غلاف المتجر"
+                              className="h-full w-full object-cover"
+                            />
                           ) : (
-                            <>
-                              <Upload size={14} className="text-slate-500" />
-                              {activeCoverPreview ? "تغيير الغلاف" : "رفع غلاف"}
-                            </>
+                            <div
+                              className={`grid h-full w-full place-items-center text-white/80 ${activeTheme.heroBg}`}
+                            >
+                              <ImageIcon size={20} />
+                            </div>
                           )}
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            onChange={handleCoverSelect}
-                            disabled={preparingCover || savingAppearance}
-                            className="hidden"
-                          />
-                        </label>
-                        {coverNote && (
-                          <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
-                            {coverNote}
-                          </p>
-                        )}
-                        {pendingCoverFile && (
-                          <p className="mt-1 text-[10px] font-bold text-amber-600">
-                            جاهز للحفظ — اضغط «حفظ التخصيص والمظهر».
-                          </p>
-                        )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+                            {preparingCover ? (
+                              <>
+                                <Loader2
+                                  size={14}
+                                  className="animate-spin text-emerald-600"
+                                />
+                                جارٍ التجهيز...
+                              </>
+                            ) : (
+                              <>
+                                <Upload size={14} className="text-slate-500" />
+                                {activeCoverPreview ? "تغيير الغلاف" : "رفع غلاف"}
+                              </>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              onChange={handleCoverSelect}
+                              disabled={preparingCover || savingAppearance}
+                              className="hidden"
+                            />
+                          </label>
+                          {coverNote && (
+                            <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+                              {coverNote}
+                            </p>
+                          )}
+                          {pendingCoverFile && (
+                            <p className="mt-1 text-[10px] font-bold text-amber-600">
+                              جاهز للحفظ — اضغط «حفظ التخصيص والمظهر».
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs">
+                        <span className="text-slate-600">
+                          {store.coverUrl
+                            ? "صورة غلافك السابقة محفوظة وتعود للظهور تلقائياً فور الترقية."
+                            : "أضف صورة غلاف عريضة لإبراز هوية متجرك مع الباقة الاحترافية."}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setTab("subscription")}
+                          className="shrink-0 font-black text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          الترقية ←
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </Card>
 
-              {/* اللون الرئيسي / الثيم */}
+              {/* اللون الرئيسي / الثيم (ميزة احترافية للألوان الإضافية) */}
               <Card className="p-6">
-                <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
-                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-                    <Palette size={18} />
-                  </span>
-                  <div>
-                    <h2 className="text-base font-black text-slate-900">
-                      اللون الرئيسي لهوية المتجر (الثيم)
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      يُطبّق تلقائياً على الغلاف، الأزرار، الأسعار، السلة، وفاتورة الطلب الرقمية.
-                    </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                      <Palette size={18} />
+                    </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-base font-black text-slate-900">
+                          اللون الرئيسي لهوية المتجر (الثيم)
+                        </h2>
+                        {!store.allowsCustomTheme && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-black text-amber-700 ring-1 ring-amber-200/80">
+                            <Lock size={10} />
+                            الألوان الإضافية للباقة الاحترافية
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400">
+                        {store.allowsCustomTheme
+                          ? "يُطبّق تلقائياً على الغلاف، الأزرار، الأسعار، السلة، وفاتورة الطلب الرقمية."
+                          : "الباقة المجانية تستخدم اللون الزمردي الافتراضي، ويمكنك فتح الألوان الـ 6 بالترقية."}
+                      </p>
+                    </div>
                   </div>
+                  {!store.allowsCustomTheme && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("subscription")}
+                      className="text-xs font-black text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      ترقية للباقة الاحترافية ←
+                    </button>
+                  )}
                 </div>
 
                 <div className="mt-5 grid grid-cols-3 gap-3 sm:grid-cols-6">
                   {STORE_THEME_LIST.map((palette) => {
-                    const isSelected = themeColor === palette.key;
+                    const locked =
+                      !store.allowsCustomTheme && palette.key !== "emerald";
+                    const isSelected = store.allowsCustomTheme
+                      ? themeColor === palette.key
+                      : palette.key === "emerald";
                     return (
                       <button
                         key={palette.key}
                         type="button"
-                        onClick={() => setThemeColor(palette.key)}
-                        className={`flex flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-xs font-bold transition cursor-pointer ${
-                          isSelected
-                            ? "border-slate-900 bg-slate-50 text-slate-900 shadow-xs"
-                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50/60"
+                        disabled={locked}
+                        onClick={() => !locked && setThemeColor(palette.key)}
+                        className={`relative flex flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-xs font-bold transition ${
+                          locked
+                            ? "cursor-not-allowed border-slate-100 bg-slate-50/70 text-slate-400 opacity-70"
+                            : isSelected
+                            ? "cursor-pointer border-slate-900 bg-slate-50 text-slate-900 shadow-xs"
+                            : "cursor-pointer border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50/60"
                         }`}
                       >
+                        {locked && (
+                          <Lock
+                            size={11}
+                            className="absolute top-2 left-2 text-slate-400"
+                          />
+                        )}
                         <span
                           className={`grid h-8 w-8 place-items-center rounded-full text-white shadow-xs transition ${
                             palette.swatch
@@ -1381,19 +1447,25 @@ function SettingsContent() {
                             <h2 className="text-base font-black text-slate-900">
                               شريط الإعلان العلوي
                             </h2>
-                            {annState.status === "active" && (
+                            {!store.allowsAnnouncementBar && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-black text-amber-700 ring-1 ring-amber-200/80">
+                                <Lock size={10} />
+                                ميزة احترافية
+                              </span>
+                            )}
+                            {store.allowsAnnouncementBar && annState.status === "active" && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700">
                                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                                 ظاهر الآن
                               </span>
                             )}
-                            {annState.status === "scheduled" && (
+                            {store.allowsAnnouncementBar && annState.status === "scheduled" && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-black text-sky-700">
                                 <CalendarClock size={11} />
                                 مجدول
                               </span>
                             )}
-                            {annState.status === "expired" && (
+                            {store.allowsAnnouncementBar && annState.status === "expired" && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-black text-amber-800">
                                 <Clock size={11} />
                                 منتهي تلقائياً
@@ -1406,19 +1478,37 @@ function SettingsContent() {
                         </div>
                       </div>
 
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
-                        <input
-                          type="checkbox"
-                          checked={announcementEnabled}
-                          onChange={(e) =>
-                            setAnnouncementEnabled(e.target.checked)
-                          }
-                          className="h-4 w-4 accent-emerald-600 cursor-pointer"
-                        />
-                        <span>{announcementEnabled ? "مُفعّل" : "مخفي"}</span>
-                      </label>
+                      {store.allowsAnnouncementBar ? (
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
+                          <input
+                            type="checkbox"
+                            checked={announcementEnabled}
+                            onChange={(e) =>
+                              setAnnouncementEnabled(e.target.checked)
+                            }
+                            className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                          />
+                          <span>{announcementEnabled ? "مُفعّل" : "مخفي"}</span>
+                        </label>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setTab("subscription")}
+                          className="text-xs font-black text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          ترقية للباقة الاحترافية ←
+                        </button>
+                      )}
                     </div>
 
+                    {!store.allowsAnnouncementBar ? (
+                      <div className="mt-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-4 py-3 text-xs leading-5 text-slate-600">
+                        الشريط الإعلاني المجدول مع العدّاد التنازلي متاح للباقة الاحترافية.{" "}
+                        {store.announcementText
+                          ? "نص وجدولة إعلانك السابق محفوظان وسيعودان للعمل تلقائياً فور الترقية."
+                          : "رقِّ متجرك لعرض إعلانات العروض والخصومات أعلى واجهة متجرك."}
+                      </div>
+                    ) : (
                     <div className="mt-4 space-y-4">
                       <div>
                         <input
@@ -1632,6 +1722,7 @@ function SettingsContent() {
                         </div>
                       )}
                     </div>
+                    )}
                   </Card>
                 );
               })()}
@@ -1651,7 +1742,7 @@ function SettingsContent() {
 
                 {/* مجسّم مصغّر لواجهة المتجر */}
                 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
-                  {announcementEnabled && announcementText.trim() && (
+                  {store.allowsAnnouncementBar && announcementEnabled && announcementText.trim() && (
                     <div
                       className={`flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 text-center text-[11px] font-bold text-white ${activeTheme.announcementBg}`}
                     >
@@ -1851,17 +1942,37 @@ function SettingsContent() {
                       اشتراكك الحالي
                     </p>
                     <h2 className="mt-1 text-2xl font-black text-slate-900">
-                      {store.planName}
+                      {store.isTrialActive
+                        ? "تجربة الباقة الاحترافية (مجانية)"
+                        : store.isTrialExpired
+                        ? "الباقة المجانية"
+                        : store.planName}
                     </h2>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <span
                         className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${
                           store.isExpired
                             ? "bg-rose-50 text-rose-700"
+                            : store.isTrialActive
+                            ? "bg-sky-50 text-sky-700"
+                            : store.isTrialExpired
+                            ? "bg-slate-100 text-slate-700"
                             : "bg-emerald-50 text-emerald-700"
                         }`}
                       >
-                        {store.isExpired ? "منتهي — يلزم التجديد" : "نشط"}
+                        {store.isExpired
+                          ? "منتهي — يلزم التجديد"
+                          : store.isTrialActive && store.trialDaysRemaining !== null
+                          ? `تجربة نشطة · متبقي ${store.trialDaysRemaining} ${
+                              store.trialDaysRemaining === 1
+                                ? "يوم"
+                                : store.trialDaysRemaining <= 10
+                                ? "أيام"
+                                : "يوماً"
+                            }`
+                          : store.isTrialExpired
+                          ? "انتهت فترة التجربة"
+                          : "نشط"}
                       </span>
                       {store.isFeaturedActive && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-black text-sky-700">
@@ -1869,9 +1980,9 @@ function SettingsContent() {
                           متجر موثّق
                         </span>
                       )}
-                      {store.subscriptionExpiresAt && (
+                      {store.subscriptionExpiresAt && !store.isTrialExpired && (
                         <span className="text-xs text-slate-500">
-                          تاريخ الانتهاء:{" "}
+                          {store.isTrialActive ? "تنتهي التجربة:" : "تاريخ الانتهاء:"}{" "}
                           {new Date(
                             store.subscriptionExpiresAt
                           ).toLocaleDateString("ar-YE")}
@@ -1880,7 +1991,7 @@ function SettingsContent() {
                     </div>
                   </div>
 
-                  {(store.planCode === "free" || store.isExpired) && (
+                  {(!store.isPaidProActive || store.isExpired) && (
                     <Button
                       onClick={() =>
                         setPaymentRequest({
@@ -1920,8 +2031,10 @@ function SettingsContent() {
                     />
                   </div>
                   <p className="mt-2.5 text-xs leading-5 text-slate-500">
-                    {store.planCode === "free"
-                      ? `الباقة المجانية محدودة بـ ${freePlanMaxProducts} منتجاً فقط، ويمكنك الترقية للباقة الاحترافية السنوية (${proPlanPriceSar} ر.س) لفتح حد حتى ${proPlanMaxProducts} منتجاً وميزة التوثيق.`
+                    {store.isTrialActive
+                      ? `أنت تستمتع حالياً بكامل مزايا الباقة الاحترافية مجاناً (حتى ${proPlanMaxProducts} منتجاً). عند الترقية المبكرة تُضاف السنة المدفوعة فوق أيام تجربتك المتبقية!`
+                      : !store.isProActive
+                      ? `الباقة المجانية تتيح حتى ${freePlanMaxProducts} منتجات ظاهرة، ويمكنك الترقية للباقة الاحترافية السنوية (${proPlanPriceSar} ر.س) لفتح ${proPlanMaxProducts} منتجاً وتخصيص المظهر والإعلان المجدول والتوثيق.`
                       : store.isExpired
                       ? `انتهى اشتراكك: تبقى أول ${proPlanMaxProducts} منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد.`
                       : `تشمل الباقة ${proPlanMaxProducts} منتجاً أساسياً${

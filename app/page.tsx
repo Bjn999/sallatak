@@ -8,13 +8,33 @@ import {
   type LandingPlanLimits,
 } from "@/components/landing/LandingPageClient";
 
+const DEFAULT_FREE_FEATURES = [
+  "حتى 10 منتجات ظاهرة في متجرك",
+  "شعار المتجر وبيانات التواصل وروابط السوشيال",
+  "إدارة كاملة للطلبات والمخزون والمرتجعات والعملاء",
+  "حتى 3 أقسام ومجموعة خيارات واحدة لكل منتج (حتى 8 قيم)",
+  "المظهر الافتراضي للمتجر (بدون غلاف أو إعلان مجدول)",
+];
+
+const DEFAULT_PRO_FEATURES = [
+  "تجربة مجانية 30 يوماً للمتاجر الجديدة",
+  "حتى 50 منتجاً أساسياً مع إمكانية شراء حزم إضافية",
+  "حتى 30 قسماً و3 مجموعات خيارات لكل منتج (حتى 15 قيمة)",
+  "خصومات المنتجات والسعر قبل التخفيض",
+  "تخصيص ألوان المتجر الـ 6 وإضافة صورة الغلاف",
+  "الشريط الإعلاني المجدول مع العدّاد التنازلي",
+  "أهلية توثيق المتجر والظهور في الصفحة الرئيسية",
+];
+
 const DEFAULT_PLAN_LIMITS: LandingPlanLimits = {
   freeMax: 10,
   proName: "الباقة الاحترافية (سنوية)",
-  proPriceSar: 100,
+  proPriceSar: 200,
   proMax: 50,
   extraSlotSize: 10,
   extraSlotPriceSar: 5,
+  freeFeatures: DEFAULT_FREE_FEATURES,
+  proFeatures: DEFAULT_PRO_FEATURES,
 };
 
 const getCachedLandingPublicData = unstable_cache(
@@ -47,7 +67,7 @@ const getCachedLandingPublicData = unstable_cache(
       publicDb
         .from("plans")
         .select(
-          "code, name, max_products, price_sar, extra_slot_size, extra_slot_price_sar"
+          "code, name, max_products, price_sar, extra_slot_size, extra_slot_price_sar, features"
         )
         .in("code", ["free", "pro_annual"]),
     ]);
@@ -77,10 +97,15 @@ const getCachedLandingPublicData = unstable_cache(
         price_sar?: number | null;
         extra_slot_size?: number | null;
         extra_slot_price_sar?: number | null;
+        features?: unknown;
       };
       const rows = plansData as PublicPlanRow[];
       const freeRow = rows.find((p) => p.code === "free");
       const proRow = rows.find((p) => p.code === "pro_annual");
+      const parseFeatures = (val: unknown, fallback: string[]): string[] =>
+        Array.isArray(val) && val.length > 0
+          ? val.map((x) => String(x)).filter((s) => s.trim().length > 0)
+          : fallback;
 
       planLimits = {
         freeMax:
@@ -106,6 +131,8 @@ const getCachedLandingPublicData = unstable_cache(
           proRow && Number(proRow.extra_slot_price_sar) > 0
             ? Number(proRow.extra_slot_price_sar)
             : DEFAULT_PLAN_LIMITS.extraSlotPriceSar,
+        freeFeatures: parseFeatures(freeRow?.features, DEFAULT_FREE_FEATURES),
+        proFeatures: parseFeatures(proRow?.features, DEFAULT_PRO_FEATURES),
       };
     }
 

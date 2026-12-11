@@ -51,6 +51,8 @@ export type LandingPlanLimits = {
   proMax: number;
   extraSlotSize: number;
   extraSlotPriceSar: number;
+  freeFeatures: string[];
+  proFeatures: string[];
 };
 
 export type LandingInitialAuth = {
@@ -489,35 +491,23 @@ export function LandingPageClient({
                 للبداية وتجربة متجرك
               </p>
               <ul className="mt-6 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-600">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2
-                    size={16}
-                    className="shrink-0 text-emerald-500"
-                  />
-                  <span>حتى {planLimits.freeMax} منتجاً فقط</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2
-                    size={16}
-                    className="shrink-0 text-emerald-500"
-                  />
-                  <span>رابط متجر مباشر ومجاني</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2
-                    size={16}
-                    className="shrink-0 text-emerald-500"
-                  />
-                  <span>إدارة الطلبات والمخزون وسجل العملاء</span>
-                </li>
+                {planLimits.freeFeatures.map((feat) => (
+                  <li key={feat} className="flex items-start gap-2">
+                    <CheckCircle2
+                      size={16}
+                      className="mt-0.5 shrink-0 text-emerald-500"
+                    />
+                    <span>{feat}</span>
+                  </li>
+                ))}
               </ul>
             </div>
 
             <div className="rounded-3xl border-2 border-emerald-500 bg-white p-7 text-right shadow-sm ring-1 ring-emerald-200">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xl font-black">{planLimits.proName}</h3>
                 <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
-                  الأكثر مرونة
+                  30 يوماً تجربة مجانية
                 </span>
               </div>
               <p className="mt-4 text-3xl font-black text-emerald-600">
@@ -528,30 +518,15 @@ export function LandingPageClient({
                 الدفع بالريال السعودي
               </p>
               <ul className="mt-6 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-600">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2
-                    size={16}
-                    className="shrink-0 text-emerald-500"
-                  />
-                  <span>حتى {planLimits.proMax} منتجاً أساسياً</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2
-                    size={16}
-                    className="shrink-0 text-emerald-500"
-                  />
-                  <span>
-                    إمكانية زيادة {planLimits.extraSlotSize} منتجات إضافية بـ{" "}
-                    {planLimits.extraSlotPriceSar} ر.س لمرة واحدة
-                  </span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2
-                    size={16}
-                    className="shrink-0 text-emerald-500"
-                  />
-                  <span>إدارة كاملة للمخزون والطلبات والمرتجعات والعملاء</span>
-                </li>
+                {planLimits.proFeatures.map((feat) => (
+                  <li key={feat} className="flex items-start gap-2">
+                    <CheckCircle2
+                      size={16}
+                      className="mt-0.5 shrink-0 text-emerald-500"
+                    />
+                    <span>{feat}</span>
+                  </li>
+                ))}
               </ul>
             </div>
           </div>

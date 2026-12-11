@@ -9,13 +9,16 @@ import {
   BarChart3,
   Check,
   ClipboardList,
+  Clock,
   Copy,
   Download,
   ExternalLink,
   LogOut,
   Package,
   Settings,
+  Sparkles,
   Users,
+  X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { useToast } from "@/components/ui/toast";
@@ -47,6 +50,7 @@ export function AppShell({
   const { canInstall, promptInstall } = usePwaInstall();
   const [copied, setCopied] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [trialBarDismissed, setTrialBarDismissed] = useState(false);
 
   const initials = store.name ? store.name.trim().charAt(0) : "د";
   const storePath = `/store/${store.slug}`;
@@ -170,6 +174,45 @@ export function AppShell({
         </div>
       )}
 
+      {/* تذكير هادئ وقابل للإغلاق فقط في آخر 7 أيام من التجربة المجانية (غير مزعج طوال الشهر) */}
+      {store.isTrialActive &&
+        store.trialDaysRemaining !== null &&
+        store.trialDaysRemaining <= 7 &&
+        !trialBarDismissed && (
+          <div className="relative border-b border-amber-200/80 bg-amber-50/80 px-5 py-2.5 pl-10 text-xs font-bold text-amber-900 md:px-9 md:pl-12">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <Clock size={15} className="shrink-0 text-amber-600" />
+                تنتهي تجربتك الاحترافية خلال{" "}
+                <b>
+                  {store.trialDaysRemaining === 1
+                    ? "يوم واحد"
+                    : store.trialDaysRemaining === 2
+                    ? "يومين"
+                    : `${store.trialDaysRemaining} أيام`}
+                </b>
+                . بعدها يعود متجرك تلقائياً للباقة المجانية دون حذف أي بيانات.
+              </span>
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-black text-white hover:bg-amber-700 transition cursor-pointer"
+              >
+                <Sparkles size={12} />
+                الترقية الآن
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTrialBarDismissed(true)}
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-amber-700/70 hover:bg-amber-100 hover:text-amber-900 transition cursor-pointer"
+              aria-label="إخفاء التذكير"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
       {store.isExpired && (
         <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-xs font-bold text-amber-900 md:px-9">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -219,7 +262,23 @@ export function AppShell({
             </nav>
 
             <div className="mt-8 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs">
-              <p className="font-black text-slate-800">{store.planName}</p>
+              <p className="font-black text-slate-800">
+                {store.isTrialActive
+                  ? "تجربة احترافية مجانية"
+                  : store.isTrialExpired
+                  ? "الباقة المجانية"
+                  : store.planName}
+              </p>
+              {store.isTrialActive && store.trialDaysRemaining !== null && (
+                <p className="mt-1 font-bold text-emerald-700">
+                  متبقي {store.trialDaysRemaining}{" "}
+                  {store.trialDaysRemaining === 1
+                    ? "يوم"
+                    : store.trialDaysRemaining <= 10
+                    ? "أيام"
+                    : "يوماً"}
+                </p>
+              )}
               <p className="mt-1 text-slate-500">
                 الحد الحالي: <b>{store.effectiveProductLimit} منتج</b>
               </p>

@@ -19,6 +19,7 @@ import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 import { Button } from "@/components/ui/button";
 import {
   Eye,
+  EyeOff,
   FolderKanban,
   Hash,
   History,
@@ -60,11 +61,13 @@ type RawProductRow = {
   description: string | null;
   image_url: string | null;
   images?: string[] | null;
+  is_active?: boolean | null;
   created_at: string;
 };
 
 type ProductRow = ProductFormData & {
   product_code: string;
+  is_active: boolean;
   created_at: string;
 };
 
@@ -74,7 +77,7 @@ async function queryStoreInventory(storeId: string) {
     supabase
       .from("products")
       .select(
-        "id, product_code, name, price, compare_at_price, currency, stock, category_id, options, description, image_url, images, created_at"
+        "id, product_code, name, price, compare_at_price, currency, stock, category_id, options, description, image_url, images, is_active, created_at"
       )
       .eq("store_id", storeId)
       .order("created_at", { ascending: false }),
@@ -112,6 +115,7 @@ async function queryStoreInventory(storeId: string) {
       description: p.description || "",
       image_url: normalizedImages[0] || "",
       images: normalizedImages,
+      is_active: p.is_active !== false,
       created_at: p.created_at,
     };
   });
@@ -148,6 +152,8 @@ export default function ProductsPage() {
 
   const [selectedProduct, setSelectedProduct] = useState<ProductRow | null>(null);
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+  const [togglingActiveId, setTogglingActiveId] = useState<string | null>(null);
+  const [overflowNoticeDismissed, setOverflowNoticeDismissed] = useState(false);
   const [proPlanSnapshot, setProPlanSnapshot] = useState({
     priceSar: 200,
     maxProducts: 50,
@@ -277,7 +283,7 @@ export default function ProductsPage() {
     [categories, showToast, store.id, store.isExpired]
   );
 
-  // تحديد المنتجات المقيدة (أكثر من أول 50 منتجاً حسب تاريخ الإنشاء عند انتهاء الاشتراك)
+  // تحديد المنتجات المقيدة (عند انتهاء اشتراك مدفوع)
   const lockedProductIds = useMemo(() => {
     if (!store.isExpired) return new Set<string>();
     const byOldest = [...products].sort((a, b) => {
@@ -285,8 +291,23 @@ export default function ProductsPage() {
         new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       return diff !== 0 ? diff : a.id.localeCompare(b.id);
     });
-    return new Set(byOldest.slice(50).map((p) => p.id));
-  }, [products, store.isExpired]);
+    return new Set(byOldest.slice(store.baseMaxProducts).map((p) => p.id));
+  }, [products, store.isExpired, store.baseMaxProducts]);
+
+  // المنتجات النشطة الزائدة عن حد الباقة المجانية (بعد انتهاء التجربة بدون ترقية)
+  const freeOverflowProductIds = useMemo(() => {
+    if (store.isProActive || store.isExpired) return new Set<string>();
+    const activeByOldest = products
+      .filter((p) => p.is_active)
+      .sort((a, b) => {
+        const diff =
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        return diff !== 0 ? diff : a.id.localeCompare(b.id);
+      });
+    return new Set(
+      activeByOldest.slice(store.effectiveProductLimit).map((p) => p.id)
+    );
+  }, [products, store.isProActive, store.isExpired, store.effectiveProductLimit]);
 
   const atProductLimit =
     !store.isExpired && products.length >= store.effectiveProductLimit;
@@ -299,11 +320,11 @@ export default function ProductsPage() {
 
     if (atProductLimit) {
       showToast(
-        store.planCode === "free"
-          ? `وصلت إلى الحد الأقصى لعدد المنتجات في الباقة المجانية (${store.effectiveProductLimit} منتجاً). قم بالترقية للباقة الاحترافية لرفع الحد إلى ${proPlanSnapshot.maxProducts} منتجاً.`
+        !store.isPaidProActive
+          ? `وصلت إلى الحد الأقصى لعدد المنتجات (${store.effectiveProductLimit} منتجاً). قم بالترقية للباقة الاحترافية لرفع الحد إلى ${proPlanSnapshot.maxProducts} منتجاً.`
           : `وصلت إلى الحد الأقصى لعدد المنتجات (${store.effectiveProductLimit} منتج). يمكنك زيادة حصة المنتجات من الإعدادات.`,
         "warning",
-        store.planCode === "free"
+        !store.isPaidProActive
           ? {
               label: "ترقية الباقة الآن ←",
               onClick: () => setIsUpgradeModalOpen(true),
@@ -340,6 +361,39 @@ export default function ProductsPage() {
     setSelectedProduct(product);
     setIsReadOnlyModal(true);
     setIsProductModalOpen(true);
+  };
+
+  const handleToggleProductActive = async (product: ProductRow) => {
+    if (store.isExpired) {
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+    const nextActive = !product.is_active;
+    setTogglingActiveId(product.id);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("products")
+        .update({ is_active: nextActive })
+        .eq("id", product.id)
+        .eq("store_id", store.id);
+      if (error) throw error;
+      setProducts((prev) =>
+        prev.map((item) =>
+          item.id === product.id ? { ...item, is_active: nextActive } : item
+        )
+      );
+      showToast(
+        nextActive
+          ? `تم إظهار المنتج "${product.name}" في المتجر.`
+          : `تم إخفاء المنتج "${product.name}" عن المتجر.`,
+        "success"
+      );
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "تعذر تحديث حالة عرض المنتج."), "error");
+    } finally {
+      setTogglingActiveId(null);
+    }
   };
 
   const handleOpenDeleteModal = (id: string) => {
@@ -618,15 +672,42 @@ export default function ProductsPage() {
           </div>
         </div>
 
-        {atProductLimit && (
+        {freeOverflowProductIds.size > 0 && !overflowNoticeDismissed && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-700">
+            <span className="leading-5">
+              يظهر لعملائك حالياً أول <b>{store.effectiveProductLimit} منتجات مفعّلة</b>{" "}
+              (ضمن حد الباقة المجانية، وهناك {freeOverflowProductIds.size} منتج مخفي
+              مؤقتاً دون حذف). يمكنك إخفاء منتج قديم وتفعيل آخر لاختيار المنتجات
+              الظاهرة، أو الترقية لإظهار الكل فوراً.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsUpgradeModalOpen(true)}
+                className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                ترقية الآن
+              </button>
+              <button
+                type="button"
+                onClick={() => setOverflowNoticeDismissed(true)}
+                className="rounded-lg px-2 py-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+              >
+                إخفاء
+              </button>
+            </div>
+          </div>
+        )}
+
+        {atProductLimit && freeOverflowProductIds.size === 0 && (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-900">
             <span>
               وصلت إلى الحد الأقصى المسموح به ({store.effectiveProductLimit} منتج).{" "}
-              {store.planCode === "free"
+              {!store.isPaidProActive
                 ? `اشترك في الباقة الاحترافية السنوية (${proPlanSnapshot.priceSar} ر.س) لرفع الحد إلى ${proPlanSnapshot.maxProducts} منتجاً.`
                 : `يمكنك زيادة ${proPlanSnapshot.extraSlotSize} منتجات إضافية بـ ${proPlanSnapshot.extraSlotPriceSar} ر.س من إعدادات المتجر.`}
             </span>
-            {store.planCode === "free" ? (
+            {!store.isPaidProActive ? (
               <button
                 type="button"
                 onClick={() => setIsUpgradeModalOpen(true)}
@@ -730,13 +811,19 @@ export default function ProductsPage() {
           <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {filteredProducts.map((p) => {
               const isLockedForRenewal = lockedProductIds.has(p.id);
+              const isHiddenByFreeLimit = freeOverflowProductIds.has(p.id);
+              const isManuallyHidden = !p.is_active;
               const isOutOfStock = p.stock <= 0;
 
               return (
                 <Card
                   key={p.id}
                   className={`overflow-hidden p-4 ${
-                    isLockedForRenewal ? "border-amber-200 bg-amber-50/20" : ""
+                    isLockedForRenewal
+                      ? "border-amber-200 bg-amber-50/20"
+                      : isHiddenByFreeLimit || isManuallyHidden
+                      ? "border-slate-200 bg-slate-50/50"
+                      : ""
                   }`}
                 >
                   <div className="relative h-40 w-full overflow-hidden rounded-xl bg-slate-50">
@@ -746,7 +833,10 @@ export default function ProductsPage() {
                         src={p.image_url}
                         alt={p.name}
                         className={`h-full w-full object-cover ${
-                          isLockedForRenewal || isOutOfStock
+                          isLockedForRenewal ||
+                          isOutOfStock ||
+                          isHiddenByFreeLimit ||
+                          isManuallyHidden
                             ? "opacity-55 grayscale-[35%]"
                             : ""
                         }`}
@@ -764,11 +854,23 @@ export default function ProductsPage() {
                       </span>
                     )}
 
-                    {/* ختم مائل: مقيد للتجديد */}
+                    {/* ختم مائل: مقيد للتجديد / مخفي مؤقتاً / منتهي الكمية */}
                     {isLockedForRenewal ? (
                       <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/20">
                         <span className="-rotate-12 rounded-xl border-2 border-amber-500 bg-amber-600/95 px-4 py-1.5 text-xs font-black text-white shadow-lg">
                           مقيد للتجديد
+                        </span>
+                      </div>
+                    ) : isManuallyHidden ? (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/15">
+                        <span className="-rotate-12 rounded-xl border-2 border-slate-500 bg-slate-700/95 px-3.5 py-1.5 text-xs font-black text-white shadow-lg">
+                          مخفي عن المتجر
+                        </span>
+                      </div>
+                    ) : isHiddenByFreeLimit ? (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/15">
+                        <span className="-rotate-12 rounded-xl border-2 border-slate-500 bg-slate-800/95 px-3.5 py-1.5 text-[11px] font-black text-white shadow-lg">
+                          مخفي مؤقتاً (فوق حد المجانية)
                         </span>
                       </div>
                     ) : isOutOfStock ? (
@@ -858,7 +960,28 @@ export default function ProductsPage() {
                       </b>
                     </span>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {!store.isExpired && (
+                        <button
+                          type="button"
+                          disabled={togglingActiveId === p.id}
+                          onClick={() => void handleToggleProductActive(p)}
+                          title={
+                            p.is_active
+                              ? "إخفاء المنتج عن واجهة المتجر"
+                              : "إظهار المنتج في واجهة المتجر"
+                          }
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold transition cursor-pointer disabled:opacity-60 ${
+                            p.is_active
+                              ? "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          }`}
+                        >
+                          {p.is_active ? <EyeOff size={12} /> : <Eye size={12} />}
+                          {p.is_active ? "إخفاء" : "إظهار"}
+                        </button>
+                      )}
+
                       {isLockedForRenewal && (
                         <button
                           type="button"

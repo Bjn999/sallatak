@@ -198,6 +198,7 @@ export default function PublicStorePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [ownerBannerDismissed, setOwnerBannerDismissed] = useState(false);
+  const [isProActive, setIsProActive] = useState(true);
   const [loading, setLoading] = useState(true);
 
   // أدوات التصفح التفاعلية (بحث + أقسام + فلتر + ترتيب + معاينة سريعة)
@@ -321,9 +322,21 @@ export default function PublicStorePage() {
           }
         }
 
-        const { data: list } = await db.rpc("get_public_store_products", {
-          p_store_slug: slug,
-        });
+        const [{ data: list }, { data: accessData, error: accessErr }] =
+          await Promise.all([
+            db.rpc("get_public_store_products", {
+              p_store_slug: slug,
+            }),
+            db.rpc("get_public_store_access", {
+              p_store_slug: slug,
+            }),
+          ]);
+
+        if (!accessErr && accessData && typeof accessData === "object") {
+          setIsProActive(
+            Boolean((accessData as { is_pro_active?: boolean }).is_pro_active)
+          );
+        }
 
         if (Array.isArray(list)) {
           const nowMs = Date.now();
@@ -999,7 +1012,9 @@ export default function PublicStorePage() {
     );
   }
 
-  const theme = getStoreTheme(store.theme_color);
+  const effectiveThemeColor = isProActive ? store.theme_color : "emerald";
+  const effectiveCoverUrl = isProActive ? store.cover_url : null;
+  const theme = getStoreTheme(effectiveThemeColor);
   const storeInitial = store.name.trim().charAt(0) || "م";
   const cleanStoreWhatsapp = store.whatsapp.replace(/\D/g, "");
   const directWhatsappUrl = cleanStoreWhatsapp
@@ -1024,7 +1039,7 @@ export default function PublicStorePage() {
     announcementNowMs
   );
   const showAnnouncement =
-    announcementState.isVisible && !announcementDismissed;
+    isProActive && announcementState.isVisible && !announcementDismissed;
   const announcementCountdown =
     store.announcement_show_countdown &&
     announcementState.remainingMs !== null &&
@@ -1207,14 +1222,14 @@ export default function PublicStorePage() {
       {/* واجهة المتجر الترحيبية (Hero) */}
       <section
         className={`relative overflow-hidden text-white ${
-          store.cover_url ? "bg-slate-900" : theme.heroBg
+          effectiveCoverUrl ? "bg-slate-900" : theme.heroBg
         }`}
       >
-        {store.cover_url ? (
+        {effectiveCoverUrl ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={store.cover_url}
+              src={effectiveCoverUrl}
               alt={`غلاف ${store.name}`}
               className="absolute inset-0 h-full w-full object-cover"
             />
@@ -2364,7 +2379,7 @@ export default function PublicStorePage() {
         product={quickViewProduct}
         storeName={store.name}
         storeWhatsapp={store.whatsapp}
-        themeColor={store.theme_color}
+        themeColor={effectiveThemeColor}
         isBestSeller={
           quickViewProduct ? topBestSellerIds.has(quickViewProduct.id) : false
         }
@@ -2390,7 +2405,7 @@ export default function PublicStorePage() {
         countries={countries}
         storeSlug={store.slug}
         totalFormatted={cartTotalsFormatted}
-        themeColor={store.theme_color}
+        themeColor={effectiveThemeColor}
       />
 
       {/* بطاقة تأكيد وفاتورة الطلب الرقمية */}
