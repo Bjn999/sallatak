@@ -2682,7 +2682,9 @@ function SettingsContent() {
         onSuccess={(created) => {
           setDeposits((prev) => [created, ...prev]);
           setPendingGiftCode("");
-          toast.success("تم إرسال سند الإيداع بنجاح للمراجعة.");
+          toast.success(
+            "تم إرسال سند الإيداع بنجاح، وستتم مراجعته والرد خلال 24 ساعة كحد أقصى."
+          );
         }}
         onGiftRedeemed={async () => {
           await refreshStore();

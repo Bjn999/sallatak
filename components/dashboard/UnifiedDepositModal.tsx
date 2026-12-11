@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   Check,
   CheckCircle2,
+  Clock,
   Gift,
   Loader2,
   PackagePlus,
@@ -645,6 +646,18 @@ function UnifiedDepositModalBody({
               <p className="mt-1.5 text-xs leading-6 text-emerald-800">
                 {meta.successMessage}
               </p>
+              <div className="mt-4 rounded-xl border border-emerald-200/80 bg-white/85 p-3.5 text-right text-xs leading-6 text-slate-700">
+                <p className="flex items-center gap-1.5 font-black text-emerald-900">
+                  <Clock size={14} className="shrink-0 text-emerald-600" />
+                  مدة المراجعة والتفعيل
+                </p>
+                <p className="mt-1 text-[11.5px] leading-5 text-slate-600">
+                  تتم مراجعة السند والرد عليه <b>خلال 24 ساعة كحد أقصى</b> (حسب
+                  ضغط الطلبات، وغالباً في وقت أسرع). لا داعي للقلق إن لم يظهر
+                  التغيير فوراً؛ سيتفعّل طلبك تلقائياً فور الاعتماد ويمكنك متابعة
+                  حالته من <b>سجل طلبات الإيداع</b>.
+                </p>
+              </div>
               <Button onClick={onClose} className="mt-5 w-full">
                 حسناً
               </Button>

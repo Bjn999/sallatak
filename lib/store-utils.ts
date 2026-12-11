@@ -346,6 +346,59 @@ export function parseFeaturedPricing(raw: unknown): FeaturedPricingConfig {
   };
 }
 
+export interface UnifiedTransferConfig {
+  enabled: boolean;
+  title: string;
+  recipient_name: string;
+  city: string;
+  phone: string;
+  note: string;
+}
+
+export const DEFAULT_UNIFIED_TRANSFER: UnifiedTransferConfig = {
+  enabled: true,
+  title: "حوالة عبر الشبكة الموحدة (أي بنك أو صرافة)",
+  recipient_name: "علي أحمد علي باجحنون",
+  city: "المكلا",
+  phone: "733182782",
+  note: "التحويل بالريال السعودي فقط",
+};
+
+export function parseUnifiedTransferConfig(
+  raw: unknown
+): UnifiedTransferConfig {
+  if (!raw || typeof raw !== "object") {
+    return { ...DEFAULT_UNIFIED_TRANSFER };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    enabled:
+      typeof obj.enabled === "boolean"
+        ? obj.enabled
+        : DEFAULT_UNIFIED_TRANSFER.enabled,
+    title:
+      typeof obj.title === "string" && obj.title.trim()
+        ? obj.title.trim()
+        : DEFAULT_UNIFIED_TRANSFER.title,
+    recipient_name:
+      typeof obj.recipient_name === "string" && obj.recipient_name.trim()
+        ? obj.recipient_name.trim()
+        : DEFAULT_UNIFIED_TRANSFER.recipient_name,
+    city:
+      typeof obj.city === "string"
+        ? obj.city.trim()
+        : DEFAULT_UNIFIED_TRANSFER.city,
+    phone:
+      typeof obj.phone === "string" && obj.phone.trim()
+        ? obj.phone.trim()
+        : DEFAULT_UNIFIED_TRANSFER.phone,
+    note:
+      typeof obj.note === "string"
+        ? obj.note.trim()
+        : DEFAULT_UNIFIED_TRANSFER.note,
+  };
+}
+
 export interface MissingProfileField {
   key: string;
   label: string;

@@ -3275,6 +3275,17 @@ values
       'min_available_products', 5,
       'require_complete_profile', true
     )
+  ),
+  (
+    'unified_transfer',
+    jsonb_build_object(
+      'enabled', true,
+      'title', 'حوالة عبر الشبكة الموحدة (أي بنك أو صرافة)',
+      'recipient_name', 'علي أحمد علي باجحنون',
+      'city', 'المكلا',
+      'phone', '733182782',
+      'note', 'التحويل بالريال السعودي فقط'
+    )
   )
 on conflict (key) do nothing;
 

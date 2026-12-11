@@ -7,6 +7,7 @@ import {
   Landmark,
   Plus,
   RefreshCw,
+  Send,
   Settings,
   ToggleLeft,
   ToggleRight,
@@ -25,8 +26,11 @@ import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import {
   DEFAULT_FEATURED_PRICING,
+  DEFAULT_UNIFIED_TRANSFER,
   parseFeaturedPricing,
+  parseUnifiedTransferConfig,
   type FeaturedPricingConfig,
+  type UnifiedTransferConfig,
 } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
@@ -71,12 +75,14 @@ async function fetchSettingsData(): Promise<{
   accounts: PaymentAccountRow[];
   general: GeneralSettings;
   featuredPricing: FeaturedPricingConfig;
+  unifiedTransfer: UnifiedTransferConfig;
 }> {
   const db = createClient();
   const [
     { data: accData, error: accErr },
     { data: settingsData },
     { data: featuredData },
+    { data: transferData },
   ] = await Promise.all([
     db
       .from("payment_accounts")
@@ -94,6 +100,11 @@ async function fetchSettingsData(): Promise<{
       .from("platform_settings")
       .select("value")
       .eq("key", "featured_pricing")
+      .maybeSingle(),
+    db
+      .from("platform_settings")
+      .select("value")
+      .eq("key", "unified_transfer")
       .maybeSingle(),
   ]);
 
@@ -116,6 +127,7 @@ async function fetchSettingsData(): Promise<{
     })),
     general,
     featuredPricing: parseFeaturedPricing(featuredData?.value),
+    unifiedTransfer: parseUnifiedTransferConfig(transferData?.value),
   };
 }
 
@@ -386,10 +398,14 @@ export default function AdminSettingsPage() {
   });
   const [featuredPricing, setFeaturedPricing] =
     useState<FeaturedPricingConfig>(DEFAULT_FEATURED_PRICING);
+  const [unifiedTransfer, setUnifiedTransfer] = useState<UnifiedTransferConfig>(
+    DEFAULT_UNIFIED_TRANSFER
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
   const [savingFeatured, setSavingFeatured] = useState(false);
+  const [savingTransfer, setSavingTransfer] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -409,6 +425,7 @@ export default function AdminSettingsPage() {
         setAccounts(res.accounts);
         setGeneral(res.general);
         setFeaturedPricing(res.featuredPricing);
+        setUnifiedTransfer(res.unifiedTransfer);
       })
       .catch((err: unknown) => {
         if (active) toast.error(getErrorMessage(err, "تعذر تحميل الإعدادات."));
@@ -429,6 +446,7 @@ export default function AdminSettingsPage() {
       setAccounts(res.accounts);
       setGeneral(res.general);
       setFeaturedPricing(res.featuredPricing);
+      setUnifiedTransfer(res.unifiedTransfer);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر تحديث الإعدادات."));
     } finally {
@@ -601,6 +619,57 @@ export default function AdminSettingsPage() {
     }
   }
 
+  async function handleSaveUnifiedTransfer(e: React.FormEvent) {
+    e.preventDefault();
+
+    const cleanName = unifiedTransfer.recipient_name.trim();
+    const cleanPhone = unifiedTransfer.phone.trim();
+    const cleanTitle =
+      unifiedTransfer.title.trim() || DEFAULT_UNIFIED_TRANSFER.title;
+
+    if (cleanName.length < 3) {
+      toast.warning("يرجى إدخال اسم المستلم الكامل للحوالة.");
+      return;
+    }
+    if (cleanPhone.length < 6) {
+      toast.warning("يرجى إدخال رقم هاتف المستلم بشكل صحيح.");
+      return;
+    }
+
+    setSavingTransfer(true);
+    try {
+      const db = createClient();
+      const payload: UnifiedTransferConfig = {
+        enabled: Boolean(unifiedTransfer.enabled),
+        title: cleanTitle,
+        recipient_name: cleanName,
+        city: unifiedTransfer.city.trim(),
+        phone: cleanPhone,
+        note: unifiedTransfer.note.trim(),
+      };
+
+      const { error } = await db.from("platform_settings").upsert({
+        key: "unified_transfer",
+        value: payload,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+
+      setUnifiedTransfer(payload);
+      await db.rpc("log_admin_action", {
+        p_action: "update_unified_transfer",
+        p_target_type: "platform_settings",
+        p_target_id: null,
+        p_details: payload,
+      });
+      toast.success("تم حفظ بيانات الحوالة عبر الشبكة الموحدة بنجاح.");
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر حفظ بيانات الحوالة."));
+    } finally {
+      setSavingTransfer(false);
+    }
+  }
+
   const { paginatedItems: paginatedAccounts, safePage } = useMemo(
     () => paginateItems(accounts, page, pageSize),
     [accounts, page, pageSize]
@@ -655,19 +724,150 @@ export default function AdminSettingsPage() {
         </div>
 
         {tab === "payments" && (
-          <div className="mt-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs font-bold text-slate-500">
-                تظهر الحسابات المفعّلة تلقائياً في نافذة الترقية وشراء الحزم الإضافية لدى جميع المتاجر.
-              </p>
-              <Button
-                size="sm"
-                onClick={() => setModalState({ open: true, account: null })}
-              >
-                <Plus size={15} />
-                إضافة حساب / محفظة
-              </Button>
-            </div>
+          <div className="mt-6 space-y-6">
+            {/* بيانات الحوالة الثابتة عبر الشبكة الموحدة (تظهر أعلى قائمة الحسابات في مودال الإيداع) */}
+            <Card className="p-6">
+              <form onSubmit={handleSaveUnifiedTransfer} className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">
+                      <Send size={19} />
+                    </span>
+                    <div>
+                      <h2 className="text-base font-black text-slate-900">
+                        بيانات الحوالة عبر الشبكة الموحدة
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        تظهر هذه البيانات بشكل ثابت وواضح أعلى قائمة الحسابات المنسدلة في نافذة الإيداع، ويمكنك تعديلها في أي وقت.
+                      </p>
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={unifiedTransfer.enabled}
+                      onChange={(e) =>
+                        setUnifiedTransfer((prev) => ({
+                          ...prev,
+                          enabled: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 rounded accent-emerald-600"
+                    />
+                    إظهار في نافذة الإيداع
+                  </label>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                    عنوان طريقة الحوالة
+                    <input
+                      type="text"
+                      required
+                      value={unifiedTransfer.title}
+                      onChange={(e) =>
+                        setUnifiedTransfer((prev) => ({
+                          ...prev,
+                          title: e.target.value,
+                        }))
+                      }
+                      placeholder="حوالة عبر الشبكة الموحدة (أي بنك أو صرافة)"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+                    />
+                  </label>
+
+                  <label className="block text-xs font-bold text-slate-700">
+                    اسم المستلم الكامل
+                    <input
+                      type="text"
+                      required
+                      value={unifiedTransfer.recipient_name}
+                      onChange={(e) =>
+                        setUnifiedTransfer((prev) => ({
+                          ...prev,
+                          recipient_name: e.target.value,
+                        }))
+                      }
+                      placeholder="الاسم الرباعي للمستلم"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-emerald-500 focus:bg-white"
+                    />
+                  </label>
+
+                  <label className="block text-xs font-bold text-slate-700">
+                    المدينة / الموقع
+                    <input
+                      type="text"
+                      value={unifiedTransfer.city}
+                      onChange={(e) =>
+                        setUnifiedTransfer((prev) => ({
+                          ...prev,
+                          city: e.target.value,
+                        }))
+                      }
+                      placeholder="مثال: المكلا"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+                    />
+                  </label>
+
+                  <label className="block text-xs font-bold text-slate-700">
+                    رقم هاتف المستلم
+                    <input
+                      type="tel"
+                      required
+                      dir="ltr"
+                      value={unifiedTransfer.phone}
+                      onChange={(e) =>
+                        setUnifiedTransfer((prev) => ({
+                          ...prev,
+                          phone: e.target.value,
+                        }))
+                      }
+                      placeholder="733182782"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-left font-mono text-sm font-bold outline-emerald-500 focus:bg-white"
+                    />
+                  </label>
+
+                  <label className="block text-xs font-bold text-slate-700 sm:col-span-3">
+                    ملاحظة إضافية (اختياري)
+                    <input
+                      type="text"
+                      value={unifiedTransfer.note}
+                      onChange={(e) =>
+                        setUnifiedTransfer((prev) => ({
+                          ...prev,
+                          note: e.target.value,
+                        }))
+                      }
+                      placeholder="مثال: التحويل بالريال السعودي فقط"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex justify-end border-t border-slate-100 pt-3">
+                  <Button type="submit" size="sm" disabled={savingTransfer}>
+                    {savingTransfer
+                      ? "جارٍ الحفظ..."
+                      : "حفظ بيانات الحوالة الموحدة"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs font-bold text-slate-500">
+                  تظهر الحسابات المفعّلة داخل القائمة المنسدلة «الحسابات البنكية والمحافظ» في نافذة الإيداع.
+                </p>
+                <Button
+                  size="sm"
+                  onClick={() => setModalState({ open: true, account: null })}
+                >
+                  <Plus size={15} />
+                  إضافة حساب / محفظة
+                </Button>
+              </div>
 
             <Card className="overflow-hidden">
               {loading ? (
@@ -809,6 +1009,7 @@ export default function AdminSettingsPage() {
                 </>
               )}
             </Card>
+            </div>
           </div>
         )}
 

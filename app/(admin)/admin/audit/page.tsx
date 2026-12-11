@@ -61,6 +61,11 @@ const ACTION_META: Record<
     tone: "bg-violet-50 text-violet-700",
     category: "config",
   },
+  update_unified_transfer: {
+    label: "تحديث بيانات الحوالة الموحدة",
+    tone: "bg-emerald-50 text-emerald-700",
+    category: "payments",
+  },
   reject_deposit_request: {
     label: "رفض طلب إيداع",
     tone: "bg-rose-50 text-rose-700",
