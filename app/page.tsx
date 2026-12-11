@@ -580,7 +580,7 @@ function Landing({
                 <small className="mr-1 text-xs text-slate-400">/ سنوياً</small>
               </p>
               <p className="mt-1 text-xs font-bold text-slate-500">
-                أو ما يعادله بالعملة المحلية
+                الدفع بالريال السعودي
               </p>
               <ul className="mt-6 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-600">
                 <li className="flex items-center gap-2">
@@ -597,8 +597,7 @@ function Landing({
                   />
                   <span>
                     إمكانية زيادة {planLimits.extraSlotSize} منتجات إضافية بـ{" "}
-                    {planLimits.extraSlotPriceSar} ر.س لمرة واحدة (أو ما يعادله بالعملة
-                    المحلية)
+                    {planLimits.extraSlotPriceSar} ر.س لمرة واحدة
                   </span>
                 </li>
                 <li className="flex items-center gap-2">

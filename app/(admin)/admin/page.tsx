@@ -375,7 +375,7 @@ export default function AdminOverviewPage() {
                   </span>
                 </div>
                 <p className="mt-3 text-[11px] font-bold text-slate-400">
-                  أو ما يعادله بالعملة المحلية (من السندات المعتمدة)
+                  من السندات المعتمدة بالريال السعودي
                 </p>
               </Card>
 

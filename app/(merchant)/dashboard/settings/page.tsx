@@ -1921,7 +1921,7 @@ function SettingsContent() {
                   </div>
                   <p className="mt-2.5 text-xs leading-5 text-slate-500">
                     {store.planCode === "free"
-                      ? `الباقة المجانية محدودة بـ ${freePlanMaxProducts} منتجاً فقط، ويمكنك الترقية للباقة الاحترافية السنوية (${proPlanPriceSar} ر.س أو ما يعادله) لفتح حد حتى ${proPlanMaxProducts} منتجاً وميزة التوثيق.`
+                      ? `الباقة المجانية محدودة بـ ${freePlanMaxProducts} منتجاً فقط، ويمكنك الترقية للباقة الاحترافية السنوية (${proPlanPriceSar} ر.س) لفتح حد حتى ${proPlanMaxProducts} منتجاً وميزة التوثيق.`
                       : store.isExpired
                       ? `انتهى اشتراكك: تبقى أول ${proPlanMaxProducts} منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد.`
                       : `تشمل الباقة ${proPlanMaxProducts} منتجاً أساسياً${
@@ -2172,7 +2172,7 @@ function SettingsContent() {
                             {featuredPricing.monthly_price_sar} ر.س
                           </p>
                           <p className="mt-0.5 text-[11px] text-slate-500">
-                            أو ما يعادله بالعملة المحلية
+                            الدفع بالريال السعودي
                           </p>
                         </button>
 
@@ -2200,7 +2200,7 @@ function SettingsContent() {
                             {featuredPricing.yearly_price_sar} ر.س
                           </p>
                           <p className="mt-0.5 text-[11px] text-slate-500">
-                            أو ما يعادله بالعملة المحلية
+                            الدفع بالريال السعودي
                           </p>
                         </button>
                       </div>
@@ -2241,7 +2241,7 @@ function SettingsContent() {
                         </h3>
                         <p className="mt-1 text-xs leading-5 text-slate-500">
                           أضف {store.extraSlotSize} منتجات إضافية مقابل{" "}
-                          <b>{store.extraSlotPriceSar} ر.س</b> لمرة واحدة (أو ما يعادله بالعملة المحلية) — تبقى مفعّلة مع كل تجديد سنوي.
+                          <b>{store.extraSlotPriceSar} ر.س</b> لمرة واحدة — تبقى مفعّلة مع كل تجديد سنوي.
                         </p>
                       </div>
                     </div>

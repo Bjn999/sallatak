@@ -414,7 +414,7 @@ export default function AdminPlansPage() {
                       </span>
                       {plan.price_sar > 0 && (
                         <span className="text-xs font-bold text-slate-400">
-                          / سنوياً (أو ما يعادله بالعملة المحلية)
+                          / سنوياً (بالريال السعودي)
                         </span>
                       )}
                     </div>

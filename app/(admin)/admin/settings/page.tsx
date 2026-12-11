@@ -142,7 +142,7 @@ function PaymentAccountModalBody({
     account?.account_number || ""
   );
   const [currency, setCurrency] = useState<PaymentAccountCurrency>(
-    account?.currency || "ANY"
+    account?.currency || "SAR"
   );
   const [notes, setNotes] = useState(account?.notes || "");
   const [sortOrder, setSortOrder] = useState(String(account?.sort_order ?? 1));
@@ -314,8 +314,8 @@ function PaymentAccountModalBody({
                 }
                 className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500"
               >
-                <option value="ANY">أي عملة (محفظة / حساب متعدد العملات)</option>
                 <option value="SAR">ريال سعودي (SAR)</option>
+                <option value="ANY">أي عملة (محفظة / حساب متعدد العملات)</option>
                 <option value="YER">ريال يمني (YER)</option>
                 <option value="USD">دولار أمريكي (USD)</option>
               </select>

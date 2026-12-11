@@ -318,7 +318,7 @@ function DepositReviewModalBody({
                       </p>
                     ) : (
                       <p className="text-[10px] text-slate-400">
-                        أو ما يعادله بالعملة المحلية
+                        الدفع بالريال السعودي
                       </p>
                     )}
                   </div>

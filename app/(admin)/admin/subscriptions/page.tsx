@@ -73,9 +73,10 @@ function buildReminderWhatsappUrl(row: SubscriptionReportRow): string | null {
   const ownerGreeting = row.owner_name ? `أهلاً ${row.owner_name}` : "مرحباً";
   const expiryText = formatDateAr(row.ends_at);
 
+  const renewalPrice = row.plan_price_sar > 0 ? row.plan_price_sar : 100;
   let text = "";
   if (row.is_expired) {
-    text = `${ownerGreeting}،\nنذكّركم بأن الاشتراك السنوي لمتجر "${row.store_name}" على منصة سلتك قد انتهى بتاريخ ${expiryText}.\nيرجى التجديد بقيمة 100 ر.س (أو ما يعادله بالعملة المحلية) من إعدادات المتجر لإعادة تفعيل كامل الصلاحيات والحزم الإضافية تلقائياً.`;
+    text = `${ownerGreeting}،\nنذكّركم بأن الاشتراك السنوي لمتجر "${row.store_name}" على منصة سلتك قد انتهى بتاريخ ${expiryText}.\nيرجى التجديد بقيمة ${renewalPrice} ر.س من إعدادات المتجر لإعادة تفعيل كامل الصلاحيات والحزم الإضافية تلقائياً.`;
   } else if (
     row.days_remaining !== null &&
     row.days_remaining <= 14 &&
@@ -84,7 +85,7 @@ function buildReminderWhatsappUrl(row: SubscriptionReportRow): string | null {
     text = `${ownerGreeting}،\nنود تذكيركم بأن الاشتراك السنوي لمتجر "${row.store_name}" على منصة سلتك سينتهي خلال ${Math.max(
       0,
       row.days_remaining
-    )} يوم (بتاريخ ${expiryText}).\nيمكنكم تجديد الاشتراك مبكراً بقيمة 100 ر.س (أو ما يعادله بالعملة المحلية) لضمان استمرار عرض كافة منتجاتكم بدون انقطاع.`;
+    )} يوم (بتاريخ ${expiryText}).\nيمكنكم تجديد الاشتراك مبكراً بقيمة ${renewalPrice} ر.س لضمان استمرار عرض كافة منتجاتكم بدون انقطاع.`;
   } else {
     text = `${ownerGreeting}،\nنتواصل معكم من إدارة منصة سلتك بخصوص متجر "${row.store_name}". يسعدنا خدمتكم في أي وقت.`;
   }

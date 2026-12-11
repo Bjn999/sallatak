@@ -23,7 +23,7 @@ const FALLBACK_ACCOUNTS: ActivePaymentAccount[] = [
     account_holder: "منصة سلتك",
     account_number: "123456789",
     currency: "SAR",
-    notes: "أو ما يعادله بالعملة المحلية",
+    notes: "الإيداع والتحويل بالريال السعودي فقط",
   },
 ];
 
@@ -109,7 +109,7 @@ export function PaymentAccountsBox({
         </p>
         {typeof amountSar === "number" && (
           <span className="rounded-lg bg-emerald-50 px-2 py-0.5 font-black text-emerald-700">
-            المبلغ: {amountSar} ر.س (أو ما يعادله بالعملة المحلية)
+            المبلغ المطلوب: {amountSar} ر.س (بالريال السعودي فقط)
           </span>
         )}
       </div>
