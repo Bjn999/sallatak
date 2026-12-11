@@ -85,6 +85,17 @@ function normalizeFriendlyErrorMessage(raw: string, err?: unknown): string {
     return "تعذر الاتصال بالخادم. تحقق من اتصال الإنترنت وحاول مرة أخرى.";
   }
 
+  // أخطاء قاعدة البيانات التقنية غير المخصصة للمستخدم
+  if (
+    code === "42883" ||
+    code === "42P01" ||
+    code === "42703" ||
+    lower.includes("does not exist")
+  ) {
+    console.error("[DB Error]", code, raw);
+    return "حدث خطأ تقني في قاعدة البيانات أثناء تنفيذ العملية. يرجى التأكد من تطبيق آخر تحديثات قاعدة البيانات أو المحاولة لاحقاً.";
+  }
+
   return raw;
 }
 

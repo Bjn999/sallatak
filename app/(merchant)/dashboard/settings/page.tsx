@@ -259,6 +259,7 @@ function SettingsContent() {
         { count },
         { count: availCount },
         { count: completedCount },
+        { data: eligibleOrdersCount, error: eligibleOrdersErr },
         { data: addonsData },
         { data: depositsData },
         { data: featuredSettingsData },
@@ -283,6 +284,9 @@ function SettingsContent() {
           .select("id", { count: "exact", head: true })
           .eq("store_id", store.id)
           .eq("status", "completed"),
+        db.rpc("get_store_eligible_completed_orders_count", {
+          p_store_id: store.id,
+        }),
         db
           .from("store_product_addons")
           .select("id, slots_added, price_sar, status, created_at")
@@ -315,7 +319,11 @@ function SettingsContent() {
       }
       setProductCount(count || 0);
       setAvailableProductCount(availCount || 0);
-      setCompletedOrdersCount(completedCount || 0);
+      setCompletedOrdersCount(
+        !eligibleOrdersErr && typeof eligibleOrdersCount === "number"
+          ? eligibleOrdersCount
+          : completedCount || 0
+      );
       if (addonsData) setAddons(addonsData as ProductAddonRow[]);
       if (depositsData) setDeposits(depositsData as DepositRow[]);
       if (featuredSettingsData?.value) {

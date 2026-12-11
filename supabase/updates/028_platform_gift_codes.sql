@@ -39,10 +39,12 @@ $$;
 create or replace function public.generate_platform_gift_code(p_prefix text default 'GIFT')
 returns text
 language plpgsql
+set search_path = public, extensions
 as $$
 declare
   chars constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   v_prefix text;
+  v_bytes bytea;
   v_part1 text := '';
   v_part2 text := '';
   i int;
@@ -54,13 +56,15 @@ begin
   end if;
   v_prefix := left(v_prefix, 6);
 
-  for i in 1..4 loop
-    byte_val := get_byte(gen_random_bytes(1), 0);
+  v_bytes := gen_random_bytes(8);
+
+  for i in 0..3 loop
+    byte_val := get_byte(v_bytes, i);
     v_part1 := v_part1 || substr(chars, (byte_val % length(chars)) + 1, 1);
   end loop;
 
-  for i in 1..4 loop
-    byte_val := get_byte(gen_random_bytes(1), 0);
+  for i in 4..7 loop
+    byte_val := get_byte(v_bytes, i);
     v_part2 := v_part2 || substr(chars, (byte_val % length(chars)) + 1, 1);
   end loop;
 

@@ -197,6 +197,7 @@ export default function PublicStorePage() {
   const [checkoutError, setCheckoutError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
+  const [ownerBannerDismissed, setOwnerBannerDismissed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // أدوات التصفح التفاعلية (بحث + أقسام + فلتر + ترتيب + معاينة سريعة)
@@ -1049,6 +1050,40 @@ export default function PublicStorePage() {
 
   return (
     <main className="flex min-h-screen flex-col bg-[#f8faf9]" dir="rtl">
+      {/* شريط معاينة المالك (يظهر لصاحب المتجر فقط) */}
+      {isOwner && !ownerBannerDismissed && (
+        <div className="relative border-b border-slate-800 bg-slate-900 text-slate-100">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 pl-10 text-xs sm:px-6 sm:pl-12">
+            <div className="flex items-center gap-2 leading-5">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-black text-emerald-300">
+                <Eye size={12} />
+                وضع المالك
+              </span>
+              <span className="font-bold text-slate-200">
+                أنت تتصفح متجرك بصفتك المالك — يمكنك تجربة الطلب أو تسجيل طلب
+                نيابةً عن عميل، وتذكّر إلغاء الطلبات التجريبية حتى لا تؤثر على
+                تقاريرك.
+              </span>
+            </div>
+            <Link
+              href="/dashboard"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-black text-white hover:bg-white/20 transition"
+            >
+              <LayoutDashboard size={13} />
+              العودة للوحة التحكم
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOwnerBannerDismissed(true)}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white transition cursor-pointer"
+            aria-label="إخفاء شريط المالك"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* شريط الإعلان العلوي الخفيف */}
       {showAnnouncement && (
         <div className={`relative text-white ${theme.announcementBg}`}>
