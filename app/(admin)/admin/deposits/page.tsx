@@ -314,7 +314,7 @@ export default function AdminDepositsPage() {
                         <div className="flex flex-wrap items-center gap-1.5">
                           {dep.request_type === "plan_upgrade" ? (
                             <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-700">
-                              ترقية / تجديد سنوي
+                              {dep.plan_name || "باقة سنوية"}
                             </span>
                           ) : dep.request_type === "store_featured" ? (
                             <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-amber-800">

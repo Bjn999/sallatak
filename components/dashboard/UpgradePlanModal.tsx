@@ -16,6 +16,10 @@ interface UpgradePlanModalProps {
   storeId: string;
   storeName?: string;
   isRenewal?: boolean;
+  targetPlanCode?: "basic_annual" | "pro_annual";
+  currentPlanCode?: string;
+  currentSubscriptionStatus?: string;
+  currentSubscriptionExpiresAt?: string | null;
   defaultSenderName?: string;
   defaultSenderPhone?: string;
   initialGiftCode?: string;
@@ -26,11 +30,26 @@ interface UpgradePlanModalProps {
 export function UpgradePlanModal({
   isOpen,
   isRenewal = false,
+  targetPlanCode,
+  currentPlanCode,
+  currentSubscriptionStatus,
+  currentSubscriptionExpiresAt,
   ...rest
 }: UpgradePlanModalProps) {
   return (
     <UnifiedDepositModal
-      request={isOpen ? { kind: "plan_upgrade", isRenewal } : null}
+      request={
+        isOpen
+          ? {
+              kind: "plan_upgrade",
+              isRenewal,
+              targetPlanCode,
+              currentPlanCode,
+              currentSubscriptionStatus,
+              currentSubscriptionExpiresAt,
+            }
+          : null
+      }
       {...rest}
     />
   );

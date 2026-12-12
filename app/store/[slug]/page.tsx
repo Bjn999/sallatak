@@ -198,7 +198,11 @@ export default function PublicStorePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [ownerBannerDismissed, setOwnerBannerDismissed] = useState(false);
-  const [isProActive, setIsProActive] = useState(true);
+  const [storeAccess, setStoreAccess] = useState({
+    allowsCustomTheme: true,
+    allowsCoverImage: true,
+    allowsAnnouncementBar: true,
+  });
   const [loading, setLoading] = useState(true);
 
   // أدوات التصفح التفاعلية (بحث + أقسام + فلتر + ترتيب + معاينة سريعة)
@@ -333,9 +337,23 @@ export default function PublicStorePage() {
           ]);
 
         if (!accessErr && accessData && typeof accessData === "object") {
-          setIsProActive(
-            Boolean((accessData as { is_pro_active?: boolean }).is_pro_active)
-          );
+          const obj = accessData as Record<string, unknown>;
+          const proFlag = Boolean(obj.is_pro_active);
+          const brandingFlag =
+            obj.allows_custom_theme !== undefined
+              ? Boolean(obj.allows_custom_theme)
+              : proFlag;
+          setStoreAccess({
+            allowsCustomTheme: brandingFlag,
+            allowsCoverImage:
+              obj.allows_cover_image !== undefined
+                ? Boolean(obj.allows_cover_image)
+                : brandingFlag,
+            allowsAnnouncementBar:
+              obj.allows_announcement_bar !== undefined
+                ? Boolean(obj.allows_announcement_bar)
+                : proFlag,
+          });
         }
 
         if (Array.isArray(list)) {
@@ -1012,8 +1030,12 @@ export default function PublicStorePage() {
     );
   }
 
-  const effectiveThemeColor = isProActive ? store.theme_color : "emerald";
-  const effectiveCoverUrl = isProActive ? store.cover_url : null;
+  const effectiveThemeColor = storeAccess.allowsCustomTheme
+    ? store.theme_color
+    : "emerald";
+  const effectiveCoverUrl = storeAccess.allowsCoverImage
+    ? store.cover_url
+    : null;
   const theme = getStoreTheme(effectiveThemeColor);
   const storeInitial = store.name.trim().charAt(0) || "م";
   const cleanStoreWhatsapp = store.whatsapp.replace(/\D/g, "");
@@ -1039,7 +1061,9 @@ export default function PublicStorePage() {
     announcementNowMs
   );
   const showAnnouncement =
-    isProActive && announcementState.isVisible && !announcementDismissed;
+    storeAccess.allowsAnnouncementBar &&
+    announcementState.isVisible &&
+    !announcementDismissed;
   const announcementCountdown =
     store.announcement_show_countdown &&
     announcementState.remainingMs !== null &&

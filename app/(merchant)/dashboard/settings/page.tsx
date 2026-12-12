@@ -647,9 +647,13 @@ function SettingsContent() {
         logo_url: nextLogoUrl,
       };
 
-      if (store.isProActive) {
+      if (store.allowsCoverImage) {
         appearancePayload.cover_url = nextCoverUrl;
+      }
+      if (store.allowsCustomTheme) {
         appearancePayload.theme_color = themeColor;
+      }
+      if (store.allowsAnnouncementBar) {
         appearancePayload.announcement_enabled = announcementEnabled;
         appearancePayload.announcement_text = cleanAnnouncement || null;
         appearancePayload.announcement_starts_at = nextStartsAtIso;
@@ -1997,6 +2001,10 @@ function SettingsContent() {
                         setPaymentRequest({
                           kind: "plan_upgrade",
                           isRenewal: store.isExpired,
+                          currentPlanCode: store.planCode,
+                          currentSubscriptionStatus: store.subscriptionStatus,
+                          currentSubscriptionExpiresAt:
+                            store.subscriptionExpiresAt,
                           amountSar: proPlanPriceSar,
                           freeMaxProducts: freePlanMaxProducts,
                           proMaxProducts: proPlanMaxProducts,
@@ -2007,8 +2015,10 @@ function SettingsContent() {
                     >
                       <Sparkles size={16} />
                       {store.isExpired
-                        ? `تجديد الاشتراك (${proPlanPriceSar} ر.س / سنوياً)`
-                        : `ترقية للباقة الاحترافية (${proPlanPriceSar} ر.س)`}
+                        ? "تجديد أو ترقية الاشتراك"
+                        : store.isBasicActive
+                        ? `ترقية للاحترافية (${proPlanPriceSar} ر.س)`
+                        : "ترقية الباقة الآن"}
                     </Button>
                   )}
                 </div>
@@ -2032,11 +2042,13 @@ function SettingsContent() {
                   </div>
                   <p className="mt-2.5 text-xs leading-5 text-slate-500">
                     {store.isTrialActive
-                      ? `أنت تستمتع حالياً بكامل مزايا الباقة الاحترافية مجاناً (حتى ${proPlanMaxProducts} منتجاً). عند الترقية المبكرة تُضاف السنة المدفوعة فوق أيام تجربتك المتبقية!`
+                      ? `أنت تستمتع حالياً بكامل مزايا الباقة الاحترافية مجاناً (حتى ${proPlanMaxProducts} منتجاً). عند الاشتراك المبكر تُضاف السنة المدفوعة فوق أيام تجربتك المتبقية!`
+                      : store.isBasicActive
+                      ? `أنت مشترك في الباقة الأساسية (حتى ${store.effectiveProductLimit} منتجاً + ألوان المتجر والغلاف وخصومات المنتجات). يمكنك الترقية للاحترافية في أي وقت مع ترحيل الأيام المتبقية تلقائياً.`
                       : !store.isProActive
-                      ? `الباقة المجانية تتيح حتى ${freePlanMaxProducts} منتجات ظاهرة، ويمكنك الترقية للباقة الاحترافية السنوية (${proPlanPriceSar} ر.س) لفتح ${proPlanMaxProducts} منتجاً وتخصيص المظهر والإعلان المجدول والتوثيق.`
+                      ? `الباقة المجانية تتيح حتى ${freePlanMaxProducts} منتجات ظاهرة، ويمكنك الترقية للباقة الأساسية أو الاحترافية لفتح منتجات أكثر ومزايا المظهر والتسويق.`
                       : store.isExpired
-                      ? `انتهى اشتراكك: تبقى أول ${proPlanMaxProducts} منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد.`
+                      ? `انتهى اشتراكك: تبقى أول ${store.effectiveProductLimit} منتجاً ظاهرة للعملاء فقط، وتتجمّد الحزم الإضافية وتُعطّل عمليات الإضافة والتعديل والحذف حتى التجديد.`
                       : `تشمل الباقة ${proPlanMaxProducts} منتجاً أساسياً${
                           store.extraProductSlots > 0
                             ? ` + ${store.extraProductSlots} منتجاً إضافياً (دائمة ما دام اشتراكك نشطاً)`
@@ -2083,6 +2095,9 @@ function SettingsContent() {
                   setPaymentRequest({
                     kind: "plan_upgrade",
                     isRenewal: store.isExpired,
+                    currentPlanCode: store.planCode,
+                    currentSubscriptionStatus: store.subscriptionStatus,
+                    currentSubscriptionExpiresAt: store.subscriptionExpiresAt,
                     amountSar: proPlanPriceSar,
                     freeMaxProducts: freePlanMaxProducts,
                     proMaxProducts: proPlanMaxProducts,
@@ -2479,6 +2494,10 @@ function SettingsContent() {
                         setPaymentRequest({
                           kind: "plan_upgrade",
                           isRenewal: store.isExpired,
+                          currentPlanCode: store.planCode,
+                          currentSubscriptionStatus: store.subscriptionStatus,
+                          currentSubscriptionExpiresAt:
+                            store.subscriptionExpiresAt,
                           amountSar: proPlanPriceSar,
                           freeMaxProducts: freePlanMaxProducts,
                           proMaxProducts: proPlanMaxProducts,

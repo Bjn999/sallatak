@@ -646,8 +646,11 @@ function StoreManageModalBody({
                   className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500"
                 >
                   <option value="free">الباقة المجانية</option>
+                  <option value="basic_annual">
+                    الباقة الأساسية (سنوية · 25 منتجاً + الهوية)
+                  </option>
                   <option value="pro_annual">
-                    الباقة الاحترافية السنوية (+ حزم إضافية)
+                    الباقة الاحترافية السنوية (+ حزم إضافية والتوثيق)
                   </option>
                 </select>
               </label>

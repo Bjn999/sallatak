@@ -133,7 +133,9 @@ function QuickSubEditModalBody({
   function setOneYearFromToday() {
     const d = new Date();
     d.setFullYear(d.getFullYear() + 1);
-    setPlanCode("pro_annual");
+    if (planCode === "free") {
+      setPlanCode("pro_annual");
+    }
     setStatus("active");
     setEndsAt(d.toISOString().slice(0, 10));
   }
@@ -215,7 +217,8 @@ function QuickSubEditModalBody({
               className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500"
             >
               <option value="free">الباقة المجانية</option>
-              <option value="pro_annual">الباقة الاحترافية السنوية</option>
+              <option value="basic_annual">الباقة الأساسية (سنوية)</option>
+              <option value="pro_annual">الباقة الاحترافية (سنوية)</option>
             </select>
           </label>
 

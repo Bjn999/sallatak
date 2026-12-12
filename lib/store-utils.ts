@@ -45,6 +45,8 @@ export interface MerchantStore {
   isTrialActive: boolean;
   isTrialExpired: boolean;
   trialDaysRemaining: number | null;
+  isBasicActive: boolean;
+  isPaidPlanActive: boolean;
   isProActive: boolean;
   isPaidProActive: boolean;
   effectivePlanCode: string;
@@ -102,13 +104,26 @@ export function computeStoreDerived(raw: {
       hasValidExpiry &&
       expiresMs <= nowMs);
 
-  const isPaidProActive =
+  const isPaidPlanActive =
     raw.planCode !== "free" &&
     raw.subscriptionStatus === "active" &&
     !isExpired;
 
+  const isBasicActive =
+    raw.planCode === "basic_annual" && isPaidPlanActive;
+
+  const isPaidProActive =
+    raw.planCode !== "free" &&
+    raw.planCode !== "basic_annual" &&
+    isPaidPlanActive;
+
   const isProActive = isPaidProActive || isTrialActive;
-  const effectivePlanCode = isProActive ? raw.planCode : "free";
+  const isBrandingActive = isBasicActive || isProActive;
+  const effectivePlanCode = isTrialActive
+    ? raw.planCode
+    : isPaidPlanActive
+    ? raw.planCode
+    : "free";
   const freeLimit =
     typeof raw.freeMaxProducts === "number" && raw.freeMaxProducts > 0
       ? raw.freeMaxProducts
@@ -118,18 +133,20 @@ export function computeStoreDerived(raw: {
     ? raw.baseMaxProducts
     : raw.allowsExtraSlots && isPaidProActive
     ? raw.baseMaxProducts + raw.extraProductSlots
+    : isPaidPlanActive
+    ? raw.baseMaxProducts
     : isTrialActive
     ? raw.baseMaxProducts
     : isTrialExpired
     ? freeLimit
     : raw.baseMaxProducts;
 
-  const maxCategories = isProActive ? 30 : 3;
-  const maxOptionGroups = isProActive ? 3 : 1;
-  const maxOptionValues = isProActive ? 15 : 8;
-  const allowsDiscounts = isProActive;
-  const allowsCustomTheme = isProActive;
-  const allowsCoverImage = isProActive;
+  const maxCategories = isProActive ? 30 : isBasicActive ? 10 : 3;
+  const maxOptionGroups = isProActive ? 3 : isBasicActive ? 2 : 1;
+  const maxOptionValues = isProActive ? 15 : isBasicActive ? 10 : 8;
+  const allowsDiscounts = isBrandingActive;
+  const allowsCustomTheme = isBrandingActive;
+  const allowsCoverImage = isBrandingActive;
   const allowsAnnouncementBar = isProActive;
 
   return {
@@ -137,6 +154,8 @@ export function computeStoreDerived(raw: {
     isTrialActive,
     isTrialExpired,
     trialDaysRemaining,
+    isBasicActive,
+    isPaidPlanActive,
     isProActive,
     isPaidProActive,
     effectivePlanCode,
@@ -149,6 +168,24 @@ export function computeStoreDerived(raw: {
     allowsCoverImage,
     allowsAnnouncementBar,
   };
+}
+
+/**
+ * حساب الأيام المرحّلة بنسبة السعرين عند الترقية من باقة مدفوعة أقل إلى باقة أعلى (مثل الأساسية -> الاحترافية)
+ */
+export function calculateProratedCarryoverDays(
+  currentExpiresAt: string | null | undefined,
+  currentPriceSar: number,
+  targetPriceSar: number,
+  nowMs: number = Date.now()
+): number {
+  if (!currentExpiresAt || currentPriceSar <= 0 || targetPriceSar <= currentPriceSar) {
+    return 0;
+  }
+  const expMs = new Date(currentExpiresAt).getTime();
+  if (!Number.isFinite(expMs) || expMs <= nowMs) return 0;
+  const remainingDays = (expMs - nowMs) / 86400000;
+  return Math.max(0, Math.floor(remainingDays * (currentPriceSar / targetPriceSar)));
 }
 
 export interface ProductDiscountMeta {
@@ -546,10 +583,7 @@ export function evaluateVerificationEligibility(params: {
   const { store, config, completedOrdersCount, availableProductsCount, nowMs } =
     params;
 
-  const hasActiveProPlan =
-    store.planCode !== "free" &&
-    store.subscriptionStatus === "active" &&
-    !store.isExpired;
+  const hasActiveProPlan = store.isPaidProActive;
 
   const createdMs = store.createdAt ? new Date(store.createdAt).getTime() : nowMs;
   const storeAgeDays =

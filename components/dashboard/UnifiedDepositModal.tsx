@@ -22,6 +22,7 @@ import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import {
+  calculateProratedCarryoverDays,
   DEFAULT_DEPOSIT_FLOW,
   normalizeWhatsAppDigits,
   parseDepositFlowConfig,
@@ -70,8 +71,14 @@ export type DepositPaymentRequest =
   | {
       kind: "plan_upgrade";
       isRenewal?: boolean;
+      targetPlanCode?: "basic_annual" | "pro_annual";
+      currentPlanCode?: string;
+      currentSubscriptionStatus?: string;
+      currentSubscriptionExpiresAt?: string | null;
       amountSar?: number;
       freeMaxProducts?: number;
+      basicMaxProducts?: number;
+      basicPriceSar?: number;
       proMaxProducts?: number;
       extraSlotSize?: number;
       extraSlotPriceSar?: number;
@@ -118,6 +125,11 @@ function renderRequestIcon(kind: DepositPaymentRequest["kind"]) {
 
 interface LivePlanSnapshot {
   freeMax: number;
+  hasBasicPlan: boolean;
+  basicName: string;
+  basicMax: number;
+  basicPriceSar: number;
+  proName: string;
   proMax: number;
   proPriceSar: number;
   extraSlotSize: number;
@@ -127,7 +139,8 @@ interface LivePlanSnapshot {
 function getRequestPresentation(
   request: DepositPaymentRequest,
   livePlans: LivePlanSnapshot,
-  isWhatsAppMode: boolean
+  isWhatsAppMode: boolean,
+  selectedPlanCode: "basic_annual" | "pro_annual"
 ) {
   if (request.kind === "store_featured") {
     const periodLabel = request.period === "yearly" ? "سنوي" : "شهري";
@@ -184,21 +197,67 @@ function getRequestPresentation(
     };
   }
 
-  const amountSar = request.amountSar ?? livePlans.proPriceSar;
   const freeMax = request.freeMaxProducts ?? livePlans.freeMax;
+  const isBasicSelected =
+    selectedPlanCode === "basic_annual" && livePlans.hasBasicPlan;
+
+  if (isBasicSelected) {
+    const basicPrice = livePlans.basicPriceSar;
+    const basicMax = livePlans.basicMax;
+    const isSamePlanRenewal =
+      request.currentPlanCode === "basic_annual" &&
+      request.currentSubscriptionStatus === "active";
+
+    return {
+      title: isSamePlanRenewal
+        ? "تجديد الباقة الأساسية"
+        : "الاشتراك في الباقة الأساسية",
+      subtitle: isWhatsAppMode
+        ? "أرسل طلبك الآن وسنتواصل معك عبر واتساب لإتمام الدفع وتفعيل الباقة فوراً."
+        : "حوّل مبلغ الاشتراك ثم ارفع سند الإيداع لتفعيل الباقة فور المراجعة.",
+      cardTitle: livePlans.basicName,
+      cardBadge: isSamePlanRenewal ? "تجديد سنوي" : "باقة سنوية",
+      amountSar: basicPrice,
+      periodSuffix: "/ سنوياً",
+      accentBox: "border-sky-200 bg-sky-50/60",
+      accentIconBg: "bg-sky-50 text-sky-600",
+      accentCheckBg: "bg-sky-600",
+      accentPrice: "text-sky-700",
+      bullets: [
+        `حتى ${basicMax} منتجاً أساسياً بدلاً من ${freeMax} منتجات`,
+        "تخصيص ألوان المتجر الـ 6 + صورة الغلاف + خصومات المنتجات",
+        "إمكانية الترقية للاحترافية لاحقاً مع ترحيل الأيام المتبقية",
+      ],
+      successMessage: isWhatsAppMode
+        ? "تم تسجيل طلب الباقة الأساسية بنجاح؛ يمكنك التواصل عبر واتساب الآن لإتمام الدفع وتفعيل الباقة فوراً."
+        : "سيقوم فريق الإدارة بمراجعة بيانات التحويل وتفعيل الباقة الأساسية السنوية في أقرب وقت.",
+      submitLabelPrefix: isWhatsAppMode
+        ? isSamePlanRenewal
+          ? "إرسال طلب تجديد الأساسية"
+          : "إرسال طلب الباقة الأساسية"
+        : "إرسال سند الإيداع",
+    };
+  }
+
+  const amountSar =
+    request.targetPlanCode === "basic_annual"
+      ? livePlans.proPriceSar
+      : request.amountSar ?? livePlans.proPriceSar;
   const proMax = request.proMaxProducts ?? livePlans.proMax;
   const slotSize = request.extraSlotSize ?? livePlans.extraSlotSize;
   const slotPrice = request.extraSlotPriceSar ?? livePlans.extraSlotPriceSar;
+  const isProRenewal =
+    request.isRenewal && request.currentPlanCode !== "basic_annual";
 
   return {
-    title: request.isRenewal
+    title: isProRenewal
       ? "تجديد الباقة الاحترافية"
       : "ترقية إلى الباقة الاحترافية",
     subtitle: isWhatsAppMode
       ? "أرسل طلبك الآن وسنتواصل معك عبر واتساب لإتمام الدفع وتفعيل الباقة فوراً."
       : "حوّل مبلغ الاشتراك ثم ارفع سند الإيداع لتفعيل الباقة فور المراجعة.",
-    cardTitle: "الباقة الاحترافية (سنوية)",
-    cardBadge: request.isRenewal ? "تجديد سنوي" : "ترقية سنوية",
+    cardTitle: livePlans.proName,
+    cardBadge: isProRenewal ? "تجديد سنوي" : "ترقية سنوية",
     amountSar,
     periodSuffix: "/ سنوياً",
     accentBox: "border-emerald-200 bg-emerald-50/60",
@@ -206,17 +265,17 @@ function getRequestPresentation(
     accentCheckBg: "bg-emerald-600",
     accentPrice: "text-emerald-700",
     bullets: [
-      `حتى ${proMax} منتجاً أساسياً بدلاً من ${freeMax} منتجاً`,
-      `حزم إضافية (+${slotSize} منتجات بـ ${slotPrice} ر.س لمرة واحدة)`,
-      "أهلية توثيق وتمييز المتجر بشارة «متجر موثّق ✓»",
+      `حتى ${proMax} منتجاً أساسياً بدلاً من ${freeMax} منتجات`,
+      "خصومات المنتجات + ألوان المتجر الـ 6 + الغلاف + الشريط الإعلاني",
+      `حزم إضافية (+${slotSize} منتجات بـ ${slotPrice} ر.س) + أهلية توثيق المتجر`,
     ],
     successMessage: isWhatsAppMode
       ? "تم تسجيل طلب الباقة الاحترافية بنجاح؛ يمكنك التواصل عبر واتساب الآن لإتمام الدفع وتفعيل الباقة فوراً."
       : "سيقوم فريق الإدارة بمراجعة بيانات التحويل وتفعيل الباقة الاحترافية السنوية في أقرب وقت.",
     submitLabelPrefix: isWhatsAppMode
-      ? request.isRenewal
+      ? isProRenewal
         ? "إرسال طلب التجديد"
-        : "إرسال طلب الترقية"
+        : "إرسال طلب الباقة الاحترافية"
       : "إرسال سند الإيداع",
   };
 }
@@ -266,11 +325,27 @@ function UnifiedDepositModalBody({
   const [instantSuccess, setInstantSuccess] =
     useState<GiftCodeRedeemResult | null>(null);
 
+  const [openedAtMs] = useState(() => Date.now());
+  const [selectedPlanCode, setSelectedPlanCode] = useState<
+    "basic_annual" | "pro_annual"
+  >(() =>
+    request.kind === "plan_upgrade" && request.targetPlanCode === "basic_annual"
+      ? "basic_annual"
+      : "pro_annual"
+  );
+
   const [livePlans, setLivePlans] = useState<LivePlanSnapshot>({
     freeMax: request.kind === "plan_upgrade" ? request.freeMaxProducts ?? 10 : 10,
+    hasBasicPlan: false,
+    basicName: "الباقة الأساسية (سنوية)",
+    basicMax:
+      request.kind === "plan_upgrade" ? request.basicMaxProducts ?? 25 : 25,
+    basicPriceSar:
+      request.kind === "plan_upgrade" ? request.basicPriceSar ?? 100 : 100,
+    proName: "الباقة الاحترافية (سنوية)",
     proMax: request.kind === "plan_upgrade" ? request.proMaxProducts ?? 50 : 50,
     proPriceSar:
-      request.kind === "plan_upgrade" ? request.amountSar ?? 100 : 100,
+      request.kind === "plan_upgrade" ? request.amountSar ?? 200 : 200,
     extraSlotSize:
       request.kind === "plan_upgrade" ? request.extraSlotSize ?? 10 : 10,
     extraSlotPriceSar:
@@ -284,26 +359,44 @@ function UnifiedDepositModalBody({
     const db = createClient();
     db.from("plans")
       .select(
-        "code, max_products, price_sar, extra_slot_size, extra_slot_price_sar"
+        "code, name, max_products, price_sar, extra_slot_size, extra_slot_price_sar, is_active"
       )
-      .in("code", ["free", "pro_annual"])
+      .in("code", ["free", "basic_annual", "pro_annual"])
       .then(({ data }) => {
         if (!active || !Array.isArray(data)) return;
         type Row = {
           code: string;
+          name?: string | null;
           max_products?: number | null;
           price_sar?: number | null;
           extra_slot_size?: number | null;
           extra_slot_price_sar?: number | null;
+          is_active?: boolean | null;
         };
         const rows = data as Row[];
         const freeRow = rows.find((r) => r.code === "free");
+        const basicRow = rows.find(
+          (r) => r.code === "basic_annual" && r.is_active !== false
+        );
         const proRow = rows.find((r) => r.code === "pro_annual");
         setLivePlans((prev) => ({
           freeMax:
             freeRow && Number(freeRow.max_products) > 0
               ? Number(freeRow.max_products)
               : prev.freeMax,
+          hasBasicPlan: Boolean(basicRow),
+          basicName: basicRow?.name?.trim() || prev.basicName,
+          basicMax:
+            basicRow && Number(basicRow.max_products) > 0
+              ? Number(basicRow.max_products)
+              : prev.basicMax,
+          basicPriceSar:
+            basicRow && Number(basicRow.price_sar) > 0
+              ? Number(basicRow.price_sar)
+              : prev.basicPriceSar,
+          proName: proRow?.name?.trim()
+            ? proRow.name.replace("المدفوعة", "الاحترافية")
+            : prev.proName,
           proMax:
             proRow && Number(proRow.max_products) > 0
               ? Number(proRow.max_products)
@@ -355,7 +448,38 @@ function UnifiedDepositModalBody({
   }, []);
 
   const isWhatsAppMode = depositFlow.mode === "whatsapp_request";
-  const meta = getRequestPresentation(request, livePlans, isWhatsAppMode);
+  const effectiveSelectedPlanCode: "basic_annual" | "pro_annual" =
+    livePlans.hasBasicPlan ? selectedPlanCode : "pro_annual";
+  const isCurrentActiveBasic =
+    request.kind === "plan_upgrade" &&
+    request.currentPlanCode === "basic_annual" &&
+    request.currentSubscriptionStatus === "active";
+  const isCurrentActivePro =
+    request.kind === "plan_upgrade" &&
+    request.currentPlanCode === "pro_annual" &&
+    request.currentSubscriptionStatus === "active" &&
+    !request.isRenewal;
+  const showPlanPicker =
+    request.kind === "plan_upgrade" &&
+    livePlans.hasBasicPlan &&
+    !isCurrentActivePro;
+  const basicToProCarryoverDays =
+    request.kind === "plan_upgrade" &&
+    isCurrentActiveBasic &&
+    effectiveSelectedPlanCode === "pro_annual"
+      ? calculateProratedCarryoverDays(
+          request.currentSubscriptionExpiresAt,
+          livePlans.basicPriceSar,
+          livePlans.proPriceSar,
+          openedAtMs
+        )
+      : 0;
+  const meta = getRequestPresentation(
+    request,
+    livePlans,
+    isWhatsAppMode,
+    effectiveSelectedPlanCode
+  );
 
   const verifyGiftOrDiscountCode = async (
     rawCode: string,
@@ -554,20 +678,20 @@ function UnifiedDepositModalBody({
       let resolvedAmount = effectiveAmountSar;
 
       if (request.kind === "plan_upgrade") {
-        const { data: proPlan, error: planErr } = await supabase
+        const { data: targetPlan, error: planErr } = await supabase
           .from("plans")
           .select("id, price_sar")
-          .eq("code", "pro_annual")
+          .eq("code", effectiveSelectedPlanCode)
           .single();
 
-        if (planErr || !proPlan) {
+        if (planErr || !targetPlan) {
           throw new Error(
-            "تعذر العثور على الباقة الاحترافية. يرجى المحاولة لاحقاً."
+            "تعذر العثور على الباقة المختارة. يرجى المحاولة لاحقاً."
           );
         }
-        planId = proPlan.id;
+        planId = targetPlan.id;
         if (!isAppliedDiscount) {
-          resolvedAmount = Number(proPlan.price_sar ?? resolvedAmount);
+          resolvedAmount = Number(targetPlan.price_sar ?? resolvedAmount);
         }
       }
 
@@ -1082,7 +1206,100 @@ function UnifiedDepositModalBody({
                   </div>
                 </div>
               ) : (
-                <div className="grid gap-5 md:grid-cols-12 md:items-start">
+                <div className="space-y-4">
+                  {/* اختيار الباقة السريع (الأساسية 100 ر.س / الاحترافية 200 ر.س) */}
+                  {showPlanPicker && (
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {(
+                        [
+                          {
+                            code: "basic_annual" as const,
+                            name: livePlans.basicName,
+                            price: livePlans.basicPriceSar,
+                            badge: isCurrentActiveBasic
+                              ? "تجديد باقتك الحالية"
+                              : "اقتصادية",
+                            summary: `حتى ${livePlans.basicMax} منتجاً + ألوان المتجر والغلاف + خصومات المنتجات`,
+                          },
+                          {
+                            code: "pro_annual" as const,
+                            name: livePlans.proName,
+                            price: livePlans.proPriceSar,
+                            badge: isCurrentActiveBasic
+                              ? "ترقية للاحترافية"
+                              : "الأكثر طلباً",
+                            summary: `حتى ${livePlans.proMax} منتجاً + الخصومات + الإعلان + الحزم + التوثيق`,
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = effectiveSelectedPlanCode === opt.code;
+                        return (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            disabled={submitting || checkingCode}
+                            onClick={() => {
+                              if (selectedPlanCode === opt.code) return;
+                              setSelectedPlanCode(opt.code);
+                              if (
+                                codePreview?.reward_type ===
+                                  "deposit_discount" &&
+                                codePreview.code
+                              ) {
+                                void verifyGiftOrDiscountCode(
+                                  codePreview.code,
+                                  opt.price
+                                );
+                              }
+                            }}
+                            className={`flex flex-col items-start rounded-2xl border-2 p-3.5 text-right transition cursor-pointer ${
+                              active
+                                ? opt.code === "pro_annual"
+                                  ? "border-emerald-600 bg-emerald-50/60 shadow-xs"
+                                  : "border-sky-600 bg-sky-50/60 shadow-xs"
+                                : "border-slate-200 bg-white hover:border-slate-300"
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between gap-2">
+                              <span className="text-xs font-black text-slate-900">
+                                {opt.name}
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                  active
+                                    ? opt.code === "pro_annual"
+                                      ? "bg-emerald-600 text-white"
+                                      : "bg-sky-600 text-white"
+                                    : "bg-slate-100 text-slate-500"
+                                }`}
+                              >
+                                {opt.badge}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-base font-black text-emerald-700">
+                              {opt.price} ر.س
+                              <span className="mr-1 text-[10px] font-bold text-slate-400">
+                                / سنوياً
+                              </span>
+                            </p>
+                            <p className="mt-1 text-[11px] leading-4 text-slate-600">
+                              {opt.summary}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {basicToProCarryoverDays > 0 && (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
+                      ✨ ترحيل تلقائي لرصيدك المتبقي: عند الترقية من الباقة
+                      الأساسية، ستحصل على <b>سنة كاملة + {basicToProCarryoverDays} يوماً إضافياً</b>{" "}
+                      في الباقة الاحترافية تلقائياً (محسوبة بنسبة سعر الباقتين).
+                    </div>
+                  )}
+
+                  <div className="grid gap-5 md:grid-cols-12 md:items-start">
                   {/* العمود الأيمن: ملخص الخدمة + حسابات الإيداع */}
                   <div className="min-w-0 space-y-4 md:col-span-6">
                     <div className={`rounded-2xl border p-4 ${meta.accentBox}`}>
@@ -1342,6 +1559,7 @@ function UnifiedDepositModalBody({
                     </div>
                   </form>
                 </div>
+                </div>
               )}
             </div>
           )}
@@ -1363,8 +1581,8 @@ export function UnifiedDepositModal({
       : request.kind === "extra_slots"
       ? `slots-${request.bundles}-${request.amountSar}-${initialGiftCode}`
       : `upgrade-${request.isRenewal ? "renew" : "new"}-${
-          request.amountSar ?? "live"
-        }-${initialGiftCode}`;
+          request.targetPlanCode ?? "pro"
+        }-${request.amountSar ?? "live"}-${initialGiftCode}`;
   return (
     <UnifiedDepositModalBody
       key={modalKey}

@@ -834,7 +834,7 @@ function ProductFormBody({
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2.5 text-xs">
                     <span className="flex items-center gap-1.5 font-bold text-amber-900">
                       <Lock size={13} className="shrink-0 text-amber-600" />
-                      الخصومات والسعر قبل التخفيض (الباقة الاحترافية)
+                      الخصومات والسعر قبل التخفيض (للباقة الأساسية والاحترافية)
                     </span>
                     {onRequestUpgrade && !readOnly && (
                       <button

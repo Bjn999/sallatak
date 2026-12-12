@@ -341,6 +341,9 @@ export function AppShell({
         storeId={store.id}
         storeName={store.name}
         isRenewal={store.isExpired}
+        currentPlanCode={store.planCode}
+        currentSubscriptionStatus={store.subscriptionStatus}
+        currentSubscriptionExpiresAt={store.subscriptionExpiresAt}
         defaultSenderName={user.fullName}
         defaultSenderPhone={store.whatsapp}
         onGiftRedeemed={() => refreshStore()}

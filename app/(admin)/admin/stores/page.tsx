@@ -320,11 +320,19 @@ export default function AdminStoresPage() {
                               className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-black ${
                                 s.is_expired
                                   ? "bg-amber-50 text-amber-700"
+                                  : s.plan_code === "basic_annual"
+                                  ? "bg-sky-50 text-sky-700"
                                   : "bg-emerald-50 text-emerald-700"
                               }`}
                             >
                               <Crown size={12} />
-                              {s.is_expired ? "سنوية (منتهي)" : "سنوية"}
+                              {s.plan_code === "basic_annual"
+                                ? s.is_expired
+                                  ? "أساسية (منتهي)"
+                                  : "أساسية"
+                                : s.is_expired
+                                ? "احترافية (منتهي)"
+                                : "احترافية"}
                             </span>
                           ) : (
                             <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-bold text-slate-600">

@@ -147,7 +147,7 @@ function DepositReviewModalBody({
 
       onActionSuccess(
         deposit.request_type === "plan_upgrade"
-          ? `تم اعتماد الطلب وتفعيل الباقة السنوية لمتجر "${deposit.store_name}" بنجاح.`
+          ? `تم اعتماد الطلب وتفعيل ${deposit.plan_name || "الباقة السنوية"} لمتجر "${deposit.store_name}" بنجاح.`
           : deposit.request_type === "store_featured"
           ? `تم اعتماد الطلب وتوثيق متجر "${deposit.store_name}" (${
               deposit.featured_period === "yearly" ? "سنوي" : "شهري"
@@ -199,7 +199,7 @@ function DepositReviewModalBody({
 
   const requestTypeLabel =
     deposit.request_type === "plan_upgrade"
-      ? "ترقية / تجديد الباقة الاحترافية السنوية"
+      ? `الاشتراك في ${deposit.plan_name || "الباقة السنوية"}`
       : deposit.request_type === "store_featured"
       ? `توثيق وتمييز المتجر (${
           deposit.featured_period === "yearly" ? "سنوي" : "شهري"
@@ -356,7 +356,7 @@ function DepositReviewModalBody({
                     <p className="text-slate-400">نوع الطلب</p>
                     <p className="mt-0.5 font-black text-slate-800">
                       {deposit.request_type === "plan_upgrade"
-                        ? "ترقية / تجديد الباقة السنوية"
+                        ? deposit.plan_name || "ترقية / تجديد باقة سنوية"
                         : deposit.request_type === "store_featured"
                         ? `توثيق وتمييز المتجر (${
                             deposit.featured_period === "yearly"

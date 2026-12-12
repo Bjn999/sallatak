@@ -549,6 +549,10 @@ export function LandingPageClient({
                         <span className="rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-black text-white">
                           الأكثر طلباً
                         </span>
+                      ) : plan.code === "basic_annual" ? (
+                        <span className="rounded-full bg-sky-50 px-3 py-1 text-[11px] font-bold text-sky-700 ring-1 ring-sky-200/70">
+                          اقتصادية
+                        </span>
                       ) : (
                         <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-700">
                           للنمو والتوسع
@@ -714,7 +718,7 @@ export function LandingPageClient({
                           ),
                         },
                         {
-                          label: "خصومات المنتجات (السعر قبل التخفيض)",
+                          label: "تخصيص ألوان المتجر الـ 6 وصورة الغلاف",
                           render: (p: LandingPlan) =>
                             p.code !== "free" && p.priceSar > 0 ? (
                               <Check
@@ -729,7 +733,7 @@ export function LandingPageClient({
                             ),
                         },
                         {
-                          label: "تخصيص ألوان المتجر الـ 6 وصورة الغلاف",
+                          label: "خصومات المنتجات (السعر قبل التخفيض)",
                           render: (p: LandingPlan) =>
                             p.code !== "free" && p.priceSar > 0 ? (
                               <Check
@@ -746,7 +750,9 @@ export function LandingPageClient({
                         {
                           label: "الشريط الإعلاني المجدول مع العدّاد التنازلي",
                           render: (p: LandingPlan) =>
-                            p.code !== "free" && p.priceSar > 0 ? (
+                            p.code !== "free" &&
+                            p.code !== "basic_annual" &&
+                            p.priceSar > 0 ? (
                               <Check
                                 size={16}
                                 className="mx-auto text-emerald-600"
@@ -777,7 +783,9 @@ export function LandingPageClient({
                         {
                           label: "أهلية توثيق المتجر والظهور بالرئيسية",
                           render: (p: LandingPlan) =>
-                            p.code !== "free" && p.priceSar > 0 ? (
+                            p.code !== "free" &&
+                            p.code !== "basic_annual" &&
+                            p.priceSar > 0 ? (
                               <Check
                                 size={16}
                                 className="mx-auto text-emerald-600"
