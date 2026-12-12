@@ -134,7 +134,7 @@ const getCachedLandingPublicData = unstable_cache(
 
       plans = rows.map((row) => ({
         id: row.id,
-        code: row.code,
+        code: (row.code || "").trim().toLowerCase(),
         name: row.name?.trim()
           ? row.name.replace("المدفوعة", "الاحترافية")
           : row.code === "free"

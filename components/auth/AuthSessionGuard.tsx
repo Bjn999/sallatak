@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/ui/toast";
 import { AUTH_SESSION_EXPIRED_EVENT } from "@/lib/utils";
 
 let intentionalSignOutUntil = 0;
+const ACCOUNT_SWITCH_RELOAD_KEY = "sallatak:account-switch-reload-at";
 
 export function markIntentionalSignOut() {
   intentionalSignOutUntil = Date.now() + 8000;
@@ -18,16 +18,15 @@ function isIntentionalSignOut() {
 
 /**
  * مراقب خفيف لصلاحية الجلسة داخل لوحة التاجر ولوحة الإدارة:
- * - يكتشف فوراً انتهاء الجلسة أو تسجيل الخروج أو تغيّر الحساب من تبويب آخر.
+ * - يكتشف فوراً انتهاء الجلسة أو تسجيل الخروج (انتقال كامل لـ /login?reason=session_expired لمسح كاش التنقل).
+ * - عند اكتشاف تبدّل الحساب (مثلاً من تبويب آخر أو كاش قديم) يعيد تحميل الصفحة بالكامل لجلب بيانات الحساب الفعلي بدون حلقة إعادة توجيه.
  * - يتحقق عند حدوث أي خطأ 401/403/RLS مما إذا كانت الجلسة قد انتهت فعلاً.
- * - يحوّل المستخدم تلقائياً إلى /login برسالة واضحة بدلاً من ظهور أخطاء تقنية غريبة.
  */
 export function AuthSessionGuard({
   expectedUserId,
 }: {
   expectedUserId: string;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const toastRef = useRef(toast);
   const redirectedRef = useRef(false);
@@ -41,6 +40,7 @@ export function AuthSessionGuard({
   useEffect(() => {
     if (!expectedUserId) return;
     let active = true;
+    redirectedRef.current = false;
     const db = createClient();
 
     const redirectExpired = () => {
@@ -49,7 +49,33 @@ export function AuthSessionGuard({
       toastRef.current.warning(
         "انتهت صلاحية جلستك. جاري تحويلك لتسجيل الدخول..."
       );
-      router.replace("/login?reason=session_expired");
+      window.location.replace("/login?reason=session_expired");
+    };
+
+    const handleAccountMismatch = () => {
+      if (!active || redirectedRef.current || isIntentionalSignOut()) return;
+      redirectedRef.current = true;
+
+      // حماية من أي تكرار غير متوقع خلال 5 ثوانٍ
+      try {
+        const lastReload = Number(
+          window.sessionStorage.getItem(ACCOUNT_SWITCH_RELOAD_KEY) || "0"
+        );
+        if (Date.now() - lastReload < 5000) {
+          window.sessionStorage.removeItem(ACCOUNT_SWITCH_RELOAD_KEY);
+          window.location.replace("/login");
+          return;
+        }
+        window.sessionStorage.setItem(
+          ACCOUNT_SWITCH_RELOAD_KEY,
+          String(Date.now())
+        );
+      } catch {
+        // تجاهل قيود sessionStorage
+      }
+
+      // إعادة تحميل كاملة لجلب بيانات الحساب النشط الفعلي من الخادم دون حلقة مع /login
+      window.location.reload();
     };
 
     const verifySession = async (options: {
@@ -76,12 +102,13 @@ export function AuthSessionGuard({
 
         if (!active) return;
 
-        if (
-          sessionErr ||
-          !session?.user ||
-          session.user.id !== expectedUserId
-        ) {
+        if (sessionErr || !session?.user) {
           redirectExpired();
+          return;
+        }
+
+        if (session.user.id !== expectedUserId) {
+          handleAccountMismatch();
           return;
         }
 
@@ -94,8 +121,13 @@ export function AuthSessionGuard({
 
           if (!active) return;
 
-          if (userErr || !user || user.id !== expectedUserId) {
+          if (userErr || !user) {
             redirectExpired();
+            return;
+          }
+
+          if (user.id !== expectedUserId) {
+            handleAccountMismatch();
           }
         }
       } catch {
@@ -117,7 +149,7 @@ export function AuthSessionGuard({
       }
 
       if (session?.user?.id && session.user.id !== expectedUserId) {
-        redirectExpired();
+        handleAccountMismatch();
       }
     });
 
@@ -144,7 +176,7 @@ export function AuthSessionGuard({
       );
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [expectedUserId, router]);
+  }, [expectedUserId]);
 
   return null;
 }

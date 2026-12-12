@@ -187,7 +187,11 @@ export default async function MerchantDashboardLayout({
   };
 
   return (
-    <StoreProvider initialUser={initialUser} initialStore={initialStore}>
+    <StoreProvider
+      key={`${initialUser.id}:${initialStore.id}`}
+      initialUser={initialUser}
+      initialStore={initialStore}
+    >
       {children}
     </StoreProvider>
   );

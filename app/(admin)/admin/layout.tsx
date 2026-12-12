@@ -41,6 +41,7 @@ export default async function AdminLayout({
 
   return (
     <AdminProvider
+      key={user.id}
       initialAdmin={{
         id: user.id,
         email: profile?.email || user.email || "",

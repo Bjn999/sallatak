@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Crown,
   ExternalLink,
@@ -102,7 +101,6 @@ export function AdminShell({
   children: React.ReactNode;
   active: string;
 }) {
-  const router = useRouter();
   const { admin, badges } = useAdmin();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -115,7 +113,8 @@ export function AdminShell({
     markIntentionalSignOut();
     const supabase = createClient();
     await supabase.auth.signOut();
-    router.replace("/login");
+    // انتقال كامل لمسح كاش Next.js Router Cache وبيانات الجلسة السابقة نهائياً
+    window.location.replace("/login");
   };
 
   const renderSidebarLinks = (onNavigate?: () => void) => (

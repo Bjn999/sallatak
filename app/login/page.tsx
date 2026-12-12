@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, Home } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
@@ -11,7 +10,6 @@ import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 
 export default function Login() {
-  const router = useRouter();
   const toast = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -56,7 +54,7 @@ export default function Login() {
 
         if (!active) return;
         if (profile?.role === "admin") {
-          router.replace("/admin");
+          window.location.replace("/admin");
           return;
         }
 
@@ -67,7 +65,7 @@ export default function Login() {
           .maybeSingle();
 
         if (!active) return;
-        router.replace(store ? "/dashboard" : "/onboarding");
+        window.location.replace(store ? "/dashboard" : "/onboarding");
         return;
       }
       if (!active) return;
@@ -83,7 +81,7 @@ export default function Login() {
     return () => {
       active = false;
     };
-  }, [router]);
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -99,7 +97,8 @@ export default function Login() {
       
       if (data.user) {
         const destination = await resolveUserDestination(data.user.id);
-        router.replace(destination);
+        // انتقال كامل لضمان قراءة الخادم لجلسة الحساب الجديد بدون كاش الحساب السابق
+        window.location.replace(destination);
         return;
       }
       setLoading(false);

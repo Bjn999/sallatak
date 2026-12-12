@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Ban,
@@ -44,7 +43,6 @@ export function AppShell({
   children: React.ReactNode;
   active: string;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const { user, store, refreshStore, newOrdersCount } = useMerchantStore();
   const { canInstall, promptInstall } = usePwaInstall();
@@ -71,7 +69,8 @@ export function AppShell({
     markIntentionalSignOut();
     const supabase = createClient();
     await supabase.auth.signOut();
-    router.replace("/login");
+    // انتقال كامل لمسح كاش Next.js Router Cache وبيانات المتجر السابق نهائياً
+    window.location.replace("/login");
   };
 
   return (
