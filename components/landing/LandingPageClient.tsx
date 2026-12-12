@@ -18,11 +18,14 @@ import {
   BadgeCheck,
   BarChart3,
   Boxes,
+  Check,
   CheckCircle2,
   ClipboardList,
   Coins,
+  Crown,
   Mail,
   MapPin,
+  Minus,
   Package,
   Send,
   ShoppingBag,
@@ -44,15 +47,17 @@ export type FeaturedStore = {
   products_count: number;
 };
 
-export type LandingPlanLimits = {
-  freeMax: number;
-  proName: string;
-  proPriceSar: number;
-  proMax: number;
-  extraSlotSize: number;
-  extraSlotPriceSar: number;
-  freeFeatures: string[];
-  proFeatures: string[];
+export type LandingPlan = {
+  id: string;
+  code: string;
+  name: string;
+  priceSar: number;
+  billingPeriod: string;
+  maxProducts: number;
+  allowsExtraSlots: boolean;
+  extraSlotSize: number | null;
+  extraSlotPriceSar: number | null;
+  features: string[];
 };
 
 export type LandingInitialAuth = {
@@ -67,14 +72,20 @@ const CONTACT_SUBJECTS = [
   "طلب اشتراك أو شراكة",
 ];
 
+function getBillingPeriodSuffix(period: string): string {
+  if (period === "monthly") return "/ شهرياً";
+  if (period === "yearly" || period === "annual") return "/ سنوياً";
+  return "";
+}
+
 export function LandingPageClient({
   initialAuth,
   initialFeaturedStores,
-  initialPlanLimits,
+  initialPlans,
 }: {
   initialAuth: LandingInitialAuth;
   initialFeaturedStores: FeaturedStore[];
-  initialPlanLimits: LandingPlanLimits;
+  initialPlans: LandingPlan[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -235,7 +246,7 @@ export function LandingPageClient({
   ];
 
   const featuredStores = initialFeaturedStores;
-  const planLimits = initialPlanLimits;
+  const plans = initialPlans;
 
   return (
     <main
@@ -473,67 +484,342 @@ export function LandingPageClient({
       </section>
 
       <section id="pricing" className="bg-slate-50 py-20">
-        <div className="mx-auto max-w-5xl px-5 text-center md:px-8">
+        <div className="mx-auto max-w-6xl px-5 text-center md:px-8">
           <span className="text-sm font-bold text-emerald-600">
             باقات بسيطة وواضحة
           </span>
           <h2 className="mt-2 text-3xl font-black">
-            ابدأ مجاناً، واشترك سنوياً بسعر رمزي
+            ابدأ مجاناً، وتوسّع عندما يكبر متجرك
           </h2>
           <p className="mt-3 text-sm text-slate-500">
-            يمكنك الترقية في أي وقت مباشرة من إعدادات متجرك.
+            كل متجر جديد يحصل تلقائياً على{" "}
+            <b className="text-slate-700">30 يوماً تجربة مجانية للباقة الاحترافية</b>
+            ، ويمكنك الترقية في أي وقت مباشرة من إعدادات متجرك.
           </p>
-          <div className="mx-auto mt-10 grid max-w-3xl gap-5 md:grid-cols-2">
-            <div className="rounded-3xl border border-slate-200 bg-white p-7 text-right shadow-xs">
-              <h3 className="text-xl font-black">الباقة المجانية</h3>
-              <p className="mt-4 text-3xl font-black text-emerald-600">مجاناً</p>
-              <p className="mt-1 text-xs font-bold text-slate-400">
-                للبداية وتجربة متجرك
-              </p>
-              <ul className="mt-6 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-600">
-                {planLimits.freeFeatures.map((feat) => (
-                  <li key={feat} className="flex items-start gap-2">
-                    <CheckCircle2
-                      size={16}
-                      className="mt-0.5 shrink-0 text-emerald-500"
-                    />
-                    <span>{feat}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
 
-            <div className="rounded-3xl border-2 border-emerald-500 bg-white p-7 text-right shadow-sm ring-1 ring-emerald-200">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xl font-black">{planLimits.proName}</h3>
-                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
-                  30 يوماً تجربة مجانية
+          {/* بطاقات الباقات (تتكيف تلقائياً لباقتين أو 3 باقات فأكثر) */}
+          <div
+            className={`mx-auto mt-10 grid gap-5 ${
+              plans.length >= 4
+                ? "max-w-7xl md:grid-cols-2 lg:grid-cols-4"
+                : plans.length === 3
+                ? "max-w-6xl md:grid-cols-2 lg:grid-cols-3"
+                : "max-w-4xl md:grid-cols-2"
+            }`}
+          >
+            {plans.map((plan) => {
+              const isFree = plan.code === "free" || plan.priceSar <= 0;
+              const isHighlighted = plan.code === "pro_annual";
+              const isYearly =
+                !isFree &&
+                (plan.billingPeriod === "yearly" ||
+                  plan.billingPeriod === "annual");
+              const monthlyApprox = isYearly
+                ? Math.max(1, Math.round(plan.priceSar / 12))
+                : null;
+
+              return (
+                <div
+                  key={plan.id}
+                  className={`relative flex flex-col justify-between rounded-3xl bg-white p-6 text-right transition sm:p-7 ${
+                    isHighlighted
+                      ? "border-2 border-emerald-500 shadow-lg shadow-emerald-900/5 ring-1 ring-emerald-200"
+                      : "border border-slate-200 shadow-xs hover:border-slate-300"
+                  }`}
+                >
+                  <div>
+                    {/* العنوان والشارة */}
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {isHighlighted && (
+                          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                            <Crown size={15} />
+                          </span>
+                        )}
+                        <h3 className="text-xl font-black text-slate-900">
+                          {plan.name}
+                        </h3>
+                      </div>
+
+                      {isFree ? (
+                        <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700 ring-1 ring-sky-200/70">
+                          30 يوماً تجربة مجانية للباقة الاحترافية
+                        </span>
+                      ) : isHighlighted ? (
+                        <span className="rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-black text-white">
+                          الأكثر طلباً
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-700">
+                          للنمو والتوسع
+                        </span>
+                      )}
+                    </div>
+
+                    {/* السعر */}
+                    <div className="mt-5">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-4xl font-black tracking-tight text-emerald-600">
+                          {isFree ? "مجاناً" : `${plan.priceSar} ر.س`}
+                        </span>
+                        {!isFree && (
+                          <span className="text-xs font-bold text-slate-400">
+                            {getBillingPeriodSuffix(plan.billingPeriod)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 min-h-[20px] text-xs font-bold text-slate-500">
+                        {isFree
+                          ? "تبدأ بشهر مجاني بكامل مزايا الاحترافية، ثم تستمر مجاناً"
+                          : monthlyApprox
+                          ? `ما يعادل ≈ ${monthlyApprox} ر.س شهرياً · الدفع بالريال السعودي`
+                          : "الدفع بالريال السعودي"}
+                      </p>
+                    </div>
+
+                    {/* شريط مؤشرات المقارنة السريعة داخل البطاقة */}
+                    <div className="mt-5 grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-xs">
+                      <div>
+                        <p className="text-[11px] text-slate-400">
+                          المنتجات الأساسية
+                        </p>
+                        <p className="mt-0.5 font-black text-slate-900">
+                          حتى {plan.maxProducts} منتجاً
+                        </p>
+                      </div>
+                      <div className="border-r border-slate-200/70 pr-2.5">
+                        <p className="text-[11px] text-slate-400">
+                          حزم منتجات إضافية
+                        </p>
+                        <p
+                          className={`mt-0.5 font-black ${
+                            plan.allowsExtraSlots
+                              ? "text-emerald-700"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {plan.allowsExtraSlots &&
+                          plan.extraSlotSize &&
+                          plan.extraSlotPriceSar
+                            ? `+${plan.extraSlotSize} بـ ${plan.extraSlotPriceSar} ر.س`
+                            : "غير متاحة"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* قائمة الميزات من قاعدة البيانات */}
+                    <ul className="mt-5 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-600">
+                      {plan.features.map((feat, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <CheckCircle2
+                            size={16}
+                            className={`mt-0.5 shrink-0 ${
+                              isHighlighted
+                                ? "text-emerald-600"
+                                : "text-emerald-500"
+                            }`}
+                          />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* زر الإجراء السفلي */}
+                  <div className="mt-7 pt-2">
+                    <Button
+                      size="lg"
+                      variant={isHighlighted ? "default" : "outline"}
+                      className="w-full"
+                      onClick={() => enter("signup")}
+                    >
+                      {isLoggedIn
+                        ? `الذهاب إلى ${dashboardLabel}`
+                        : isFree
+                        ? "ابدأ متجرك مجاناً"
+                        : "ابدأ التجربة ثم رقِّ لاحقاً"}
+                      <ArrowLeft size={16} />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* جدول مقارنة سريعة جنباً إلى جنب (يدعم أي عدد من الباقات تلقائياً) */}
+          {plans.length >= 2 && (
+            <div className="mx-auto mt-10 max-w-5xl overflow-hidden rounded-3xl border border-slate-200/90 bg-white text-right shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5">
+                <h3 className="text-sm font-black text-slate-900">
+                  مقارنة سريعة بين الباقات
+                </h3>
+                <span className="text-[11px] font-bold text-slate-400">
+                  جميع الفروقات الأساسية في لمحة واحدة
                 </span>
               </div>
-              <p className="mt-4 text-3xl font-black text-emerald-600">
-                {planLimits.proPriceSar} ر.س
-                <small className="mr-1 text-xs text-slate-400">/ سنوياً</small>
-              </p>
-              <p className="mt-1 text-xs font-bold text-slate-500">
-                الدفع بالريال السعودي
-              </p>
-              <ul className="mt-6 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-600">
-                {planLimits.proFeatures.map((feat) => (
-                  <li key={feat} className="flex items-start gap-2">
-                    <CheckCircle2
-                      size={16}
-                      className="mt-0.5 shrink-0 text-emerald-500"
-                    />
-                    <span>{feat}</span>
-                  </li>
-                ))}
-              </ul>
+
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[540px] text-sm">
+                  <thead className="border-b border-slate-100 text-xs font-black text-slate-600">
+                    <tr>
+                      <th className="px-5 py-3.5 text-right">الميزة</th>
+                      {plans.map((p) => (
+                        <th
+                          key={p.id}
+                          className={`px-4 py-3.5 text-center ${
+                            p.code === "pro_annual"
+                              ? "bg-emerald-50/50 text-emerald-800"
+                              : ""
+                          }`}
+                        >
+                          <div>{p.name}</div>
+                          <div className="mt-0.5 text-[11px] font-bold text-slate-400">
+                            {p.priceSar <= 0
+                              ? "مجاناً"
+                              : `${p.priceSar} ر.س ${getBillingPeriodSuffix(
+                                  p.billingPeriod
+                                )}`}
+                          </div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {(
+                      [
+                        {
+                          label: "الحد الأساسي للمنتجات",
+                          render: (p: LandingPlan) => (
+                            <span className="font-black text-slate-900">
+                              حتى {p.maxProducts} منتجاً
+                            </span>
+                          ),
+                        },
+                        {
+                          label: "شعار المتجر وبيانات التواصل والسوشيال",
+                          render: () => (
+                            <Check
+                              size={16}
+                              className="mx-auto text-emerald-600"
+                            />
+                          ),
+                        },
+                        {
+                          label: "إدارة الطلبات والمخزون والمرتجعات والعملاء",
+                          render: () => (
+                            <Check
+                              size={16}
+                              className="mx-auto text-emerald-600"
+                            />
+                          ),
+                        },
+                        {
+                          label: "خصومات المنتجات (السعر قبل التخفيض)",
+                          render: (p: LandingPlan) =>
+                            p.code !== "free" && p.priceSar > 0 ? (
+                              <Check
+                                size={16}
+                                className="mx-auto text-emerald-600"
+                              />
+                            ) : (
+                              <Minus
+                                size={15}
+                                className="mx-auto text-slate-300"
+                              />
+                            ),
+                        },
+                        {
+                          label: "تخصيص ألوان المتجر الـ 6 وصورة الغلاف",
+                          render: (p: LandingPlan) =>
+                            p.code !== "free" && p.priceSar > 0 ? (
+                              <Check
+                                size={16}
+                                className="mx-auto text-emerald-600"
+                              />
+                            ) : (
+                              <Minus
+                                size={15}
+                                className="mx-auto text-slate-300"
+                              />
+                            ),
+                        },
+                        {
+                          label: "الشريط الإعلاني المجدول مع العدّاد التنازلي",
+                          render: (p: LandingPlan) =>
+                            p.code !== "free" && p.priceSar > 0 ? (
+                              <Check
+                                size={16}
+                                className="mx-auto text-emerald-600"
+                              />
+                            ) : (
+                              <Minus
+                                size={15}
+                                className="mx-auto text-slate-300"
+                              />
+                            ),
+                        },
+                        {
+                          label: "شراء حزم منتجات إضافية",
+                          render: (p: LandingPlan) =>
+                            p.allowsExtraSlots ? (
+                              <span className="font-bold text-emerald-700">
+                                {p.extraSlotSize && p.extraSlotPriceSar
+                                  ? `+${p.extraSlotSize} (${p.extraSlotPriceSar} ر.س)`
+                                  : "متاح"}
+                              </span>
+                            ) : (
+                              <Minus
+                                size={15}
+                                className="mx-auto text-slate-300"
+                              />
+                            ),
+                        },
+                        {
+                          label: "أهلية توثيق المتجر والظهور بالرئيسية",
+                          render: (p: LandingPlan) =>
+                            p.code !== "free" && p.priceSar > 0 ? (
+                              <Check
+                                size={16}
+                                className="mx-auto text-emerald-600"
+                              />
+                            ) : (
+                              <Minus
+                                size={15}
+                                className="mx-auto text-slate-300"
+                              />
+                            ),
+                        },
+                      ] as Array<{
+                        label: string;
+                        render: (p: LandingPlan) => React.ReactNode;
+                      }>
+                    ).map((row) => (
+                      <tr
+                        key={row.label}
+                        className="hover:bg-slate-50/70 transition-colors"
+                      >
+                        <td className="px-5 py-3 font-bold text-slate-700">
+                          {row.label}
+                        </td>
+                        {plans.map((p) => (
+                          <td
+                            key={p.id}
+                            className={`px-4 py-3 text-center ${
+                              p.code === "pro_annual"
+                                ? "bg-emerald-50/30"
+                                : ""
+                            }`}
+                          >
+                            {row.render(p)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-          <Button className="mt-8" size="lg" onClick={() => enter("signup")}>
-            {isLoggedIn ? `الذهاب إلى ${dashboardLabel}` : "اشترك وابدأ مجاناً"}{" "}
-            <ArrowLeft size={17} />
-          </Button>
+          )}
         </div>
       </section>
 

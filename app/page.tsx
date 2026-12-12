@@ -5,42 +5,56 @@ import {
   LandingPageClient,
   type FeaturedStore,
   type LandingInitialAuth,
-  type LandingPlanLimits,
+  type LandingPlan,
 } from "@/components/landing/LandingPageClient";
 
 const DEFAULT_FREE_FEATURES = [
   "حتى 10 منتجات ظاهرة في متجرك",
   "شعار المتجر وبيانات التواصل وروابط السوشيال",
   "إدارة كاملة للطلبات والمخزون والمرتجعات والعملاء",
-  "حتى 3 أقسام ومجموعة خيارات واحدة لكل منتج (حتى 8 قيم)",
   "المظهر الافتراضي للمتجر (بدون غلاف أو إعلان مجدول)",
 ];
 
 const DEFAULT_PRO_FEATURES = [
   "تجربة مجانية 30 يوماً للمتاجر الجديدة",
   "حتى 50 منتجاً أساسياً مع إمكانية شراء حزم إضافية",
-  "حتى 30 قسماً و3 مجموعات خيارات لكل منتج (حتى 15 قيمة)",
   "خصومات المنتجات والسعر قبل التخفيض",
   "تخصيص ألوان المتجر الـ 6 وإضافة صورة الغلاف",
   "الشريط الإعلاني المجدول مع العدّاد التنازلي",
   "أهلية توثيق المتجر والظهور في الصفحة الرئيسية",
 ];
 
-const DEFAULT_PLAN_LIMITS: LandingPlanLimits = {
-  freeMax: 10,
-  proName: "الباقة الاحترافية (سنوية)",
-  proPriceSar: 200,
-  proMax: 50,
-  extraSlotSize: 10,
-  extraSlotPriceSar: 5,
-  freeFeatures: DEFAULT_FREE_FEATURES,
-  proFeatures: DEFAULT_PRO_FEATURES,
-};
+const DEFAULT_LANDING_PLANS: LandingPlan[] = [
+  {
+    id: "default-free",
+    code: "free",
+    name: "الباقة المجانية",
+    priceSar: 0,
+    billingPeriod: "free",
+    maxProducts: 10,
+    allowsExtraSlots: false,
+    extraSlotSize: null,
+    extraSlotPriceSar: null,
+    features: DEFAULT_FREE_FEATURES,
+  },
+  {
+    id: "default-pro-annual",
+    code: "pro_annual",
+    name: "الباقة الاحترافية (سنوية)",
+    priceSar: 200,
+    billingPeriod: "yearly",
+    maxProducts: 50,
+    allowsExtraSlots: true,
+    extraSlotSize: 10,
+    extraSlotPriceSar: 5,
+    features: DEFAULT_PRO_FEATURES,
+  },
+];
 
 const getCachedLandingPublicData = unstable_cache(
   async (): Promise<{
     featuredStores: FeaturedStore[];
-    planLimits: LandingPlanLimits;
+    plans: LandingPlan[];
   }> => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key =
@@ -50,7 +64,7 @@ const getCachedLandingPublicData = unstable_cache(
     if (!url || !key) {
       return {
         featuredStores: [],
-        planLimits: { ...DEFAULT_PLAN_LIMITS },
+        plans: DEFAULT_LANDING_PLANS,
       };
     }
 
@@ -67,9 +81,11 @@ const getCachedLandingPublicData = unstable_cache(
       publicDb
         .from("plans")
         .select(
-          "code, name, max_products, price_sar, extra_slot_size, extra_slot_price_sar, features"
+          "id, code, name, price_sar, billing_period, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar, features, sort_order"
         )
-        .in("code", ["free", "pro_annual"]),
+        .eq("is_active", true)
+        .order("sort_order", { ascending: true })
+        .order("price_sar", { ascending: true }),
     ]);
 
     const featuredStores: FeaturedStore[] = Array.isArray(featuredRaw)
@@ -87,59 +103,65 @@ const getCachedLandingPublicData = unstable_cache(
         }))
       : [];
 
-    let planLimits: LandingPlanLimits = { ...DEFAULT_PLAN_LIMITS };
+    let plans: LandingPlan[] = DEFAULT_LANDING_PLANS;
 
-    if (Array.isArray(plansData)) {
+    if (Array.isArray(plansData) && plansData.length > 0) {
       type PublicPlanRow = {
+        id: string;
         code: string;
         name?: string | null;
-        max_products?: number | null;
         price_sar?: number | null;
+        billing_period?: string | null;
+        max_products?: number | null;
+        allows_extra_slots?: boolean | null;
         extra_slot_size?: number | null;
         extra_slot_price_sar?: number | null;
         features?: unknown;
       };
-      const rows = plansData as PublicPlanRow[];
-      const freeRow = rows.find((p) => p.code === "free");
-      const proRow = rows.find((p) => p.code === "pro_annual");
-      const parseFeatures = (val: unknown, fallback: string[]): string[] =>
-        Array.isArray(val) && val.length > 0
-          ? val.map((x) => String(x)).filter((s) => s.trim().length > 0)
-          : fallback;
 
-      planLimits = {
-        freeMax:
-          freeRow && Number(freeRow.max_products) > 0
-            ? Number(freeRow.max_products)
-            : DEFAULT_PLAN_LIMITS.freeMax,
-        proName: proRow?.name?.trim()
-          ? proRow.name.replace("المدفوعة", "الاحترافية")
-          : DEFAULT_PLAN_LIMITS.proName,
-        proPriceSar:
-          proRow && Number(proRow.price_sar) > 0
-            ? Number(proRow.price_sar)
-            : DEFAULT_PLAN_LIMITS.proPriceSar,
-        proMax:
-          proRow && Number(proRow.max_products) > 0
-            ? Number(proRow.max_products)
-            : DEFAULT_PLAN_LIMITS.proMax,
-        extraSlotSize:
-          proRow && Number(proRow.extra_slot_size) > 0
-            ? Number(proRow.extra_slot_size)
-            : DEFAULT_PLAN_LIMITS.extraSlotSize,
-        extraSlotPriceSar:
-          proRow && Number(proRow.extra_slot_price_sar) > 0
-            ? Number(proRow.extra_slot_price_sar)
-            : DEFAULT_PLAN_LIMITS.extraSlotPriceSar,
-        freeFeatures: parseFeatures(freeRow?.features, DEFAULT_FREE_FEATURES),
-        proFeatures: parseFeatures(proRow?.features, DEFAULT_PRO_FEATURES),
+      const rows = plansData as PublicPlanRow[];
+      const parseFeatures = (val: unknown, code: string): string[] => {
+        if (Array.isArray(val) && val.length > 0) {
+          const cleaned = val
+            .map((x) => String(x ?? "").trim())
+            .filter((s) => s.length > 0);
+          if (cleaned.length > 0) return cleaned;
+        }
+        if (code === "free") return DEFAULT_FREE_FEATURES;
+        if (code === "pro_annual") return DEFAULT_PRO_FEATURES;
+        return [];
       };
+
+      plans = rows.map((row) => ({
+        id: row.id,
+        code: row.code,
+        name: row.name?.trim()
+          ? row.name.replace("المدفوعة", "الاحترافية")
+          : row.code === "free"
+          ? "الباقة المجانية"
+          : "الباقة الاحترافية",
+        priceSar: Number(row.price_sar ?? 0),
+        billingPeriod:
+          row.billing_period || (row.code === "free" ? "free" : "yearly"),
+        maxProducts: Math.max(1, Number(row.max_products ?? 10)),
+        allowsExtraSlots: Boolean(row.allows_extra_slots),
+        extraSlotSize:
+          row.extra_slot_size !== null && row.extra_slot_size !== undefined
+            ? Number(row.extra_slot_size)
+            : null,
+        extraSlotPriceSar:
+          row.extra_slot_price_sar !== null &&
+          row.extra_slot_price_sar !== undefined
+            ? Number(row.extra_slot_price_sar)
+            : null,
+        features: parseFeatures(row.features, row.code),
+      }));
     }
 
-    return { featuredStores, planLimits };
+    return { featuredStores, plans };
   },
-  ["landing-public-data-v1"],
-  { revalidate: 300 }
+  ["landing-public-data-v2"],
+  { revalidate: 300, tags: ["landing-public-data"] }
 );
 
 async function getInitialAuth(): Promise<LandingInitialAuth> {
@@ -172,7 +194,7 @@ export default async function Home() {
     <LandingPageClient
       initialAuth={initialAuth}
       initialFeaturedStores={publicData.featuredStores}
-      initialPlanLimits={publicData.planLimits}
+      initialPlans={publicData.plans}
     />
   );
 }

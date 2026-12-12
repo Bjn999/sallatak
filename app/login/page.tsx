@@ -131,11 +131,12 @@ export default function Login() {
 
       <form onSubmit={submit} className="w-full max-w-md rounded-3xl bg-white/70 backdrop-blur-xl p-8 shadow-2xl shadow-emerald-900/5 ring-1 ring-slate-900/5 relative z-10 transition-all duration-300 hover:shadow-emerald-900/10">
         <div className="flex items-center justify-between gap-3">
-          <Link href="/" className="inline-block" aria-label="سلتك - الرئيسية">
+          <Link href="/" tabIndex={-1} className="inline-block" aria-label="سلتك - الرئيسية">
             <BrandLogo size="md" />
           </Link>
           <Link
             href="/"
+            tabIndex={-1}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition"
           >
             <Home size={14} />
@@ -167,14 +168,19 @@ export default function Login() {
           />
         </label>
 
-        <label className="mt-4 block text-sm font-bold relative">
+        <div className="mt-4 block text-sm font-bold relative">
           <div className="flex items-center justify-between">
-            <span>كلمة المرور</span>
-            <Link href="/forgot-password" className="text-xs font-normal text-emerald-600 hover:underline">
+            <label htmlFor="login-password">كلمة المرور</label>
+            <Link
+              href="/forgot-password"
+              tabIndex={-1}
+              className="text-xs font-normal text-emerald-600 hover:underline"
+            >
               نسيت كلمة المرور؟
             </Link>
           </div>
           <input
+            id="login-password"
             type="password"
             required
             minLength={6}
@@ -183,7 +189,7 @@ export default function Login() {
             className="mt-2 h-11 w-full rounded-xl border px-3 text-left outline-emerald-500"
             dir="ltr"
           />
-        </label>
+        </div>
 
         <Button disabled={loading} className="mt-6 w-full" size="lg">
           {loading ? "جارٍ المعالجة…" : "تسجيل الدخول"}
@@ -191,7 +197,11 @@ export default function Login() {
 
         <p className="mt-5 text-center text-sm text-slate-500">
           ليس لديك حساب؟{" "}
-          <Link href="/register" className="font-bold text-emerald-600 hover:underline">
+          <Link
+            href="/register"
+            tabIndex={-1}
+            className="font-bold text-emerald-600 hover:underline"
+          >
             أنشئ حساباً جديداً
           </Link>
         </p>

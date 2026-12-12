@@ -2,12 +2,17 @@
 
 import { useEffect, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Edit3,
   Layers,
+  ListChecks,
   Package,
+  Plus,
   RefreshCw,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { AdminShell } from "@/components/admin/admin-shell";
@@ -29,14 +34,22 @@ type AdminPlanRow = {
   extra_slot_price_sar: number | null;
   is_active: boolean;
   sort_order: number;
+  features: string[];
 };
+
+function parsePlanFeatures(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => String(item ?? "").trim())
+    .filter((item) => item.length > 0);
+}
 
 async function fetchAdminPlans(): Promise<AdminPlanRow[]> {
   const db = createClient();
   const { data, error } = await db
     .from("plans")
     .select(
-      "id, code, name, price_sar, billing_period, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar, is_active, sort_order"
+      "id, code, name, price_sar, billing_period, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar, is_active, sort_order, features"
     )
     .order("sort_order", { ascending: true });
 
@@ -54,6 +67,7 @@ async function fetchAdminPlans(): Promise<AdminPlanRow[]> {
         : Number(row.extra_slot_price_sar),
     is_active: Boolean(row.is_active),
     sort_order: Number(row.sort_order ?? 0),
+    features: parsePlanFeatures(row.features),
   }));
 }
 
@@ -80,7 +94,36 @@ function PlanEditModalBody({
     String(plan.extra_slot_price_sar ?? 5)
   );
   const [isActive, setIsActive] = useState(plan.is_active);
+  const [features, setFeatures] = useState<string[]>(plan.features);
+  const [newFeature, setNewFeature] = useState("");
   const [saving, setSaving] = useState(false);
+
+  function addFeatureItem() {
+    const clean = newFeature.trim();
+    if (!clean) return;
+    setFeatures((prev) => [...prev, clean]);
+    setNewFeature("");
+  }
+
+  function updateFeatureItem(index: number, value: string) {
+    setFeatures((prev) => prev.map((item, idx) => (idx === index ? value : item)));
+  }
+
+  function removeFeatureItem(index: number) {
+    setFeatures((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  function moveFeatureItem(index: number, direction: -1 | 1) {
+    setFeatures((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const temp = next[index];
+      next[index] = next[target];
+      next[target] = temp;
+      return next;
+    });
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -114,6 +157,11 @@ function PlanEditModalBody({
       }
     }
 
+    const cleanFeatures = [
+      ...features.map((f) => f.trim()).filter(Boolean),
+      ...(newFeature.trim() ? [newFeature.trim()] : []),
+    ];
+
     setSaving(true);
     try {
       const db = createClient();
@@ -125,6 +173,7 @@ function PlanEditModalBody({
         extra_slot_size: allowsExtraSlots ? parsedSlotSize : null,
         extra_slot_price_sar: allowsExtraSlots ? parsedSlotPrice : null,
         is_active: isActive,
+        features: cleanFeatures,
       };
 
       const { error } = await db
@@ -139,6 +188,9 @@ function PlanEditModalBody({
         p_target_id: plan.id,
         p_details: { code: plan.code, ...payload },
       });
+
+      // تحديث فوري لذاكرة الصفحة الرئيسية لظهور تعديلات الباقة مباشرة
+      fetch("/api/admin/revalidate-landing", { method: "POST" }).catch(() => {});
 
       toast.success(`تم تحديث باقة "${cleanName}" بنجاح.`);
       await onSaved();
@@ -155,8 +207,8 @@ function PlanEditModalBody({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
       dir="rtl"
     >
-      <div className="w-full max-w-xl overflow-hidden rounded-3xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4">
           <div>
             <h2 className="text-lg font-black text-slate-900">تعديل الباقة</h2>
             <p className="text-xs text-slate-400" dir="ltr">
@@ -174,7 +226,10 @@ function PlanEditModalBody({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 space-y-4 overflow-y-auto p-6"
+        >
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
               اسم الباقة
@@ -265,6 +320,102 @@ function PlanEditModalBody({
             )}
           </div>
 
+          {/* محرر ميزات الباقة الظاهرة في الصفحة الرئيسية */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ListChecks size={16} className="text-emerald-600" />
+                <div>
+                  <p className="text-xs font-black text-slate-800">
+                    نقاط وميزات الباقة (تظهر في الصفحة الرئيسية)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    يمكنك تعديل النص أو إعادة ترتيب النقاط أو إضافة وحذف أي ميزة.
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-black text-slate-600 ring-1 ring-slate-200">
+                {features.length}
+              </span>
+            </div>
+
+            {features.length > 0 ? (
+              <div className="space-y-2">
+                {features.map((feat, idx) => (
+                  <div key={idx} className="flex items-center gap-1.5">
+                    <div className="flex flex-col gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => moveFeatureItem(idx, -1)}
+                        disabled={idx === 0 || saving}
+                        className="rounded-md border border-slate-200 bg-white p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                        title="تحريك للأعلى"
+                      >
+                        <ArrowUp size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveFeatureItem(idx, 1)}
+                        disabled={idx === features.length - 1 || saving}
+                        className="rounded-md border border-slate-200 bg-white p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                        title="تحريك للأسفل"
+                      >
+                        <ArrowDown size={11} />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={feat}
+                      onChange={(e) => updateFeatureItem(idx, e.target.value)}
+                      placeholder="اكتب نص الميزة..."
+                      className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-800 outline-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeFeatureItem(idx)}
+                      disabled={saving}
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-rose-100 bg-rose-50/70 text-rose-600 hover:bg-rose-100 transition cursor-pointer"
+                      title="حذف الميزة"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-xl bg-white px-3 py-3 text-center text-xs font-bold text-slate-400">
+                لا توجد ميزات مضافة بعد؛ أضف أول ميزة أدناه.
+              </p>
+            )}
+
+            <div className="flex items-center gap-2 border-t border-slate-200/80 pt-3">
+              <input
+                type="text"
+                value={newFeature}
+                onChange={(e) => setNewFeature(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addFeatureItem();
+                  }
+                }}
+                placeholder="أضف ميزة جديدة (مثلاً: تقارير مبيعات متقدمة)..."
+                className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs outline-emerald-500"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={addFeatureItem}
+                disabled={!newFeature.trim() || saving}
+                className="h-10 shrink-0 bg-white"
+              >
+                <Plus size={14} />
+                إضافة
+              </Button>
+            </div>
+          </div>
+
           <label className="flex items-center justify-between rounded-2xl border border-slate-200 px-4 py-3 cursor-pointer">
             <span className="text-xs font-bold text-slate-700">
               الباقة مفعّلة ومتاحة في النظام
@@ -340,7 +491,7 @@ export default function AdminPlansPage() {
           <div>
             <h1 className="text-2xl font-black text-slate-900">إدارة الباقات</h1>
             <p className="mt-1 text-sm text-slate-500">
-              التحكم بأسعار الباقات وحدود المنتجات وإعدادات حزم التوسعة الإضافية.
+              التحكم بأسعار الباقات وحدود المنتجات وميزاتها الظاهرة في الصفحة الرئيسية.
             </p>
           </div>
           <button
@@ -355,7 +506,11 @@ export default function AdminPlansPage() {
         </div>
 
         {loading ? (
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
+          <div
+            className={`mt-6 grid gap-5 ${
+              plans.length >= 3 ? "md:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2"
+            }`}
+          >
             <div className="h-60 animate-pulse rounded-3xl bg-white border border-slate-100" />
             <div className="h-60 animate-pulse rounded-3xl bg-white border border-slate-100" />
           </div>
@@ -365,7 +520,11 @@ export default function AdminPlansPage() {
             <p className="mt-2 text-sm font-bold">لا توجد باقات مسجلة حالياً.</p>
           </Card>
         ) : (
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
+          <div
+            className={`mt-6 grid gap-5 ${
+              plans.length >= 3 ? "md:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2"
+            }`}
+          >
             {plans.map((plan) => {
               const isPaid = plan.code !== "free";
               return (
@@ -447,6 +606,30 @@ export default function AdminPlansPage() {
                           </span>
                         )}
                       </div>
+                    </div>
+
+                    <div className="mt-4 border-t border-slate-100 pt-4">
+                      <p className="mb-2 flex items-center gap-1.5 text-xs font-black text-slate-500">
+                        <ListChecks size={14} className="text-emerald-600" />
+                        الميزات الظاهرة ({plan.features.length})
+                      </p>
+                      {plan.features.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          لا توجد نقاط ميزات محفوظة لهذه الباقة.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5 text-xs text-slate-600">
+                          {plan.features.map((feat, idx) => (
+                            <li key={idx} className="flex items-start gap-1.5">
+                              <CheckCircle2
+                                size={13}
+                                className="mt-0.5 shrink-0 text-emerald-500"
+                              />
+                              <span>{feat}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   </div>
 

@@ -184,11 +184,12 @@ export default function Register() {
           className="relative z-10 w-full max-w-md rounded-3xl bg-white/80 backdrop-blur-xl p-7 shadow-2xl shadow-emerald-900/5 ring-1 ring-slate-900/5"
         >
           <div className="flex items-center justify-between gap-3">
-            <Link href="/" className="inline-block" aria-label="سلتك - الرئيسية">
+            <Link href="/" tabIndex={-1} className="inline-block" aria-label="سلتك - الرئيسية">
               <BrandLogo size="md" />
             </Link>
             <Link
               href="/"
+              tabIndex={-1}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 transition"
             >
               <Home size={14} />
@@ -244,6 +245,7 @@ export default function Register() {
             لديك حساب بالفعل؟{" "}
             <Link
               href="/login"
+              tabIndex={-1}
               className="font-bold text-emerald-600 hover:underline"
             >
               سجّل الدخول
