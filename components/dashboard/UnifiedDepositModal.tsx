@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ConfirmationModal from "@/components/ui/confirmation";
 import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
@@ -302,6 +303,7 @@ function UnifiedDepositModalBody({
   const [preparingFile, setPreparingFile] = useState(false);
   const [fileNote, setFileNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submittedDeposit, setSubmittedDeposit] =
     useState<SubmittedDeposit | null>(null);
@@ -669,6 +671,13 @@ function UnifiedDepositModalBody({
       }
     }
 
+    setConfirmSubmitOpen(true);
+  };
+
+  const executeDepositSubmit = async () => {
+    const cleanName = senderName.trim();
+    const cleanPhone = senderPhone.trim();
+    setConfirmSubmitOpen(false);
     setSubmitting(true);
     const supabase = createClient();
     let uploadedPath: string | null = null;
@@ -1565,6 +1574,27 @@ function UnifiedDepositModalBody({
           )}
         </div>
       </div>
+      <ConfirmationModal
+        isOpen={confirmSubmitOpen}
+        onClose={() => setConfirmSubmitOpen(false)}
+        onConfirm={() => void executeDepositSubmit()}
+        isLoading={submitting}
+        variant="success"
+        title={
+          request.kind === "store_featured"
+            ? "تأكيد طلب التوثيق"
+            : request.kind === "extra_slots"
+            ? "تأكيد طلب الإضافة"
+            : "تأكيد تقديم طلب الإيداع"
+        }
+        description={`هل أنت متأكد من إرسال طلب «${meta.cardTitle}» بقيمة ${effectiveAmountSar} ر.س؟\n${
+          isWhatsAppMode
+            ? "سيتم تسجيل الطلب لتتمكن من إتمام الدفع عبر واتساب وتفعيل الخدمة."
+            : "سيتم رفع سند الإيداع وإرسال الطلب لمراجعة الإدارة."
+        }`}
+        confirmText="تأكيد وإرسال"
+        cancelText="تراجع"
+      />
     </div>
   );
 }

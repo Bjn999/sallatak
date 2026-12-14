@@ -95,6 +95,15 @@ export function AppShell({
             </button>
           )}
 
+          <Link
+            href="/download"
+            className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition"
+            title="تحميل تطبيق سلتك للأندرويد"
+          >
+            <Download size={14} />
+            <span className="hidden sm:inline">تطبيق الأندرويد</span>
+          </Link>
+
           <button
             type="button"
             onClick={handleCopyStoreLink}

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import ConfirmationModal from "@/components/ui/confirmation";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -47,6 +48,7 @@ export function GiftCodeRedeemCard({
   const [codeInput, setCodeInput] = useState("");
   const [checking, setChecking] = useState(false);
   const [redeeming, setRedeeming] = useState(false);
+  const [confirmRedeemOpen, setConfirmRedeemOpen] = useState(false);
   const [preview, setPreview] = useState<GiftCodePreviewResult | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [successResult, setSuccessResult] =
@@ -353,7 +355,7 @@ export function GiftCodeRedeemCard({
                       type="button"
                       size="sm"
                       disabled={!preview.eligible || redeeming}
-                      onClick={() => void handleRedeem()}
+                      onClick={() => setConfirmRedeemOpen(true)}
                     >
                       {redeeming ? (
                         <>
@@ -383,6 +385,24 @@ export function GiftCodeRedeemCard({
           )}
         </div>
       )}
+      <ConfirmationModal
+        isOpen={confirmRedeemOpen}
+        onClose={() => setConfirmRedeemOpen(false)}
+        onConfirm={() => {
+          setConfirmRedeemOpen(false);
+          void handleRedeem();
+        }}
+        isLoading={redeeming}
+        variant="success"
+        title="تأكيد تفعيل كود الهدية"
+        description={
+          preview
+            ? `هل تريد تفعيل الكود «${preview.code}» على متجرك الآن؟`
+            : ""
+        }
+        confirmText="تفعيل الآن"
+        cancelText="تراجع"
+      />
     </Card>
   );
 }

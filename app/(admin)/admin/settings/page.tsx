@@ -21,6 +21,7 @@ import {
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import ConfirmationModal from "@/components/ui/confirmation";
 import {
   TablePagination,
   paginateItems,
@@ -435,6 +436,9 @@ export default function AdminSettingsPage() {
   const [deleteTarget, setDeleteTarget] = useState<PaymentAccountRow | null>(
     null
   );
+  const [pendingSaveAction, setPendingSaveAction] = useState<
+    null | "featured" | "general" | "deposit_flow" | "unified_transfer"
+  >(null);
 
   useEffect(() => {
     let active = true;
@@ -570,6 +574,20 @@ export default function AdminSettingsPage() {
       return;
     }
 
+    setPendingSaveAction("featured");
+  }
+
+  async function executeSaveFeaturedPricing() {
+    const mPrice = Number(featuredPricing.monthly_price_sar);
+    const mDays = Math.round(Number(featuredPricing.monthly_days));
+    const yPrice = Number(featuredPricing.yearly_price_sar);
+    const yDays = Math.round(Number(featuredPricing.yearly_days));
+    const minAge = Math.round(Number(featuredPricing.min_store_age_days));
+    const minOrders = Math.round(Number(featuredPricing.min_completed_orders));
+    const minProducts = Math.round(
+      Number(featuredPricing.min_available_products)
+    );
+
     setSavingFeatured(true);
     try {
       const db = createClient();
@@ -601,6 +619,7 @@ export default function AdminSettingsPage() {
         p_details: payload,
       });
       toast.success("تم حفظ أسعار وشروط توثيق المتاجر بنجاح.");
+      setPendingSaveAction(null);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر حفظ إعدادات التوثيق."));
     } finally {
@@ -608,8 +627,12 @@ export default function AdminSettingsPage() {
     }
   }
 
-  async function handleSaveGeneral(e: React.FormEvent) {
+  function handleSaveGeneral(e: React.FormEvent) {
     e.preventDefault();
+    setPendingSaveAction("general");
+  }
+
+  async function executeSaveGeneral() {
     setSavingGeneral(true);
     try {
       const db = createClient();
@@ -633,6 +656,7 @@ export default function AdminSettingsPage() {
         p_details: payload,
       });
       toast.success("تم حفظ إعدادات المنصة بنجاح.");
+      setPendingSaveAction(null);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر حفظ إعدادات المنصة."));
     } finally {
@@ -640,7 +664,7 @@ export default function AdminSettingsPage() {
     }
   }
 
-  async function handleSaveDepositFlow(e: React.FormEvent) {
+  function handleSaveDepositFlow(e: React.FormEvent) {
     e.preventDefault();
     const cleanWa = depositFlow.whatsapp_number.trim();
     if (depositFlow.mode === "whatsapp_request" && cleanWa.replace(/\D/g, "").length < 7) {
@@ -648,6 +672,11 @@ export default function AdminSettingsPage() {
       return;
     }
 
+    setPendingSaveAction("deposit_flow");
+  }
+
+  async function executeSaveDepositFlow() {
+    const cleanWa = depositFlow.whatsapp_number.trim();
     setSavingFlow(true);
     try {
       const db = createClient();
@@ -675,6 +704,7 @@ export default function AdminSettingsPage() {
           ? "تم تفعيل وضع «الطلب والتواصل عبر واتساب» بنجاح."
           : "تم تفعيل وضع «الإيداع المباشر ورفع السند» بنجاح."
       );
+      setPendingSaveAction(null);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر حفظ طريقة استقبال طلبات الدفع."));
     } finally {
@@ -682,13 +712,11 @@ export default function AdminSettingsPage() {
     }
   }
 
-  async function handleSaveUnifiedTransfer(e: React.FormEvent) {
+  function handleSaveUnifiedTransfer(e: React.FormEvent) {
     e.preventDefault();
 
     const cleanName = unifiedTransfer.recipient_name.trim();
     const cleanPhone = unifiedTransfer.phone.trim();
-    const cleanTitle =
-      unifiedTransfer.title.trim() || DEFAULT_UNIFIED_TRANSFER.title;
 
     if (cleanName.length < 3) {
       toast.warning("يرجى إدخال اسم المستلم الكامل للحوالة.");
@@ -698,6 +726,15 @@ export default function AdminSettingsPage() {
       toast.warning("يرجى إدخال رقم هاتف المستلم بشكل صحيح.");
       return;
     }
+
+    setPendingSaveAction("unified_transfer");
+  }
+
+  async function executeSaveUnifiedTransfer() {
+    const cleanName = unifiedTransfer.recipient_name.trim();
+    const cleanPhone = unifiedTransfer.phone.trim();
+    const cleanTitle =
+      unifiedTransfer.title.trim() || DEFAULT_UNIFIED_TRANSFER.title;
 
     setSavingTransfer(true);
     try {
@@ -726,6 +763,7 @@ export default function AdminSettingsPage() {
         p_details: payload,
       });
       toast.success("تم حفظ بيانات الحوالة عبر الشبكة الموحدة بنجاح.");
+      setPendingSaveAction(null);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر حفظ بيانات الحوالة."));
     } finally {
@@ -1544,6 +1582,44 @@ export default function AdminSettingsPage() {
           </div>
         </div>
       )}
+      <ConfirmationModal
+        isOpen={pendingSaveAction !== null}
+        onClose={() => {
+          if (savingFeatured || savingGeneral || savingFlow || savingTransfer) return;
+          setPendingSaveAction(null);
+        }}
+        onConfirm={() => {
+          if (pendingSaveAction === "featured") void executeSaveFeaturedPricing();
+          else if (pendingSaveAction === "general") void executeSaveGeneral();
+          else if (pendingSaveAction === "deposit_flow") void executeSaveDepositFlow();
+          else if (pendingSaveAction === "unified_transfer") void executeSaveUnifiedTransfer();
+        }}
+        title={
+          pendingSaveAction === "featured"
+            ? "تأكيد حفظ إعدادات التوثيق"
+            : pendingSaveAction === "general"
+            ? "تأكيد حفظ الإعدادات العامة"
+            : pendingSaveAction === "deposit_flow"
+            ? "تأكيد تغيير آلية طلبات الدفع"
+            : "تأكيد حفظ بيانات الحوالة الموحدة"
+        }
+        description={
+          pendingSaveAction === "featured"
+            ? "سيتم تطبيق أسعار وشروط أهلية توثيق المتاجر الجديدة مباشرة على جميع التجار."
+            : pendingSaveAction === "general"
+            ? "سيتم تحديث بيانات الدعم الفني وتعليمات التحويل الظاهرة في المنصة."
+            : pendingSaveAction === "deposit_flow"
+            ? `سيتم اعتماد وضع «${
+                depositFlow.mode === "whatsapp_request"
+                  ? "الطلب والتواصل عبر واتساب"
+                  : "الإيداع المباشر ورفع السند"
+              }» لجميع المتاجر فوراً.`
+            : "سيتم تحديث بيانات الحوالة عبر الشبكة الموحدة الظاهرة في شاشات الدفع."
+        }
+        confirmText="تأكيد الحفظ"
+        variant="success"
+        isLoading={savingFeatured || savingGeneral || savingFlow || savingTransfer}
+      />
     </AdminShell>
   );
 }

@@ -15,6 +15,7 @@ import {
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import ConfirmationModal from "@/components/ui/confirmation";
 import {
   TablePagination,
   paginateItems,
@@ -129,6 +130,7 @@ function QuickSubEditModalBody({
   );
   const [endsAt, setEndsAt] = useState(() => toDateInputValue(row.ends_at));
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   function setOneYearFromToday() {
     const d = new Date();
@@ -140,8 +142,12 @@ function QuickSubEditModalBody({
     setEndsAt(d.toISOString().slice(0, 10));
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setConfirmOpen(true);
+  }
+
+  async function executeSaveSubscription() {
     setSaving(true);
     try {
       const db = createClient();
@@ -162,6 +168,7 @@ function QuickSubEditModalBody({
 
       if (error) throw error;
       toast.success(`تم تحديث اشتراك متجر "${row.store_name}" بنجاح.`);
+      setConfirmOpen(false);
       await onSaved();
       onClose();
     } catch (err: unknown) {
@@ -266,6 +273,27 @@ function QuickSubEditModalBody({
           </div>
         </form>
       </div>
+
+      <ConfirmationModal
+        isOpen={confirmOpen}
+        onClose={() => !saving && setConfirmOpen(false)}
+        onConfirm={() => void executeSaveSubscription()}
+        title="تأكيد تعديل اشتراك المتجر"
+        description={`سيتم تحديث اشتراك متجر "${row.store_name}" إلى ${
+          planCode === "free"
+            ? "الباقة المجانية"
+            : planCode === "basic_annual"
+            ? "الباقة الأساسية (سنوية)"
+            : "الباقة الاحترافية (سنوية)"
+        }${
+          planCode !== "free"
+            ? `\nالحالة: ${status === "active" ? "نشط" : "منتهي"} • تاريخ الانتهاء: ${endsAt || "—"}`
+            : ""
+        }.`}
+        confirmText="تأكيد التحديث"
+        variant="warning"
+        isLoading={saving}
+      />
     </div>
   );
 }

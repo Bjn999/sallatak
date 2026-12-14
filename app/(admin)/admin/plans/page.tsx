@@ -18,6 +18,7 @@ import {
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import ConfirmationModal from "@/components/ui/confirmation";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
@@ -97,6 +98,7 @@ function PlanEditModalBody({
   const [features, setFeatures] = useState<string[]>(plan.features);
   const [newFeature, setNewFeature] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   function addFeatureItem() {
     const clean = newFeature.trim();
@@ -157,6 +159,16 @@ function PlanEditModalBody({
       }
     }
 
+    setConfirmOpen(true);
+  }
+
+  async function executeSavePlan() {
+    const cleanName = name.trim();
+    const parsedPrice = parseFloat(priceSar);
+    const parsedMax = parseInt(maxProducts, 10);
+    const parsedSlotSize = parseInt(extraSlotSize, 10);
+    const parsedSlotPrice = parseFloat(extraSlotPriceSar);
+
     const cleanFeatures = [
       ...features.map((f) => f.trim()).filter(Boolean),
       ...(newFeature.trim() ? [newFeature.trim()] : []),
@@ -193,6 +205,7 @@ function PlanEditModalBody({
       fetch("/api/admin/revalidate-landing", { method: "POST" }).catch(() => {});
 
       toast.success(`تم تحديث باقة "${cleanName}" بنجاح.`);
+      setConfirmOpen(false);
       await onSaved();
       onClose();
     } catch (err: unknown) {
@@ -443,6 +456,17 @@ function PlanEditModalBody({
           </div>
         </form>
       </div>
+
+      <ConfirmationModal
+        isOpen={confirmOpen}
+        onClose={() => !saving && setConfirmOpen(false)}
+        onConfirm={() => void executeSavePlan()}
+        title="تأكيد تحديث الباقة"
+        description={`سيتم تحديث بيانات باقة "${name.trim()}" (السعر: ${priceSar} ر.س، الحد الأساسي: ${maxProducts} منتج) وعكس التعديلات مباشرة على الصفحة الرئيسية والنظام.`}
+        confirmText="تأكيد الحفظ"
+        variant="success"
+        isLoading={saving}
+      />
     </div>
   );
 }

@@ -114,9 +114,8 @@ export default function Login() {
         className="grid min-h-screen place-items-center bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-5"
         dir="rtl"
       >
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center">
           <div className="h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
-          <p className="text-sm font-bold text-slate-500">جارٍ التحقق من الجلسة...</p>
         </div>
       </main>
     );

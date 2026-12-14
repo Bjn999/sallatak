@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ConfirmationModal from "@/components/ui/confirmation";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { isStoreFeaturedActive } from "@/lib/store-utils";
@@ -128,6 +129,16 @@ function StoreManageModalBody({
   );
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | null
+    | {
+        title: string;
+        description: string;
+        confirmText: string;
+        variant: "success" | "warning" | "info" | "danger";
+        run: () => Promise<void>;
+      }
+  >(null);
   const isFeaturedActive =
     store.is_featured_active !== undefined
       ? store.is_featured_active
@@ -151,7 +162,24 @@ function StoreManageModalBody({
     };
   }, [store.id]);
 
-  async function handleSaveFeatured(nextFeatured: boolean, customDate?: string) {
+  function handleSaveFeatured(nextFeatured: boolean, customDate?: string) {
+    setConfirmAction({
+      title: nextFeatured ? "تأكيد منح التوثيق" : "تأكيد إلغاء التوثيق",
+      description: nextFeatured
+        ? `هل أنت متأكد من توثيق وتمييز متجر «${store.name}»؟ سيظهر بشارة «متجر موثّق ✓» في المنصة.`
+        : `هل أنت متأكد من إلغاء توثيق وتمييز متجر «${store.name}»؟`,
+      confirmText: nextFeatured ? "منح التوثيق" : "إلغاء التوثيق",
+      variant: nextFeatured ? "success" : "danger",
+      run: async () => {
+        await executeSaveFeatured(nextFeatured, customDate);
+      },
+    });
+  }
+
+  async function executeSaveFeatured(
+    nextFeatured: boolean,
+    customDate?: string
+  ) {
     setBusyAction("featured");
     try {
       const db = createClient();
@@ -194,12 +222,26 @@ function StoreManageModalBody({
     return base.toISOString().slice(0, 10);
   }
 
-  async function handleSetStatus(nextStatus: "active" | "suspended") {
+  function handleSetStatus(nextStatus: "active" | "suspended") {
     if (nextStatus === "suspended" && suspendReason.trim().length < 3) {
       toast.warning("يرجى كتابة سبب إيقاف المتجر بوضوح.");
       return;
     }
+    const isSuspend = nextStatus === "suspended";
+    setConfirmAction({
+      title: isSuspend ? "تأكيد إيقاف المتجر" : "تأكيد إعادة التفعيل",
+      description: isSuspend
+        ? `سيتم إيقاف متجر «${store.name}» وإخفاء صفحته عن العملاء. هل تريد المتابعة؟`
+        : `سيتم إعادة تفعيل متجر «${store.name}» وإظهاره للعملاء فوراً.`,
+      confirmText: isSuspend ? "إيقاف المتجر" : "إعادة التفعيل",
+      variant: isSuspend ? "danger" : "success",
+      run: async () => {
+        await executeSetStatus(nextStatus);
+      },
+    });
+  }
 
+  async function executeSetStatus(nextStatus: "active" | "suspended") {
     setBusyAction("status");
     try {
       const db = createClient();
@@ -223,8 +265,20 @@ function StoreManageModalBody({
     }
   }
 
-  async function handleSaveSubscription(e: React.FormEvent) {
+  function handleSaveSubscription(e: React.FormEvent) {
     e.preventDefault();
+    setConfirmAction({
+      title: "تأكيد تعديل اشتراك المتجر",
+      description: `هل تريد تحديث اشتراك متجر «${store.name}» إلى الباقة المحددة الآن؟`,
+      confirmText: "حفظ التعديل",
+      variant: "info",
+      run: async () => {
+        await executeSaveSubscription();
+      },
+    });
+  }
+
+  async function executeSaveSubscription() {
     setBusyAction("subscription");
     try {
       const db = createClient();
@@ -260,15 +314,27 @@ function StoreManageModalBody({
     }
   }
 
-  async function handleGrantAddon(e: React.FormEvent) {
+  function handleGrantAddon(e: React.FormEvent) {
     e.preventDefault();
     const slotsNum = parseInt(grantSlots, 10);
-    const priceNum = parseFloat(grantPrice || "0");
     if (!Number.isFinite(slotsNum) || slotsNum <= 0) {
       toast.warning("أدخل عدداً صحيحاً موجباً للمنتجات الإضافية.");
       return;
     }
+    setConfirmAction({
+      title: "تأكيد منح خانات إضافية",
+      description: `هل تريد منح +${slotsNum} خانة منتجات إضافية لمتجر «${store.name}»؟`,
+      confirmText: "منح الحزمة",
+      variant: "success",
+      run: async () => {
+        await executeGrantAddon();
+      },
+    });
+  }
 
+  async function executeGrantAddon() {
+    const slotsNum = parseInt(grantSlots, 10);
+    const priceNum = parseFloat(grantPrice || "0");
     setBusyAction("grant_addon");
     try {
       const db = createClient();
@@ -292,7 +358,19 @@ function StoreManageModalBody({
     }
   }
 
-  async function handleRevokeAddon(addonId: string) {
+  function handleRevokeAddon(addonId: string) {
+    setConfirmAction({
+      title: "تأكيد إلغاء الحزمة الإضافية",
+      description: `هل أنت متأكد من إلغاء هذه الحزمة الإضافية عن متجر «${store.name}»؟`,
+      confirmText: "إلغاء الحزمة",
+      variant: "danger",
+      run: async () => {
+        await executeRevokeAddon(addonId);
+      },
+    });
+  }
+
+  async function executeRevokeAddon(addonId: string) {
     setBusyAction(`revoke_${addonId}`);
     try {
       const db = createClient();
@@ -784,6 +862,20 @@ function StoreManageModalBody({
           </Button>
         </div>
       </div>
+      <ConfirmationModal
+        isOpen={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (action) void action.run();
+        }}
+        isLoading={busyAction !== null}
+        variant={confirmAction?.variant ?? "info"}
+        title={confirmAction?.title ?? ""}
+        description={confirmAction?.description ?? ""}
+        confirmText={confirmAction?.confirmText ?? "تأكيد"}
+      />
     </div>
   );
 }

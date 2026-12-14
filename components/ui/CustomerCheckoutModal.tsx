@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ConfirmationModal from "@/components/ui/confirmation";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { getStoreTheme } from "@/lib/store-theme";
 import {
@@ -106,6 +107,8 @@ function CheckoutModalBody({
   const [localPhone, setLocalPhone] = useState(() => saved?.localPhone || "");
   const [address, setAddress] = useState(() => saved?.address || "");
   const [localError, setLocalError] = useState("");
+  const [pendingCustomer, setPendingCustomer] =
+    useState<CheckoutCustomerData | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,13 +136,20 @@ function CheckoutModalBody({
     const cleanedLocal = cleanLocalPhone(localPhone, selectedDialCode);
     const fullPhone = normalizePhoneNumber(cleanedLocal, selectedDialCode);
 
-    await onSubmit({
+    setPendingCustomer({
       name: trimmedName,
       phone: fullPhone,
       dialCode: selectedDialCode,
       localPhone: cleanedLocal,
       address: address.trim(),
     });
+  };
+
+  const handleConfirmOrder = async () => {
+    if (!pendingCustomer) return;
+    const payload = pendingCustomer;
+    setPendingCustomer(null);
+    await onSubmit(payload);
   };
 
   const displayError = localError || error;
@@ -252,6 +262,21 @@ function CheckoutModalBody({
           </div>
         </form>
       </div>
+      <ConfirmationModal
+        isOpen={pendingCustomer !== null}
+        onClose={() => setPendingCustomer(null)}
+        onConfirm={() => void handleConfirmOrder()}
+        isLoading={loading}
+        variant="success"
+        title="تأكيد إرسال الطلب"
+        description={
+          pendingCustomer
+            ? `هل أنت متأكد من إرسال طلبك الآن؟\nالاسم: ${pendingCustomer.name}\nرقم الهاتف: +${pendingCustomer.phone}${totalFormatted ? `\nالإجمالي: ${totalFormatted}` : ""}`
+            : ""
+        }
+        confirmText="نعم، أرسل الطلب"
+        cancelText="مراجعة البيانات"
+      />
     </div>
   );
 }

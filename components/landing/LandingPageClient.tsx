@@ -29,6 +29,7 @@ import {
   Package,
   Send,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Star,
   Users,
@@ -267,6 +268,13 @@ export function LandingPageClient({
           <a href="#pricing" className="hover:text-emerald-600">
             الباقات
           </a>
+          <Link
+            href="/download"
+            className="inline-flex items-center gap-1.5 text-emerald-700 hover:text-emerald-600"
+          >
+            <Smartphone size={15} />
+            تحميل التطبيق
+          </Link>
           <a href="#contact" className="hover:text-emerald-600">
             تواصل معنا
           </a>
@@ -320,6 +328,13 @@ export function LandingPageClient({
                   </button>
                 </>
               )}
+              <Link
+                href="/download"
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-2.5 text-sm font-extrabold text-emerald-800 transition hover:bg-emerald-100"
+              >
+                <Smartphone size={17} />
+                تطبيق الأندرويد
+              </Link>
             </div>
             <div className="mt-8 flex items-center gap-5 text-xs font-bold text-slate-500">
               <span className="flex items-center gap-1.5">

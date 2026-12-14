@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ConfirmationModal from "@/components/ui/confirmation";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { triggerPushNotification } from "@/lib/push-client";
@@ -98,6 +99,9 @@ function DepositReviewModalBody({
   const [loadingUrl, setLoadingUrl] = useState(Boolean(deposit.receipt_path));
   const [urlError, setUrlError] = useState("");
   const [submitting, setSubmitting] = useState<"approve" | "reject" | null>(null);
+  const [confirmMode, setConfirmMode] = useState<"approve" | "reject" | null>(
+    null
+  );
 
   const hasReceipt = Boolean(deposit.receipt_path);
   const isWhatsAppRequest =
@@ -462,7 +466,7 @@ function DepositReviewModalBody({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <Button
                     type="button"
-                    onClick={handleApprove}
+                    onClick={() => setConfirmMode("approve")}
                     disabled={submitting !== null}
                     className="flex-1"
                   >
@@ -474,7 +478,15 @@ function DepositReviewModalBody({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={handleReject}
+                    onClick={() => {
+                      if (note.trim().length < 3) {
+                        toast.warning(
+                          "يرجى كتابة سبب الرفض بوضوح في خانة الملاحظات ليظهر لصاحب المتجر."
+                        );
+                        return;
+                      }
+                      setConfirmMode("reject");
+                    }}
                     disabled={submitting !== null}
                     className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                   >
@@ -493,6 +505,29 @@ function DepositReviewModalBody({
           </div>
         </div>
       </div>
+      <ConfirmationModal
+        isOpen={confirmMode !== null}
+        onClose={() => setConfirmMode(null)}
+        onConfirm={() => {
+          const mode = confirmMode;
+          setConfirmMode(null);
+          if (mode === "approve") void handleApprove();
+          if (mode === "reject") void handleReject();
+        }}
+        isLoading={submitting !== null}
+        variant={confirmMode === "reject" ? "danger" : "success"}
+        title={
+          confirmMode === "reject"
+            ? "تأكيد رفض الطلب"
+            : "تأكيد اعتماد وتفعيل الطلب"
+        }
+        description={
+          confirmMode === "reject"
+            ? `هل أنت متأكد من رفض طلب متجر «${deposit.store_name}»؟ سيظهر سبب الرفض لصاحب المتجر.`
+            : `سيتم اعتماد طلب متجر «${deposit.store_name}» بقيمة ${deposit.amount} ر.س وتفعيل الخدمة فوراً. هل تريد المتابعة؟`
+        }
+        confirmText={confirmMode === "reject" ? "تأكيد الرفض" : "اعتماد وتفعيل"}
+      />
     </div>
   );
 }

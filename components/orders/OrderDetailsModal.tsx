@@ -21,6 +21,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ConfirmationModal from "@/components/ui/confirmation";
 import {
   formatCurrencyTotals,
   formatOrderTotal,
@@ -178,6 +179,16 @@ function OrderDetailsModalBody({
 }: Omit<OrderDetailsModalProps, "order"> & { order: OrderRecord }) {
   const [mode, setMode] = useState<ModalMode>("view");
   const [localError, setLocalError] = useState("");
+  const [confirmAction, setConfirmAction] = useState<
+    | null
+    | {
+        title: string;
+        description: string;
+        confirmText: string;
+        variant: "success" | "warning" | "info" | "danger";
+        run: () => void;
+      }
+  >(null);
 
   // حالة وضع تعديل الأصناف
   const [draftItems, setDraftItems] = useState<DraftItem[]>([]);
@@ -1160,7 +1171,16 @@ function OrderDetailsModalBody({
                     <>
                       <Button
                         disabled={isBusy}
-                        onClick={handleConfirmSaveItems}
+                        onClick={() =>
+                          setConfirmAction({
+                            title: "تأكيد حفظ تعديلات الطلب",
+                            description:
+                              "سيتم تحديث أصناف الطلب وإعادة حساب الإجمالي وتعديل المخزون تلقائياً. هل تريد المتابعة؟",
+                            confirmText: "حفظ التعديلات",
+                            variant: "info",
+                            run: () => void handleConfirmSaveItems(),
+                          })
+                        }
                         className="w-full bg-blue-600 hover:bg-blue-700"
                       >
                         <Save size={16} />
@@ -1182,7 +1202,17 @@ function OrderDetailsModalBody({
                     <>
                       <Button
                         disabled={isBusy || selectedReturnItems.length === 0}
-                        onClick={handleConfirmReturn}
+                        onClick={() =>
+                          setConfirmAction({
+                            title: "تأكيد تسجيل المرتجع",
+                            description: restockReturned
+                              ? "سيتم تسجيل المرتجع وتحديث صافي المبيعات وإرجاع الكميات المختارة إلى المخزون."
+                              : "سيتم تسجيل المرتجع وتحديث صافي المبيعات بدون إرجاع الكميات إلى المخزون.",
+                            confirmText: "تأكيد الإرجاع",
+                            variant: "warning",
+                            run: () => void handleConfirmReturn(),
+                          })
+                        }
                         className="w-full bg-purple-600 hover:bg-purple-700"
                       >
                         <RotateCcw size={16} />
@@ -1205,7 +1235,15 @@ function OrderDetailsModalBody({
                       {order.status === "new" && (
                         <Button
                           disabled={isBusy}
-                          onClick={() => onTransition(order.id, "processing")}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: "تأكيد تجهيز الطلب",
+                              description: `سيتم تغيير حالة الطلب ${order.code} إلى «قيد التجهيز» وخصم الكميات تلقائياً من المخزون.`,
+                              confirmText: "نعم، ابدأ التجهيز",
+                              variant: "success",
+                              run: () => onTransition(order.id, "processing"),
+                            })
+                          }
                           className="w-full"
                         >
                           <PackageCheck size={16} />
@@ -1218,7 +1256,15 @@ function OrderDetailsModalBody({
                       {order.status === "processing" && (
                         <Button
                           disabled={isBusy}
-                          onClick={() => onTransition(order.id, "completed")}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: "تأكيد إكمال الطلب",
+                              description: `هل أنت متأكد من إكمال وإغلاق الطلب ${order.code}؟ سيتم احتسابه ضمن صافي المبيعات.`,
+                              confirmText: "نعم، إكمال الطلب",
+                              variant: "success",
+                              run: () => onTransition(order.id, "completed"),
+                            })
+                          }
                           className="w-full bg-emerald-700 hover:bg-emerald-800"
                         >
                           <CheckCircle2 size={16} />
@@ -1278,6 +1324,20 @@ function OrderDetailsModalBody({
           </div>
         </div>
       </div>
+      <ConfirmationModal
+        isOpen={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          action?.run();
+        }}
+        isLoading={isBusy}
+        variant={confirmAction?.variant ?? "info"}
+        title={confirmAction?.title ?? ""}
+        description={confirmAction?.description ?? ""}
+        confirmText={confirmAction?.confirmText ?? "تأكيد"}
+      />
     </div>
   );
 }

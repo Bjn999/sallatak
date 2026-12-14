@@ -23,6 +23,7 @@ import {
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import ConfirmationModal from "@/components/ui/confirmation";
 import {
   TablePagination,
   paginateItems,
@@ -193,6 +194,7 @@ export default function AdminGiftCodesPage() {
   const [expiresAt, setExpiresAt] = useState("");
   const [note, setNote] = useState("");
   const [creating, setCreating] = useState(false);
+  const [confirmCreateOpen, setConfirmCreateOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   async function loadAllData(isRefresh = false) {
@@ -345,6 +347,11 @@ export default function AdminGiftCodesPage() {
       return;
     }
 
+    setConfirmCreateOpen(true);
+  };
+
+  const executeCreateGiftCodes = async () => {
+    const parsedDiscount = parseFloat(discountValue);
     const parsedMaxDiscount = maxDiscountSar.trim()
       ? parseFloat(maxDiscountSar)
       : null;
@@ -392,6 +399,7 @@ export default function AdminGiftCodesPage() {
       const createdList = Array.isArray(data?.codes)
         ? (data.codes as string[])
         : [];
+      setConfirmCreateOpen(false);
       setCreateOpen(false);
       resetCreateForm();
       setGeneratedCodes(createdList);
@@ -1468,6 +1476,23 @@ export default function AdminGiftCodesPage() {
           </div>
         </div>
       )}
+      <ConfirmationModal
+        isOpen={confirmCreateOpen}
+        onClose={() => !creating && setConfirmCreateOpen(false)}
+        onConfirm={() => void executeCreateGiftCodes()}
+        title="تأكيد إنشاء أكواد الهدايا"
+        description={`سيتم إنشاء ${
+          codeMode === "custom"
+            ? `الكود المخصص (${normalizeGiftCodeInput(customCode) || "—"})`
+            : `${Math.max(1, quantity)} كود تلقائي`
+        } من نوع «${REWARD_TYPE_META[rewardType].shortLabel}» بحد أقصى ${Math.max(
+          1,
+          maxUses
+        )} استخدام لكل كود.`}
+        confirmText="تأكيد الإنشاء"
+        variant="success"
+        isLoading={creating}
+      />
     </AdminShell>
   );
 }
