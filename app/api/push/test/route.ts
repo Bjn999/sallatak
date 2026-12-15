@@ -6,22 +6,18 @@ import {
   sendPushToSubscriptions,
   type PushSubscriptionRow,
 } from "@/lib/push-server";
+import {
+  isFcmServerConfigured,
+  sendFcmToTokens,
+  type MobilePushTokenRow,
+} from "@/lib/fcm-server";
 
-export async function POST() {
-  if (!isWebPushServerConfigured()) {
+export async function POST(req: Request) {
+  if (!isWebPushServerConfigured() && !isFcmServerConfigured()) {
     return NextResponse.json(
-      { error: "مفاتيح إشعارات الخادم (VAPID) غير مهيأة بعد." },
+      { error: "مفاتيح إشعارات الخادم غير مهيأة بعد." },
       { status: 503 }
     );
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return NextResponse.json({ error: "يجب تسجيل الدخول أولاً." }, { status: 401 });
   }
 
   const adminDb = createAdminClient();
@@ -32,16 +28,47 @@ export async function POST() {
     );
   }
 
-  const [{ data: profile }, { data: subs }] = await Promise.all([
-    adminDb.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-    adminDb
-      .from("push_subscriptions")
-      .select("id, endpoint, p256dh, auth")
-      .eq("user_id", user.id),
-  ]);
+  let userId: string | null = null;
+  const authHeader = req.headers.get("authorization") || "";
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const jwt = authHeader.slice(7).trim();
+    if (jwt.length > 20) {
+      const { data } = await adminDb.auth.getUser(jwt);
+      userId = data.user?.id ?? null;
+    }
+  }
+  if (!userId) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    userId = user?.id ?? null;
+  }
 
-  const list = (subs || []) as PushSubscriptionRow[];
-  if (list.length === 0) {
+  if (!userId) {
+    return NextResponse.json({ error: "يجب تسجيل الدخول أولاً." }, { status: 401 });
+  }
+
+  const [{ data: profile }, { data: subs }, { data: mobileTokens }] =
+    await Promise.all([
+      adminDb.from("profiles").select("role").eq("id", userId).maybeSingle(),
+      isWebPushServerConfigured()
+        ? adminDb
+            .from("push_subscriptions")
+            .select("id, endpoint, p256dh, auth")
+            .eq("user_id", userId)
+        : Promise.resolve({ data: [] as PushSubscriptionRow[] }),
+      isFcmServerConfigured()
+        ? adminDb
+            .from("mobile_push_tokens")
+            .select("id, fcm_token")
+            .eq("user_id", userId)
+        : Promise.resolve({ data: [] as MobilePushTokenRow[] }),
+    ]);
+
+  const webList = (subs || []) as PushSubscriptionRow[];
+  const fcmList = (mobileTokens || []) as MobilePushTokenRow[];
+  if (webList.length === 0 && fcmList.length === 0) {
     return NextResponse.json(
       { error: "لا توجد أجهزة مسجلة للإشعارات في حسابك حالياً." },
       { status: 400 }
@@ -49,7 +76,7 @@ export async function POST() {
   }
 
   const isAdmin = profile?.role === "admin";
-  const result = await sendPushToSubscriptions(list, {
+  const payload = {
     title: isAdmin
       ? "🎉 إشعار تجريبي — إدارة سلتك"
       : "🎉 إشعار تجريبي — متجرك في سلتك",
@@ -58,14 +85,26 @@ export async function POST() {
       : "إشعارات متجرك تعمل بنجاح! ستصلك تنبيهات الطلبات الجديدة حتى لو كان التطبيق مغلقاً.",
     url: isAdmin ? "/admin/deposits" : "/dashboard/orders",
     tag: "sallatak-test",
-  });
+    type: "test",
+  };
 
-  if (result.sent === 0) {
+  const [webResult, fcmResult] = await Promise.all([
+    sendPushToSubscriptions(webList, payload),
+    sendFcmToTokens(fcmList, payload),
+  ]);
+
+  const totalSent = webResult.sent + fcmResult.sent;
+  if (totalSent === 0) {
     return NextResponse.json(
       { error: "تعذر إيصال الإشعار التجريبي. جرّب إيقاف الإشعارات وإعادة تفعيلها." },
       { status: 500 }
     );
   }
 
-  return NextResponse.json({ ok: true, sent: result.sent });
+  return NextResponse.json({
+    ok: true,
+    sent: totalSent,
+    web: webResult.sent,
+    fcm: fcmResult.sent,
+  });
 }

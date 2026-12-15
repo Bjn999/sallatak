@@ -6,6 +6,11 @@ import {
   sendPushToSubscriptions,
   type PushSubscriptionRow,
 } from "@/lib/push-server";
+import {
+  isFcmServerConfigured,
+  sendFcmToTokens,
+  type MobilePushTokenRow,
+} from "@/lib/fcm-server";
 import { formatOrderTotal, type PricedLineItem } from "@/lib/currency";
 
 const UUID_REGEX =
@@ -15,9 +20,107 @@ function isUuid(val: unknown): val is string {
   return typeof val === "string" && UUID_REGEX.test(val.trim());
 }
 
+/**
+ * يدعم المصادقة عبر كوكيز المتصفح (الموقع) أو Authorization: Bearer <JWT> (تطبيق الموبايل)
+ */
+async function resolveAuthenticatedUser(
+  req: Request,
+  adminDb: NonNullable<ReturnType<typeof createAdminClient>>
+): Promise<{ id: string } | null> {
+  const authHeader = req.headers.get("authorization") || "";
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const jwt = authHeader.slice(7).trim();
+    if (jwt.length > 20) {
+      const { data, error } = await adminDb.auth.getUser(jwt);
+      if (!error && data.user) {
+        return { id: data.user.id };
+      }
+    }
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return user ? { id: user.id } : null;
+}
+
+async function dispatchToUser(
+  adminDb: NonNullable<ReturnType<typeof createAdminClient>>,
+  userId: string,
+  payload: { title: string; body: string; url: string; tag: string; type: string }
+) {
+  const [webRes, mobileRes] = await Promise.all([
+    isWebPushServerConfigured()
+      ? adminDb
+          .from("push_subscriptions")
+          .select("id, endpoint, p256dh, auth")
+          .eq("user_id", userId)
+      : Promise.resolve({ data: [] as PushSubscriptionRow[] }),
+    isFcmServerConfigured()
+      ? adminDb
+          .from("mobile_push_tokens")
+          .select("id, fcm_token")
+          .eq("user_id", userId)
+      : Promise.resolve({ data: [] as MobilePushTokenRow[] }),
+  ]);
+
+  const [webStats, fcmStats] = await Promise.all([
+    sendPushToSubscriptions(
+      ((webRes.data || []) as PushSubscriptionRow[]),
+      payload
+    ),
+    sendFcmToTokens(((mobileRes.data || []) as MobilePushTokenRow[]), payload),
+  ]);
+
+  return {
+    sent: webStats.sent + fcmStats.sent,
+    failed: webStats.failed + fcmStats.failed,
+    removed: webStats.removed + fcmStats.removed,
+    web: webStats,
+    fcm: fcmStats,
+  };
+}
+
+async function dispatchToAdmins(
+  adminDb: NonNullable<ReturnType<typeof createAdminClient>>,
+  payload: { title: string; body: string; url: string; tag: string; type: string }
+) {
+  const [webRes, mobileRes] = await Promise.all([
+    isWebPushServerConfigured()
+      ? adminDb
+          .from("push_subscriptions")
+          .select("id, endpoint, p256dh, auth")
+          .eq("role", "admin")
+      : Promise.resolve({ data: [] as PushSubscriptionRow[] }),
+    isFcmServerConfigured()
+      ? adminDb
+          .from("mobile_push_tokens")
+          .select("id, fcm_token")
+          .eq("role", "admin")
+      : Promise.resolve({ data: [] as MobilePushTokenRow[] }),
+  ]);
+
+  const [webStats, fcmStats] = await Promise.all([
+    sendPushToSubscriptions(
+      ((webRes.data || []) as PushSubscriptionRow[]),
+      payload
+    ),
+    sendFcmToTokens(((mobileRes.data || []) as MobilePushTokenRow[]), payload),
+  ]);
+
+  return {
+    sent: webStats.sent + fcmStats.sent,
+    failed: webStats.failed + fcmStats.failed,
+    removed: webStats.removed + fcmStats.removed,
+    web: webStats,
+    fcm: fcmStats,
+  };
+}
+
 export async function POST(req: Request) {
-  // إذا لم تُهيّأ مفاتيح VAPID بعد، نرجع 200 بصمت دون تعطيل أي عملية أساسية
-  if (!isWebPushServerConfigured()) {
+  // إذا لم تُهيّأ لا مفاتيح Web Push ولا مفاتيح FCM، نرجع 200 بصمت دون تعطيل أي عملية أساسية
+  if (!isWebPushServerConfigured() && !isFcmServerConfigured()) {
     return NextResponse.json({ ok: true, skipped: "not_configured" });
   }
 
@@ -33,10 +136,13 @@ export async function POST(req: Request) {
   const event = typeof body?.event === "string" ? body.event : "";
 
   try {
-    // 1) طلب جديد للعميل -> إشعار فوري لصاحب المتجر
+    // 1) طلب جديد للعميل -> إشعار فوري لصاحب المتجر (ويب + تطبيق الموبايل)
     if (event === "new_order") {
       if (!isUuid(body?.orderId)) {
-        return NextResponse.json({ error: "معرّف الطلب غير صالح." }, { status: 400 });
+        return NextResponse.json(
+          { error: "معرّف الطلب غير صالح." },
+          { status: 400 }
+        );
       }
 
       const cutoffIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
@@ -52,12 +158,19 @@ export async function POST(req: Request) {
         .maybeSingle();
 
       if (!orderRow) {
-        return NextResponse.json({ ok: true, skipped: "already_notified_or_missing" });
+        return NextResponse.json({
+          ok: true,
+          skipped: "already_notified_or_missing",
+        });
       }
 
       const storeObj = Array.isArray(orderRow.stores)
         ? orderRow.stores[0]
-        : (orderRow.stores as { name?: string; currency?: string; owner_id?: string } | null);
+        : (orderRow.stores as {
+            name?: string;
+            currency?: string;
+            owner_id?: string;
+          } | null);
       const custObj = Array.isArray(orderRow.customers)
         ? orderRow.customers[0]
         : (orderRow.customers as { name?: string } | null);
@@ -66,11 +179,6 @@ export async function POST(req: Request) {
       if (!ownerId) {
         return NextResponse.json({ ok: true, sent: 0 });
       }
-
-      const { data: subs } = await adminDb
-        .from("push_subscriptions")
-        .select("id, endpoint, p256dh, auth")
-        .eq("user_id", ownerId);
 
       const orderCode =
         "#" + String(orderRow.id).replace(/-/g, "").slice(0, 6).toUpperCase();
@@ -85,15 +193,13 @@ export async function POST(req: Request) {
       );
       const customerName = custObj?.name?.trim() || "عميل جديد";
 
-      const result = await sendPushToSubscriptions(
-        (subs || []) as PushSubscriptionRow[],
-        {
-          title: `🛒 طلب جديد ${orderCode}`,
-          body: `من ${customerName} · الإجمالي: ${totalFormatted}`,
-          url: "/dashboard/orders",
-          tag: `order-${orderRow.id}`,
-        }
-      );
+      const result = await dispatchToUser(adminDb, ownerId, {
+        title: `🛒 طلب جديد ${orderCode}`,
+        body: `من ${customerName} · الإجمالي: ${totalFormatted}`,
+        url: "/dashboard/orders",
+        tag: `order-${orderRow.id}`,
+        type: "new_order",
+      });
 
       return NextResponse.json({ ok: true, ...result });
     }
@@ -101,13 +207,13 @@ export async function POST(req: Request) {
     // 2) سند إيداع جديد من التاجر -> إشعار فوري لجميع مديري المنصة
     if (event === "new_deposit") {
       if (!isUuid(body?.depositId)) {
-        return NextResponse.json({ error: "معرّف السند غير صالح." }, { status: 400 });
+        return NextResponse.json(
+          { error: "معرّف السند غير صالح." },
+          { status: 400 }
+        );
       }
 
-      const supabase = await createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await resolveAuthenticatedUser(req, adminDb);
       if (!user) {
         return NextResponse.json({ error: "غير مصرح." }, { status: 401 });
       }
@@ -142,32 +248,25 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, skipped: "already_notified" });
       }
 
-      const { data: adminSubs } = await adminDb
-        .from("push_subscriptions")
-        .select("id, endpoint, p256dh, auth")
-        .eq("role", "admin");
-
       const typeLabel =
         depositRow.request_type === "store_featured"
           ? `توثيق متجر (${depositRow.featured_period === "yearly" ? "سنوي" : "شهري"})`
           : depositRow.request_type === "extra_slots"
           ? `زيادة +${depositRow.requested_extra_slots || 10} منتج`
-          : "ترقية للباقة الاحترافية";
+          : "ترقية للباقة المدفوعة";
 
       const isWaReq = depositRow.payment_method === "whatsapp_request";
-      const result = await sendPushToSubscriptions(
-        (adminSubs || []) as PushSubscriptionRow[],
-        {
-          title: isWaReq
-            ? "💬 طلب ترقية / دفع جديد (واتساب)"
-            : "💳 سند إيداع جديد للمراجعة",
-          body: `متجر "${storeObj?.name || "متجر"}" · ${typeLabel} (${Number(
-            depositRow.amount ?? 0
-          )} ر.س)`,
-          url: "/admin/deposits",
-          tag: `deposit-${depositRow.id}`,
-        }
-      );
+      const result = await dispatchToAdmins(adminDb, {
+        title: isWaReq
+          ? "💬 طلب ترقية / دفع جديد (واتساب)"
+          : "💳 سند إيداع جديد للمراجعة",
+        body: `متجر "${storeObj?.name || "متجر"}" · ${typeLabel} (${Number(
+          depositRow.amount ?? 0
+        )} ر.س)`,
+        url: "/admin/deposits",
+        tag: `deposit-${depositRow.id}`,
+        type: "new_deposit",
+      });
 
       return NextResponse.json({ ok: true, ...result });
     }
@@ -175,13 +274,13 @@ export async function POST(req: Request) {
     // 3) قرار مراجعة سند الإيداع من الإدمن -> إشعار فوري لصاحب المتجر
     if (event === "deposit_reviewed") {
       if (!isUuid(body?.depositId)) {
-        return NextResponse.json({ error: "معرّف السند غير صالح." }, { status: 400 });
+        return NextResponse.json(
+          { error: "معرّف السند غير صالح." },
+          { status: 400 }
+        );
       }
 
-      const supabase = await createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await resolveAuthenticatedUser(req, adminDb);
       if (!user) {
         return NextResponse.json({ error: "غير مصرح." }, { status: 401 });
       }
@@ -193,7 +292,10 @@ export async function POST(req: Request) {
         .maybeSingle();
 
       if (profile?.role !== "admin") {
-        return NextResponse.json({ error: "صلاحية الإدارة مطلوبة." }, { status: 403 });
+        return NextResponse.json(
+          { error: "صلاحية الإدارة مطلوبة." },
+          { status: 403 }
+        );
       }
 
       const { data: depositRow } = await adminDb
@@ -208,7 +310,10 @@ export async function POST(req: Request) {
         .maybeSingle();
 
       if (!depositRow) {
-        return NextResponse.json({ ok: true, skipped: "already_notified_or_pending" });
+        return NextResponse.json({
+          ok: true,
+          skipped: "already_notified_or_pending",
+        });
       }
 
       const storeObj = Array.isArray(depositRow.stores)
@@ -219,34 +324,27 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, sent: 0 });
       }
 
-      const { data: ownerSubs } = await adminDb
-        .from("push_subscriptions")
-        .select("id, endpoint, p256dh, auth")
-        .eq("user_id", ownerId);
-
       const isApproved = depositRow.status === "approved";
       const approvedDetail =
         depositRow.request_type === "store_featured"
           ? "تم توثيق متجرك وظهوره في المتاجر الموثّقة بنجاح."
           : depositRow.request_type === "extra_slots"
           ? `تمت إضافة +${depositRow.requested_extra_slots || 10} منتج إلى حصة متجرك.`
-          : "تم تفعيل الباقة الاحترافية لمتجرك ورفع جميع المزايا.";
+          : "تم تفعيل اشتراك متجرك وفتح جميع المزايا بنجاح.";
 
-      const result = await sendPushToSubscriptions(
-        (ownerSubs || []) as PushSubscriptionRow[],
-        {
-          title: isApproved
-            ? "✅ تمت الموافقة على طلبك!"
-            : "❌ تحديث بخصوص سند الإيداع",
-          body: isApproved
-            ? approvedDetail
-            : depositRow.note?.trim()
-            ? `تم رفض السند: ${depositRow.note.trim()}`
-            : "تم رفض سند الإيداع. راجع التفاصيل من إعدادات الاشتراك.",
-          url: "/dashboard/settings?tab=subscription",
-          tag: `deposit-review-${depositRow.id}`,
-        }
-      );
+      const result = await dispatchToUser(adminDb, ownerId, {
+        title: isApproved
+          ? "✅ تمت الموافقة على طلبك!"
+          : "❌ تحديث بخصوص سند الإيداع",
+        body: isApproved
+          ? approvedDetail
+          : depositRow.note?.trim()
+          ? `تم رفض السند: ${depositRow.note.trim()}`
+          : "تم رفض سند الإيداع. راجع التفاصيل من إعدادات الاشتراك.",
+        url: "/dashboard/settings?tab=subscription",
+        tag: `deposit-review-${depositRow.id}`,
+        type: isApproved ? "deposit_approved" : "deposit_rejected",
+      });
 
       return NextResponse.json({ ok: true, ...result });
     }
@@ -254,7 +352,10 @@ export async function POST(req: Request) {
     // 4) رسالة تواصل جديدة من الصفحة الرئيسية -> إشعار فوري للإدمن
     if (event === "new_contact_message") {
       if (!isUuid(body?.messageId)) {
-        return NextResponse.json({ error: "معرّف الرسالة غير صالح." }, { status: 400 });
+        return NextResponse.json(
+          { error: "معرّف الرسالة غير صالح." },
+          { status: 400 }
+        );
       }
 
       const cutoffIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
@@ -268,23 +369,19 @@ export async function POST(req: Request) {
         .maybeSingle();
 
       if (!msgRow) {
-        return NextResponse.json({ ok: true, skipped: "already_notified_or_missing" });
+        return NextResponse.json({
+          ok: true,
+          skipped: "already_notified_or_missing",
+        });
       }
 
-      const { data: adminSubs } = await adminDb
-        .from("push_subscriptions")
-        .select("id, endpoint, p256dh, auth")
-        .eq("role", "admin");
-
-      const result = await sendPushToSubscriptions(
-        (adminSubs || []) as PushSubscriptionRow[],
-        {
-          title: "📩 رسالة تواصل جديدة",
-          body: `من ${msgRow.name}${msgRow.subject ? ` · ${msgRow.subject}` : ""}`,
-          url: "/admin/messages",
-          tag: `contact-${msgRow.id}`,
-        }
-      );
+      const result = await dispatchToAdmins(adminDb, {
+        title: "📩 رسالة تواصل جديدة",
+        body: `من ${msgRow.name}${msgRow.subject ? ` · ${msgRow.subject}` : ""}`,
+        url: "/admin/messages",
+        tag: `contact-${msgRow.id}`,
+        type: "new_contact_message",
+      });
 
       return NextResponse.json({ ok: true, ...result });
     }
@@ -292,13 +389,13 @@ export async function POST(req: Request) {
     // 5) تسجيل متجر جديد -> إشعار فوري لجميع مديري المنصة
     if (event === "new_store") {
       if (!isUuid(body?.storeId)) {
-        return NextResponse.json({ error: "معرّف المتجر غير صالح." }, { status: 400 });
+        return NextResponse.json(
+          { error: "معرّف المتجر غير صالح." },
+          { status: 400 }
+        );
       }
 
-      const supabase = await createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await resolveAuthenticatedUser(req, adminDb);
       if (!user) {
         return NextResponse.json({ error: "غير مصرح." }, { status: 401 });
       }
@@ -325,11 +422,6 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, skipped: "already_notified" });
       }
 
-      const { data: adminSubs } = await adminDb
-        .from("push_subscriptions")
-        .select("id, endpoint, p256dh, auth")
-        .eq("role", "admin");
-
       const profileObj = Array.isArray(storeRow.profiles)
         ? storeRow.profiles[0]
         : (storeRow.profiles as { full_name?: string | null } | null);
@@ -343,15 +435,13 @@ export async function POST(req: Request) {
         .filter(Boolean)
         .join(" ");
 
-      const result = await sendPushToSubscriptions(
-        (adminSubs || []) as PushSubscriptionRow[],
-        {
-          title: "🏪 متجر جديد انضم إلى سلتك",
-          body: bodyText,
-          url: "/admin/stores",
-          tag: `store-${storeRow.id}`,
-        }
-      );
+      const result = await dispatchToAdmins(adminDb, {
+        title: "🏪 متجر جديد انضم إلى سلتك",
+        body: bodyText,
+        url: "/admin/stores",
+        tag: `store-${storeRow.id}`,
+        type: "new_store",
+      });
 
       return NextResponse.json({ ok: true, ...result });
     }

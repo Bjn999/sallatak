@@ -842,6 +842,30 @@ export default function PublicStorePage() {
     setIsSubmitting(true);
     setCheckoutError("");
 
+    let clientDeviceId: string | null = null;
+    if (typeof window !== "undefined") {
+      try {
+        const storageKey = "sallatak_device_id";
+        const fromStorage = window.localStorage.getItem(storageKey);
+        const cookieMatch = document.cookie.match(
+          /(?:^|;\s*)sallatak_device_id=([a-zA-Z0-9_-]+)/
+        );
+        const fromCookie = cookieMatch ? cookieMatch[1] : null;
+        let resolved = (fromStorage || fromCookie || "").trim();
+        if (!resolved || resolved.length < 12) {
+          resolved =
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID().replace(/-/g, "")
+              : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+        }
+        window.localStorage.setItem(storageKey, resolved);
+        document.cookie = `${storageKey}=${resolved}; Max-Age=31536000; Path=/; SameSite=Lax`;
+        clientDeviceId = resolved;
+      } catch {
+        // تجاهل قيود التخزين المحلي
+      }
+    }
+
     try {
       const db = createClient();
       const { data: orderResult, error } = await db.rpc("place_order", {
@@ -851,6 +875,7 @@ export default function PublicStorePage() {
         p_customer_address: customerData.address || null,
         p_items: payloadItems,
         p_dial_code: customerData.dialCode,
+        p_device_id: clientDeviceId,
       });
 
       if (error) {
@@ -2428,6 +2453,16 @@ export default function PublicStorePage() {
         dialCode={store.dial_code}
         countries={countries}
         storeSlug={store.slug}
+        storeName={store.name}
+        storeWhatsapp={store.whatsapp}
+        cartSummaryLines={cartLines.map((line) => {
+          const optEntries = Object.entries(line.entry.selectedOptions || {});
+          const optText =
+            optEntries.length > 0
+              ? ` (${optEntries.map(([k, v]) => `${k}: ${v}`).join("، ")})`
+              : "";
+          return `${line.entry.quantity} × ${line.product.name}${optText}`;
+        })}
         totalFormatted={cartTotalsFormatted}
         themeColor={effectiveThemeColor}
       />

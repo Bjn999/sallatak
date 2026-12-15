@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, X } from "lucide-react";
+import { CheckCircle2, MessageCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation";
 import { PhoneInput } from "@/components/ui/PhoneInput";
@@ -81,6 +81,9 @@ interface CustomerCheckoutModalProps {
   dialCode?: string;
   countries?: CountryPhoneOption[];
   storeSlug?: string;
+  storeName?: string;
+  storeWhatsapp?: string;
+  cartSummaryLines?: string[];
   totalFormatted?: string;
   themeColor?: string | null;
 }
@@ -93,6 +96,9 @@ function CheckoutModalBody({
   dialCode = "967",
   countries = FALLBACK_COUNTRIES,
   storeSlug,
+  storeName,
+  storeWhatsapp,
+  cartSummaryLines,
   totalFormatted,
   themeColor,
 }: Omit<CustomerCheckoutModalProps, "isOpen">) {
@@ -192,11 +198,51 @@ function CheckoutModalBody({
           </div>
         )}
 
-        {displayError && (
-          <div className="mt-4 rounded-xl border border-rose-100 bg-rose-50 p-3 text-sm font-bold text-rose-600">
-            {displayError}
-          </div>
-        )}
+        {displayError && (() => {
+          const isRepeatBlocked = displayError.includes("خلال آخر 24 ساعة");
+          const existingCode = displayError.match(/#[A-Z0-9]{6}/i)?.[0] || "";
+          const waDigits = (storeWhatsapp || "").replace(/\D/g, "");
+          let waUrl = "";
+          if (isRepeatBlocked && waDigits) {
+            const lines = [
+              `مرحباً${storeName ? ` ${storeName}` : ""}،`,
+              existingCode
+                ? `لدي طلب قائم خلال آخر 24 ساعة برقم ${existingCode} وأرغب بإضافة المنتجات التالية إلى طلبي:`
+                : "لدي طلب قائم خلال آخر 24 ساعة وأرغب بإضافة المنتجات التالية إلى طلبي:",
+              ...(cartSummaryLines && cartSummaryLines.length > 0
+                ? cartSummaryLines.map((item) => `- ${item}`)
+                : []),
+              ...(totalFormatted ? [`الإجمالي الإضافي: ${totalFormatted}`] : []),
+            ];
+            waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(lines.join("\n"))}`;
+          }
+
+          return (
+            <div
+              className={`mt-4 rounded-2xl border p-3.5 text-sm ${
+                isRepeatBlocked
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-rose-100 bg-rose-50 text-rose-600"
+              }`}
+            >
+              <p className="font-bold leading-6">{displayError}</p>
+              {waUrl && (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-emerald-700"
+                >
+                  <MessageCircle size={16} />
+                  <span>
+                    تواصل مع المتجر عبر واتساب لإضافة الأصناف
+                    {existingCode ? ` للطلب ${existingCode}` : ""}
+                  </span>
+                </a>
+              )}
+            </div>
+          );
+        })()}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>

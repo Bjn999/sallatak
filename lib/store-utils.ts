@@ -27,6 +27,7 @@ export interface MerchantStore {
   dialCode: string;
   timezone: string;
   currency: CurrencyCode;
+  allowRepeatOrders24h: boolean;
   status: "active" | "suspended" | "inactive";
   statusReason: string | null;
   isFeatured: boolean;

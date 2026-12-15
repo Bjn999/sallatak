@@ -188,6 +188,9 @@ function SettingsContent() {
   const [tiktokUrl, setTiktokUrl] = useState(store.tiktokUrl);
   const [facebookUrl, setFacebookUrl] = useState(store.facebookUrl);
   const [currency, setCurrency] = useState<CurrencyCode>(store.currency);
+  const [allowRepeatOrders24h, setAllowRepeatOrders24h] = useState<boolean>(
+    store.allowRepeatOrders24h !== false
+  );
   const [logoUrl, setLogoUrl] = useState(store.logoUrl);
   const [coverUrl, setCoverUrl] = useState(store.coverUrl);
   const [themeColor, setThemeColor] = useState<StoreThemeKey>(store.themeColor);
@@ -525,6 +528,7 @@ function SettingsContent() {
           instagram_url: normInstagram,
           tiktok_url: normTiktok,
           facebook_url: normFacebook,
+          allow_repeat_orders_24h: allowRepeatOrders24h,
           country_code: "YE",
           currency,
         })
@@ -1075,6 +1079,40 @@ function SettingsContent() {
                     />
                   </label>
                 </div>
+              </Card>
+
+              {/* سياسة استقبال الطلبات */}
+              <Card className="p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-base font-black text-slate-900">
+                      السماح بتكرار الطلب خلال 24 ساعة
+                    </h2>
+                    <p className="mt-1 text-xs leading-6 text-slate-500">
+                      عند التفعيل (الوضع الافتراضي)، يمكن للعميل إرسال أكثر من طلب خلال 24 ساعة. عند إيقافه، يمنع النظام نفس العميل (حسب رقم الهاتف) من إرسال طلب جديد خلال 24 ساعة ويوجهه للتواصل معك عبر واتساب لإضافة أي أصناف إلى طلبه الحالي.
+                    </p>
+                  </div>
+                  <label className="relative inline-flex shrink-0 cursor-pointer items-center mt-1">
+                    <input
+                      type="checkbox"
+                      checked={allowRepeatOrders24h}
+                      onChange={(e) => setAllowRepeatOrders24h(e.target.checked)}
+                      className="peer sr-only"
+                    />
+                    <span className="h-6 w-11 rounded-full bg-slate-200 transition peer-checked:bg-emerald-600 after:absolute after:top-0.5 after:right-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-xs after:transition-all peer-checked:after:-translate-x-5" />
+                  </label>
+                </div>
+                <p
+                  className={`mt-3 rounded-xl px-3 py-2 text-xs font-bold ${
+                    allowRepeatOrders24h
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  {allowRepeatOrders24h
+                    ? "الحالة الحالية: مسموح للعميل بإرسال أكثر من طلب خلال 24 ساعة."
+                    : "الحالة الحالية: طلب واحد فقط لكل عميل كل 24 ساعة (يُستثنى الطلب الملغى)."}
+                </p>
               </Card>
             </div>
 

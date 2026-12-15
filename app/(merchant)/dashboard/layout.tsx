@@ -54,7 +54,7 @@ export default async function MerchantDashboardLayout({
     supabase
       .from("stores")
       .select(
-        "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, announcement_starts_at, announcement_ends_at, announcement_show_countdown, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, status, status_reason, is_featured, featured_until, created_at, countries(name_ar, dial_code, timezone)"
+        "id, name, slug, category, whatsapp, description, logo_url, cover_url, theme_color, announcement_text, announcement_enabled, announcement_starts_at, announcement_ends_at, announcement_show_countdown, working_hours, city, address, instagram_url, tiktok_url, facebook_url, country_code, currency, allow_repeat_orders_24h, status, status_reason, is_featured, featured_until, created_at, countries(name_ar, dial_code, timezone)"
       )
       .eq("owner_id", user.id)
       .maybeSingle(),
@@ -165,6 +165,7 @@ export default async function MerchantDashboardLayout({
     dialCode: country?.dial_code || "967",
     timezone: country?.timezone || "Asia/Aden",
     currency: (storeRow.currency || "YER") as CurrencyCode,
+    allowRepeatOrders24h: storeRow.allow_repeat_orders_24h !== false,
     status: (storeRow.status || "active") as MerchantStore["status"],
     statusReason: storeRow.status_reason ?? null,
     isFeatured: Boolean(storeRow.is_featured),
