@@ -182,7 +182,6 @@ export async function sendFcmToTokens(
                   sound: "default",
                   color: "#059669",
                   tag: message.tag || "sallatak-alert",
-                  click_action: "FLUTTER_NOTIFICATION_CLICK",
                 },
               },
             },

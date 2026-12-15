@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import { triggerPushNotification } from "@/lib/push-client";
 import { getErrorMessage } from "@/lib/utils";
 
 type SubscriptionReportRow = {
@@ -167,6 +168,12 @@ function QuickSubEditModalBody({
       });
 
       if (error) throw error;
+      triggerPushNotification({
+        event: "admin_store_action",
+        storeId: row.store_id,
+        actionType: "subscription_updated",
+        planCode,
+      });
       toast.success(`تم تحديث اشتراك متجر "${row.store_name}" بنجاح.`);
       setConfirmOpen(false);
       await onSaved();

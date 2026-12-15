@@ -114,6 +114,36 @@ function getNotificationMeta(type: NotificationType) {
         boxClass: "bg-violet-50 text-violet-600",
         label: "متجر جديد",
       };
+    case "store_featured_granted":
+      return {
+        Icon: CheckCircle2,
+        boxClass: "bg-sky-50 text-sky-600",
+        label: "توثيق المتجر",
+      };
+    case "store_featured_revoked":
+      return {
+        Icon: XCircle,
+        boxClass: "bg-amber-50 text-amber-600",
+        label: "إلغاء التوثيق",
+      };
+    case "addon_granted":
+      return {
+        Icon: PlusSquare,
+        boxClass: "bg-emerald-50 text-emerald-600",
+        label: "حزمة إضافية",
+      };
+    case "addon_revoked":
+      return {
+        Icon: XCircle,
+        boxClass: "bg-rose-50 text-rose-600",
+        label: "إلغاء حزمة",
+      };
+    case "subscription_updated":
+      return {
+        Icon: CheckCircle2,
+        boxClass: "bg-emerald-50 text-emerald-600",
+        label: "تحديث الاشتراك",
+      };
     default:
       return {
         Icon: Bell,

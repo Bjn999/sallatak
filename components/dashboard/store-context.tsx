@@ -268,7 +268,7 @@ export function StoreProvider({
         dialCode: country?.dial_code || "967",
         timezone: country?.timezone || "Asia/Aden",
         currency: (storeRow.currency || "YER") as CurrencyCode,
-        allowRepeatOrders24h: storeRow.allow_repeat_orders_24h !== false,
+        allowRepeatOrders24h: Boolean(storeRow.allow_repeat_orders_24h),
         status: (storeRow.status || "active") as MerchantStore["status"],
         statusReason: storeRow.status_reason ?? null,
         isFeatured: Boolean(storeRow.is_featured),

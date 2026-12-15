@@ -3,7 +3,20 @@ export type PushEventPayload =
   | { event: "new_deposit"; depositId: string }
   | { event: "deposit_reviewed"; depositId: string }
   | { event: "new_contact_message"; messageId: string }
-  | { event: "new_store"; storeId: string };
+  | { event: "new_store"; storeId: string }
+  | {
+      event: "admin_store_action";
+      storeId: string;
+      actionType:
+        | "store_featured_granted"
+        | "store_featured_revoked"
+        | "addon_granted"
+        | "addon_revoked"
+        | "subscription_updated";
+      slotsAdded?: number;
+      planCode?: string;
+      featuredUntil?: string | null;
+    };
 
 export function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);

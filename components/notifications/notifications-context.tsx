@@ -19,7 +19,12 @@ export type NotificationType =
   | "deposit_rejected"
   | "new_deposit"
   | "new_contact_message"
-  | "new_store";
+  | "new_store"
+  | "store_featured_granted"
+  | "store_featured_revoked"
+  | "addon_granted"
+  | "addon_revoked"
+  | "subscription_updated";
 
 export interface NotificationRow {
   id: string;

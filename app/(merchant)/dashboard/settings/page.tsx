@@ -189,8 +189,9 @@ function SettingsContent() {
   const [facebookUrl, setFacebookUrl] = useState(store.facebookUrl);
   const [currency, setCurrency] = useState<CurrencyCode>(store.currency);
   const [allowRepeatOrders24h, setAllowRepeatOrders24h] = useState<boolean>(
-    store.allowRepeatOrders24h !== false
+    Boolean(store.allowRepeatOrders24h)
   );
+  const [savingRepeatToggle, setSavingRepeatToggle] = useState(false);
   const [logoUrl, setLogoUrl] = useState(store.logoUrl);
   const [coverUrl, setCoverUrl] = useState(store.coverUrl);
   const [themeColor, setThemeColor] = useState<StoreThemeKey>(store.themeColor);
@@ -546,6 +547,31 @@ function SettingsContent() {
       toast.error(getErrorMessage(err, "تعذر تحديث بيانات المتجر."));
     } finally {
       setSavingStore(false);
+    }
+  }
+
+  async function handleToggleRepeatOrders(nextValue: boolean) {
+    setAllowRepeatOrders24h(nextValue);
+    setSavingRepeatToggle(true);
+    try {
+      const db = createClient();
+      const { error } = await db
+        .from("stores")
+        .update({ allow_repeat_orders_24h: nextValue })
+        .eq("id", store.id)
+        .eq("owner_id", user.id);
+      if (error) throw error;
+      await refreshStore();
+      toast.success(
+        nextValue
+          ? "تم تفعيل السماح بتكرار الطلب خلال 24 ساعة."
+          : "تم منع تكرار الطلب لنفس العميل خلال 24 ساعة."
+      );
+    } catch (err: unknown) {
+      setAllowRepeatOrders24h(!nextValue);
+      toast.error(getErrorMessage(err, "تعذر تحديث إعداد تكرار الطلبات."));
+    } finally {
+      setSavingRepeatToggle(false);
     }
   }
 
@@ -1089,17 +1115,20 @@ function SettingsContent() {
                       السماح بتكرار الطلب خلال 24 ساعة
                     </h2>
                     <p className="mt-1 text-xs leading-6 text-slate-500">
-                      عند التفعيل (الوضع الافتراضي)، يمكن للعميل إرسال أكثر من طلب خلال 24 ساعة. عند إيقافه، يمنع النظام نفس العميل (حسب رقم الهاتف) من إرسال طلب جديد خلال 24 ساعة ويوجهه للتواصل معك عبر واتساب لإضافة أي أصناف إلى طلبه الحالي.
+                      الوضع الافتراضي هو الإيقاف (طلب واحد فقط لكل عميل كل 24 ساعة، وتوجيهه للتواصل معك عبر واتساب إذا أراد إضافة أصناف إلى طلبه). فعّل هذا الخيار إذا كنت ترغب بالسماح للعميل بإرسال أكثر من طلب خلال 24 ساعة.
                     </p>
                   </div>
                   <label className="relative inline-flex shrink-0 cursor-pointer items-center mt-1">
                     <input
                       type="checkbox"
                       checked={allowRepeatOrders24h}
-                      onChange={(e) => setAllowRepeatOrders24h(e.target.checked)}
+                      disabled={savingRepeatToggle}
+                      onChange={(e) =>
+                        void handleToggleRepeatOrders(e.target.checked)
+                      }
                       className="peer sr-only"
                     />
-                    <span className="h-6 w-11 rounded-full bg-slate-200 transition peer-checked:bg-emerald-600 after:absolute after:top-0.5 after:right-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-xs after:transition-all peer-checked:after:-translate-x-5" />
+                    <span className="h-6 w-11 rounded-full bg-slate-200 transition peer-checked:bg-emerald-600 peer-disabled:opacity-60 after:absolute after:top-0.5 after:right-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-xs after:transition-all peer-checked:after:-translate-x-5" />
                   </label>
                 </div>
                 <p

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import { triggerPushNotification } from "@/lib/push-client";
 import { isStoreFeaturedActive } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
@@ -195,6 +196,14 @@ function StoreManageModalBody({
         p_featured_until: untilIso,
       });
       if (rpcErr) throw rpcErr;
+      triggerPushNotification({
+        event: "admin_store_action",
+        storeId: store.id,
+        actionType: nextFeatured
+          ? "store_featured_granted"
+          : "store_featured_revoked",
+        featuredUntil: untilIso,
+      });
       if (!nextFeatured) {
         setFeaturedUntilDate("");
       } else if (customDate !== undefined) {
@@ -300,6 +309,12 @@ function StoreManageModalBody({
         }
       );
       if (rpcErr) throw rpcErr;
+      triggerPushNotification({
+        event: "admin_store_action",
+        storeId: store.id,
+        actionType: "subscription_updated",
+        planCode,
+      });
 
       const [updatedAddons] = await Promise.all([
         fetchStoreAddons(store.id),
@@ -344,6 +359,12 @@ function StoreManageModalBody({
         p_price_sar: Number.isFinite(priceNum) && priceNum >= 0 ? priceNum : 0,
       });
       if (rpcErr) throw rpcErr;
+      triggerPushNotification({
+        event: "admin_store_action",
+        storeId: store.id,
+        actionType: "addon_granted",
+        slotsAdded: slotsNum,
+      });
 
       const [updatedAddons] = await Promise.all([
         fetchStoreAddons(store.id),
@@ -378,6 +399,11 @@ function StoreManageModalBody({
         p_addon_id: addonId,
       });
       if (rpcErr) throw rpcErr;
+      triggerPushNotification({
+        event: "admin_store_action",
+        storeId: store.id,
+        actionType: "addon_revoked",
+      });
 
       const [updatedAddons] = await Promise.all([
         fetchStoreAddons(store.id),

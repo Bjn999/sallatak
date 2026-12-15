@@ -169,7 +169,9 @@ function DepositReviewModalBody({
     const cleanNote = note.trim();
     if (cleanNote.length < 3) {
       toast.warning(
-        "يرجى كتابة سبب الرفض بوضوح في خانة الملاحظات ليظهر لصاحب المتجر."
+        cleanNote.length === 0
+          ? "يرجى كتابة سبب الرفض في خانة الملاحظات ليظهر لصاحب المتجر."
+          : "سبب الرفض قصير جداً؛ يرجى كتابة 3 أحرف على الأقل ليظهر بوضوح لصاحب المتجر."
       );
       return;
     }
@@ -479,9 +481,12 @@ function DepositReviewModalBody({
                     type="button"
                     variant="outline"
                     onClick={() => {
-                      if (note.trim().length < 3) {
+                      const cleanNote = note.trim();
+                      if (cleanNote.length < 3) {
                         toast.warning(
-                          "يرجى كتابة سبب الرفض بوضوح في خانة الملاحظات ليظهر لصاحب المتجر."
+                          cleanNote.length === 0
+                            ? "يرجى كتابة سبب الرفض في خانة الملاحظات ليظهر لصاحب المتجر."
+                            : "سبب الرفض قصير جداً؛ يرجى كتابة 3 أحرف على الأقل ليظهر بوضوح لصاحب المتجر."
                         );
                         return;
                       }

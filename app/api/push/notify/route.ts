@@ -446,6 +446,97 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, ...result });
     }
 
+    // 6) إجراء إداري مباشر على المتجر (توثيق / حزمة إضافية / تحديث اشتراك) -> إشعار فوري لصاحب المتجر
+    if (event === "admin_store_action") {
+      if (!isUuid(body?.storeId)) {
+        return NextResponse.json(
+          { error: "معرّف المتجر غير صالح." },
+          { status: 400 }
+        );
+      }
+
+      const user = await resolveAuthenticatedUser(req, adminDb);
+      if (!user) {
+        return NextResponse.json({ error: "غير مصرح." }, { status: 401 });
+      }
+
+      const { data: profile } = await adminDb
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (profile?.role !== "admin") {
+        return NextResponse.json(
+          { error: "صلاحية الإدارة مطلوبة." },
+          { status: 403 }
+        );
+      }
+
+      const { data: storeRow } = await adminDb
+        .from("stores")
+        .select("id, owner_id")
+        .eq("id", body.storeId)
+        .maybeSingle();
+
+      if (!storeRow?.owner_id) {
+        return NextResponse.json({ ok: true, sent: 0 });
+      }
+
+      const actionType =
+        typeof body?.actionType === "string" ? body.actionType : "";
+      let title = "تحديث على متجرك في سلتك";
+      let msgBody = "تم تحديث صلاحيات واشتراك متجرك من قِبل الإدارة.";
+
+      if (actionType === "store_featured_granted") {
+        title = "✅ تم توثيق متجرك بنجاح!";
+        const untilStr =
+          typeof body?.featuredUntil === "string" && body.featuredUntil.trim()
+            ? ` حتى ${body.featuredUntil.slice(0, 10)}`
+            : "";
+        msgBody = `منحتك إدارة سلتك شارة التوثيق والتمييز لمتجرك${untilStr}.`;
+      } else if (actionType === "store_featured_revoked") {
+        title = "تحديث بخصوص توثيق المتجر";
+        msgBody = "تم إلغاء شارة التوثيق والتمييز عن متجرك من قِبل الإدارة.";
+      } else if (actionType === "addon_granted") {
+        const slots = Number(body?.slotsAdded ?? 10);
+        title = "🎁 تمت إضافة حزمة منتجات لمتجرك!";
+        msgBody = `منحتك إدارة سلتك حزمة إضافية (+${
+          Number.isFinite(slots) && slots > 0 ? Math.round(slots) : 10
+        } منتج) إلى حصة متجرك.`;
+      } else if (actionType === "addon_revoked") {
+        title = "تحديث بخصوص الحزم الإضافية";
+        msgBody = "تم إلغاء إحدى حزم المنتجات الإضافية من متجرك بواسطة الإدارة.";
+      } else if (actionType === "subscription_updated") {
+        const pCode = typeof body?.planCode === "string" ? body.planCode : "";
+        const planLabel =
+          pCode === "pro_annual"
+            ? "الباقة الاحترافية"
+            : pCode === "basic_annual"
+            ? "الباقة الأساسية"
+            : pCode === "free"
+            ? "الباقة المجانية"
+            : "الباقة المحددة";
+        title = "⭐ تم تحديث اشتراك متجرك";
+        msgBody = `حدّثت إدارة سلتك اشتراك متجرك إلى ${planLabel}.`;
+      } else {
+        return NextResponse.json(
+          { error: "نوع الإجراء الإداري غير مدعوم." },
+          { status: 400 }
+        );
+      }
+
+      const result = await dispatchToUser(adminDb, storeRow.owner_id, {
+        title,
+        body: msgBody,
+        url: "/dashboard/settings?tab=subscription",
+        tag: `admin-action-${actionType}-${storeRow.id}-${Date.now()}`,
+        type: actionType,
+      });
+
+      return NextResponse.json({ ok: true, ...result });
+    }
+
     return NextResponse.json({ error: "نوع الحدث غير مدعوم." }, { status: 400 });
   } catch (err: unknown) {
     console.error("Push notify error:", err);
