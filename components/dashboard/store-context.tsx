@@ -22,6 +22,7 @@ import {
   type NotificationRow,
 } from "@/components/notifications/notifications-context";
 import { AuthSessionGuard } from "@/components/auth/AuthSessionGuard";
+import type { MerchantActiveAnnouncement } from "@/lib/broadcasts";
 
 export type { MerchantStore, MerchantUser };
 
@@ -35,6 +36,9 @@ export interface MerchantContextValue {
   refreshStore: () => Promise<void>;
   newOrdersCount: number;
   refreshNewOrdersCount: () => Promise<void>;
+  activeAnnouncement: MerchantActiveAnnouncement | null;
+  refreshAnnouncement: () => Promise<void>;
+  dismissPlatformAnnouncement: (announcementId: string) => Promise<void>;
 }
 
 const StoreContext = createContext<MerchantContextValue | null>(null);
@@ -62,15 +66,68 @@ type AddonJoin = {
 export function StoreProvider({
   initialUser,
   initialStore,
+  initialAnnouncement = null,
   children,
 }: {
   initialUser: MerchantUser;
   initialStore: MerchantStore;
+  initialAnnouncement?: MerchantActiveAnnouncement | null;
   children: React.ReactNode;
 }) {
   const [user, setUser] = useState<MerchantUser>(initialUser);
   const [store, setStore] = useState<MerchantStore>(initialStore);
   const [newOrdersCount, setNewOrdersCount] = useState<number>(0);
+  const [activeAnnouncement, setActiveAnnouncement] =
+    useState<MerchantActiveAnnouncement | null>(initialAnnouncement);
+
+  const refreshAnnouncement = useCallback(async () => {
+    try {
+      const db = createClient();
+      const { data, error } = await db.rpc("get_merchant_active_announcement");
+      if (error) return;
+      if (
+        data &&
+        typeof data === "object" &&
+        "id" in (data as Record<string, unknown>)
+      ) {
+        setActiveAnnouncement(data as MerchantActiveAnnouncement);
+      } else {
+        setActiveAnnouncement(null);
+      }
+    } catch {
+      // تجاهل الأخطاء المؤقتة
+    }
+  }, []);
+
+  const dismissPlatformAnnouncement = useCallback(
+    async (announcementId: string) => {
+      if (!announcementId) return;
+      setActiveAnnouncement((prev) =>
+        prev?.id === announcementId ? null : prev
+      );
+      try {
+        const db = createClient();
+        await db.rpc("dismiss_platform_announcement", {
+          p_announcement_id: announcementId,
+        });
+      } catch {
+        // تجاهل الخطأ المؤقت
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    let lastCheckedAt = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastCheckedAt < 60_000) return;
+      lastCheckedAt = Date.now();
+      void refreshAnnouncement();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refreshAnnouncement]);
 
   const refreshNewOrdersCount = useCallback(async () => {
     try {
@@ -314,13 +371,16 @@ export function StoreProvider({
   );
 
   return (
-    <StoreContext.Provider
+      <StoreContext.Provider
       value={{
         user,
         store,
         refreshStore,
         newOrdersCount,
         refreshNewOrdersCount,
+        activeAnnouncement,
+        refreshAnnouncement,
+        dismissPlatformAnnouncement,
       }}
     >
       <AuthSessionGuard expectedUserId={user.id} />

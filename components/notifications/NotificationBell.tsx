@@ -3,13 +3,17 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Bell,
   BellOff,
   BellRing,
   CheckCheck,
   CheckCircle2,
+  ExternalLink,
+  Gift,
   Loader2,
   Mail,
+  Megaphone,
   PlusSquare,
   ReceiptText,
   Send,
@@ -21,6 +25,11 @@ import {
   XCircle,
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import {
+  isCustomAdminNotificationType,
+  isExternalHttpUrl,
+  sanitizeActionUrl,
+} from "@/lib/broadcasts";
 import {
   isIosDevice,
   isStandalonePwa,
@@ -144,6 +153,24 @@ function getNotificationMeta(type: NotificationType) {
         boxClass: "bg-emerald-50 text-emerald-600",
         label: "تحديث الاشتراك",
       };
+    case "admin_announcement":
+      return {
+        Icon: Megaphone,
+        boxClass: "bg-sky-50 text-sky-600",
+        label: "إعلان من الإدارة",
+      };
+    case "admin_offer":
+      return {
+        Icon: Gift,
+        boxClass: "bg-emerald-50 text-emerald-600",
+        label: "عرض خاص",
+      };
+    case "admin_alert":
+      return {
+        Icon: AlertTriangle,
+        boxClass: "bg-amber-50 text-amber-600",
+        label: "تنبيه إداري",
+      };
     default:
       return {
         Icon: Bell,
@@ -170,6 +197,8 @@ export function NotificationBell() {
   } = useNotifications();
 
   const [open, setOpen] = useState(false);
+  const [selectedNotification, setSelectedNotification] =
+    useState<NotificationRow | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // حالة إشعارات الجهاز في الخلفية (PWA Push) داخل نفس قائمة الجرس
@@ -242,6 +271,10 @@ export function NotificationBell() {
     setOpen(false);
     if (!item.is_read) {
       void markAsRead(item.id);
+    }
+    if (isCustomAdminNotificationType(item.type)) {
+      setSelectedNotification(item);
+      return;
     }
     router.push(item.url || (variant === "admin" ? "/admin" : "/dashboard"));
   };
@@ -544,6 +577,109 @@ export function NotificationBell() {
           )}
         </div>
       )}
+
+      {/* نافذة تفاصيل الإشعار الإداري المخصص (لعرض النص كاملاً مع الرابط الاختياري) */}
+      {selectedNotification && (() => {
+        const detailMeta = getNotificationMeta(selectedNotification.type);
+        const DetailIcon = detailMeta.Icon;
+        const safeUrl = sanitizeActionUrl(selectedNotification.url);
+        const isExternal = safeUrl ? isExternalHttpUrl(safeUrl) : false;
+
+        let formattedExactDate = "";
+        try {
+          formattedExactDate = new Intl.DateTimeFormat("ar-YE", {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }).format(new Date(selectedNotification.created_at));
+        } catch {
+          formattedExactDate = selectedNotification.created_at;
+        }
+
+        return (
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+            onClick={() => setSelectedNotification(null)}
+            dir="rtl"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white text-right shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl ${detailMeta.boxClass}`}
+                  >
+                    <DetailIcon size={19} />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-black text-slate-600">
+                      {detailMeta.label}
+                    </span>
+                    <p className="mt-1 text-[11px] font-bold text-slate-400">
+                      {formattedExactDate}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedNotification(null)}
+                  className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
+                  aria-label="إغلاق"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="px-5 py-5 space-y-3">
+                <h3 className="text-base font-black text-slate-900 leading-6">
+                  {selectedNotification.title}
+                </h3>
+                <div className="max-h-[45vh] overflow-y-auto rounded-2xl border border-slate-100 bg-slate-50/70 p-4 text-sm font-medium leading-7 text-slate-700 whitespace-pre-line break-words select-text">
+                  {selectedNotification.body}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
+                {safeUrl &&
+                  (isExternal ? (
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setSelectedNotification(null)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white hover:bg-emerald-700 transition"
+                    >
+                      <span>فتح الرابط</span>
+                      <ExternalLink size={14} />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedNotification(null);
+                        router.push(safeUrl);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white hover:bg-emerald-700 transition cursor-pointer"
+                    >
+                      <span>الانتقال الآن</span>
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  onClick={() => setSelectedNotification(null)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

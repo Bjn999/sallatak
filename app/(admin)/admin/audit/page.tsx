@@ -56,6 +56,36 @@ const ACTION_META: Record<
     tone: "bg-rose-50 text-rose-700",
     category: "config",
   },
+  create_platform_announcement: {
+    label: "إنشاء شريط إعلان للمتاجر",
+    tone: "bg-emerald-50 text-emerald-700",
+    category: "config",
+  },
+  update_platform_announcement: {
+    label: "تعديل شريط إعلان للمتاجر",
+    tone: "bg-sky-50 text-sky-700",
+    category: "config",
+  },
+  toggle_platform_announcement: {
+    label: "تفعيل/إيقاف شريط إعلان",
+    tone: "bg-amber-50 text-amber-700",
+    category: "config",
+  },
+  delete_platform_announcement: {
+    label: "حذف شريط إعلان",
+    tone: "bg-rose-50 text-rose-700",
+    category: "config",
+  },
+  reset_platform_announcement_dismissals: {
+    label: "إعادة إظهار شريط إعلان للتجار",
+    tone: "bg-violet-50 text-violet-700",
+    category: "config",
+  },
+  send_custom_notification: {
+    label: "إرسال إشعار مخصص للمتاجر",
+    tone: "bg-sky-50 text-sky-700",
+    category: "stores",
+  },
   update_featured_pricing: {
     label: "تحديث تسعير توثيق المتاجر",
     tone: "bg-violet-50 text-violet-700",

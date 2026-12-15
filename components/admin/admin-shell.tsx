@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  Megaphone,
   Menu,
   ReceiptText,
   Settings,
@@ -54,6 +55,12 @@ const primaryNavigation = [
     href: "/admin/gift-codes",
     label: "أكواد الهدايا",
     Icon: Gift,
+    badgeKey: null,
+  },
+  {
+    href: "/admin/broadcasts",
+    label: "الإعلانات والإشعارات",
+    Icon: Megaphone,
     badgeKey: null,
   },
   {

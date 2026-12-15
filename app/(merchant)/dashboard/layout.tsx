@@ -9,6 +9,7 @@ import {
 } from "@/lib/store-utils";
 import type { CurrencyCode } from "@/lib/currency";
 import { getStoreTheme } from "@/lib/store-theme";
+import type { MerchantActiveAnnouncement } from "@/lib/broadcasts";
 
 type CountryJoin = {
   name_ar?: string | null;
@@ -68,28 +69,41 @@ export default async function MerchantDashboardLayout({
     redirect("/onboarding");
   }
 
-  // جلب الاشتراك الحالي وكل حزم المنتجات الإضافية المفعلة للمتجر وحد الباقة المجانية
-  const [{ data: subRow }, { data: addonsData }, { data: freePlanRow }] =
-    await Promise.all([
-      supabase
-        .from("store_subscriptions")
-        .select(
-          "id, status, starts_at, ends_at, plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar)"
-        )
-        .eq("store_id", storeRow.id)
-        .eq("is_current", true)
-        .maybeSingle(),
-      supabase
-        .from("store_product_addons")
-        .select("slots_added, status")
-        .eq("store_id", storeRow.id)
-        .eq("status", "active"),
-      supabase
-        .from("plans")
-        .select("max_products")
-        .eq("code", "free")
-        .maybeSingle(),
-    ]);
+  // جلب الاشتراك الحالي وكل حزم المنتجات الإضافية المفعلة للمتجر وحد الباقة المجانية والإعلان النشط
+  const [
+    { data: subRow },
+    { data: addonsData },
+    { data: freePlanRow },
+    announcementRes,
+  ] = await Promise.all([
+    supabase
+      .from("store_subscriptions")
+      .select(
+        "id, status, starts_at, ends_at, plans(code, name, max_products, allows_extra_slots, extra_slot_size, extra_slot_price_sar)"
+      )
+      .eq("store_id", storeRow.id)
+      .eq("is_current", true)
+      .maybeSingle(),
+    supabase
+      .from("store_product_addons")
+      .select("slots_added, status")
+      .eq("store_id", storeRow.id)
+      .eq("status", "active"),
+    supabase
+      .from("plans")
+      .select("max_products")
+      .eq("code", "free")
+      .maybeSingle(),
+    supabase.rpc("get_merchant_active_announcement"),
+  ]);
+
+  const initialAnnouncement: MerchantActiveAnnouncement | null =
+    !announcementRes.error &&
+    announcementRes.data &&
+    typeof announcementRes.data === "object" &&
+    "id" in (announcementRes.data as Record<string, unknown>)
+      ? (announcementRes.data as MerchantActiveAnnouncement)
+      : null;
 
   const country = (
     Array.isArray(storeRow.countries)
@@ -192,6 +206,7 @@ export default async function MerchantDashboardLayout({
       key={`${initialUser.id}:${initialStore.id}`}
       initialUser={initialUser}
       initialStore={initialStore}
+      initialAnnouncement={initialAnnouncement}
     >
       {children}
     </StoreProvider>

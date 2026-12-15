@@ -24,7 +24,10 @@ export type NotificationType =
   | "store_featured_revoked"
   | "addon_granted"
   | "addon_revoked"
-  | "subscription_updated";
+  | "subscription_updated"
+  | "admin_announcement"
+  | "admin_offer"
+  | "admin_alert";
 
 export interface NotificationRow {
   id: string;
@@ -135,8 +138,10 @@ export function NotificationsProvider({
 
     // عرض إشعار Toast لأحدث عنصر (أو كل عنصر إذا كان واحداً)
     const latest = rows[0];
-    if (latest.type === "deposit_rejected") {
+    if (latest.type === "deposit_rejected" || latest.type === "admin_alert") {
       toastRef.current.warning(`${latest.title} — ${latest.body}`);
+    } else if (latest.type === "admin_announcement") {
+      toastRef.current.info(`${latest.title} — ${latest.body}`);
     } else {
       toastRef.current.success(`${latest.title} — ${latest.body}`);
     }

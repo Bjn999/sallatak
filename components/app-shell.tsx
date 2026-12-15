@@ -24,6 +24,7 @@ import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { useMerchantStore } from "@/components/dashboard/store-context";
 import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
+import { PlatformAnnouncementBar } from "@/components/dashboard/PlatformAnnouncementBar";
 import { usePwaInstall } from "@/components/pwa/PwaProvider";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { markIntentionalSignOut } from "@/components/auth/AuthSessionGuard";
@@ -159,6 +160,8 @@ export function AppShell({
           </button>
         </div>
       </header>
+
+      <PlatformAnnouncementBar />
 
       {store.status !== "active" && (
         <div className="border-b border-rose-200 bg-rose-50 px-5 py-3 text-xs font-bold text-rose-900 md:px-9">

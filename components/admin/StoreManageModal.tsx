@@ -5,12 +5,14 @@ import Link from "next/link";
 import {
   BadgeCheck,
   Ban,
+  Bell,
   CheckCircle2,
   Crown,
   ExternalLink,
   MessageCircle,
   Package,
   Plus,
+  Send,
   ShoppingCart,
   Trash2,
   Users,
@@ -21,6 +23,11 @@ import ConfirmationModal from "@/components/ui/confirmation";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { triggerPushNotification } from "@/lib/push-client";
+import {
+  NOTIFICATION_CATEGORY_META,
+  sanitizeActionUrl,
+  type CustomNotificationCategory,
+} from "@/lib/broadcasts";
 import { isStoreFeaturedActive } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
@@ -130,6 +137,13 @@ function StoreManageModalBody({
   );
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [quickNotifOpen, setQuickNotifOpen] = useState(false);
+  const [quickNotifCategory, setQuickNotifCategory] =
+    useState<CustomNotificationCategory>("admin_announcement");
+  const [quickNotifTitle, setQuickNotifTitle] = useState("");
+  const [quickNotifBody, setQuickNotifBody] = useState("");
+  const [quickNotifUrl, setQuickNotifUrl] = useState("");
+  const [quickNotifPush, setQuickNotifPush] = useState(true);
   const [confirmAction, setConfirmAction] = useState<
     | null
     | {
@@ -419,6 +433,60 @@ function StoreManageModalBody({
   }
 
   const cleanWhatsapp = (store.whatsapp || "").replace(/\D/g, "");
+
+  const handleSendQuickNotification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = quickNotifTitle.trim();
+    const cleanBody = quickNotifBody.trim();
+    if (cleanTitle.length < 2 || cleanBody.length < 2) {
+      toast.error("يرجى كتابة عنوان ونص الإشعار.");
+      return;
+    }
+    if (quickNotifUrl.trim() && !sanitizeActionUrl(quickNotifUrl)) {
+      toast.error("الرابط يجب أن يبدأ بـ / أو https://");
+      return;
+    }
+
+    setBusyAction("quick_notification");
+    try {
+      const db = createClient();
+      const { data, error } = await db.rpc("admin_send_custom_notification", {
+        p_category: quickNotifCategory,
+        p_title: cleanTitle,
+        p_body: cleanBody,
+        p_url: sanitizeActionUrl(quickNotifUrl) || null,
+        p_target_type: "stores",
+        p_store_ids: [store.id],
+        p_plan_filter: "all",
+        p_status_filter: "all",
+        p_featured_filter: "all",
+        p_country_code: "all",
+        p_push_requested: quickNotifPush,
+        p_target_summary: `متجر ${store.name}`,
+      });
+      if (error) throw error;
+
+      const campaignId = (data as { campaign_id?: string } | null)?.campaign_id;
+      if (quickNotifPush && campaignId) {
+        void fetch("/api/admin/broadcasts/push", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ campaignId }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+
+      toast.success(`تم إرسال الإشعار إلى متجر «${store.name}» بنجاح.`);
+      setQuickNotifTitle("");
+      setQuickNotifBody("");
+      setQuickNotifUrl("");
+      setQuickNotifOpen(false);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "تعذر إرسال الإشعار لهذا المتجر."));
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   return (
     <div
@@ -798,6 +866,108 @@ function StoreManageModalBody({
                   : "حفظ تعديل الاشتراك"}
               </Button>
             </form>
+
+            {/* إرسال إشعار مباشر لصاحب المتجر */}
+            <div className="rounded-2xl border border-sky-200 bg-sky-50/40 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bell size={17} className="text-sky-600" />
+                  <h3 className="text-sm font-black text-slate-900">
+                    إرسال إشعار مباشر لهذا المتجر
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickNotifOpen((prev) => !prev)}
+                  className="rounded-xl border border-sky-200 bg-white px-3 py-1 text-xs font-bold text-sky-700 hover:bg-sky-50 transition cursor-pointer"
+                >
+                  {quickNotifOpen ? "إخفاء النموذج" : "كتابة إشعار"}
+                </button>
+              </div>
+
+              {!quickNotifOpen ? (
+                <p className="text-xs leading-5 text-slate-600">
+                  أرسل تنبيهاً أو عرضاً خاصاً يصل فوراً إلى جرس صاحب المتجر (ومع
+                  خيار Push لجهازه) ويُسجل في سجل الإشعارات.
+                </p>
+              ) : (
+                <form
+                  onSubmit={handleSendQuickNotification}
+                  className="space-y-3 pt-1"
+                >
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      Object.keys(
+                        NOTIFICATION_CATEGORY_META
+                      ) as CustomNotificationCategory[]
+                    ).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setQuickNotifCategory(cat)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                          quickNotifCategory === cat
+                            ? "border-slate-900 bg-slate-900 text-white"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {NOTIFICATION_CATEGORY_META[cat].label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={quickNotifTitle}
+                    onChange={(e) => setQuickNotifTitle(e.target.value)}
+                    placeholder="عنوان الإشعار..."
+                    className="h-10 w-full rounded-xl border border-sky-200 bg-white px-3 text-xs font-bold outline-sky-500"
+                  />
+
+                  <textarea
+                    rows={3}
+                    required
+                    maxLength={1000}
+                    value={quickNotifBody}
+                    onChange={(e) => setQuickNotifBody(e.target.value)}
+                    placeholder="نص الرسالة الموجهة لصاحب المتجر..."
+                    className="w-full rounded-xl border border-sky-200 bg-white p-3 text-xs leading-5 outline-sky-500"
+                  />
+
+                  <input
+                    type="text"
+                    value={quickNotifUrl}
+                    onChange={(e) => setQuickNotifUrl(e.target.value)}
+                    placeholder="رابط اختياري (مثال: /dashboard/settings?tab=subscription)"
+                    className="h-9 w-full rounded-xl border border-sky-200 bg-white px-3 text-xs outline-sky-500"
+                    dir="ltr"
+                  />
+
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={quickNotifPush}
+                      onChange={(e) => setQuickNotifPush(e.target.checked)}
+                      className="h-4 w-4 rounded accent-sky-600"
+                    />
+                    إرسال تنبيه Push لجهاز التاجر (الأندرويد والمتصفح) أيضاً
+                  </label>
+
+                  <Button
+                    type="submit"
+                    disabled={busyAction !== null}
+                    className="w-full"
+                  >
+                    <Send size={15} />
+                    {busyAction === "quick_notification"
+                      ? "جارٍ الإرسال..."
+                      : "إرسال الإشعار الآن"}
+                  </Button>
+                </form>
+              )}
+            </div>
 
             {/* إيقاف / إعادة تفعيل المتجر */}
             <div
