@@ -1,0 +1,192 @@
+<svg width="128" height="128" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="جارٍ التحميل — سلتك">
+  <defs>
+    <linearGradient id="sallatak_loader_grad" x1="8" y1="6" x2="40" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="55%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+    <style>
+      .sallatak-track {
+        stroke: #059669;
+        stroke-opacity: 0.12;
+        stroke-width: 2.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+      }
+      .sallatak-track-eye {
+        fill: #059669;
+        fill-opacity: 0.12;
+      }
+      .sallatak-basket {
+        stroke: url(#sallatak_loader_grad);
+        stroke-width: 2.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+        stroke-dasharray: 100 120;
+        stroke-dashoffset: 101;
+        animation: sallatakDrawBasket 2.2s cubic-bezier(0.55, 0.05, 0.35, 0.95) infinite;
+      }
+      .sallatak-eye-left {
+        fill: url(#sallatak_loader_grad);
+        transform-origin: 17.8px 22.1px;
+        animation: sallatakEyeLeft 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      .sallatak-eye-right {
+        fill: url(#sallatak_loader_grad);
+        transform-origin: 30.2px 22.1px;
+        animation: sallatakEyeRight 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      .sallatak-smile {
+        stroke: url(#sallatak_loader_grad);
+        stroke-width: 2.8;
+        stroke-linecap: round;
+        fill: none;
+        stroke-dasharray: 100 120;
+        stroke-dashoffset: 101;
+        animation: sallatakDrawSmile 2.2s cubic-bezier(0.55, 0.05, 0.35, 0.95) infinite;
+      }
+      @keyframes sallatakDrawBasket {
+        0% {
+          stroke-dashoffset: 101;
+          opacity: 0;
+        }
+        2% {
+          stroke-dashoffset: 101;
+          opacity: 1;
+        }
+        42% {
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        60% {
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        92% {
+          stroke-dashoffset: -101;
+          opacity: 1;
+        }
+        94%, 100% {
+          stroke-dashoffset: -101;
+          opacity: 0;
+        }
+      }
+      @keyframes sallatakEyeLeft {
+        0%, 28% {
+          transform: scale(0);
+          opacity: 0;
+        }
+        35% {
+          transform: scale(1.15);
+          opacity: 1;
+        }
+        39%, 62% {
+          transform: scale(1);
+          opacity: 1;
+        }
+        79% {
+          transform: scale(0);
+          opacity: 0;
+        }
+        100% {
+          transform: scale(0);
+          opacity: 0;
+        }
+      }
+      @keyframes sallatakEyeRight {
+        0%, 32% {
+          transform: scale(0);
+          opacity: 0;
+        }
+        39% {
+          transform: scale(1.15);
+          opacity: 1;
+        }
+        43%, 63% {
+          transform: scale(1);
+          opacity: 1;
+        }
+        82% {
+          transform: scale(0);
+          opacity: 0;
+        }
+        100% {
+          transform: scale(0);
+          opacity: 0;
+        }
+      }
+      @keyframes sallatakDrawSmile {
+        0%, 36% {
+          stroke-dashoffset: 101;
+          opacity: 0;
+        }
+        38% {
+          stroke-dashoffset: 101;
+          opacity: 1;
+        }
+        52% {
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        64% {
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        86% {
+          stroke-dashoffset: -101;
+          opacity: 1;
+        }
+        88%, 100% {
+          stroke-dashoffset: -101;
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .sallatak-basket,
+        .sallatak-smile {
+          animation: none;
+          stroke-dashoffset: 0;
+          opacity: 1;
+        }
+        .sallatak-eye-left,
+        .sallatak-eye-right {
+          animation: none;
+          transform: scale(1);
+          opacity: 1;
+        }
+      }
+    </style>
+  </defs>
+
+  <!-- أثر خفيف جداً يبرز شكل الشعار أثناء المسح التدريجي -->
+  <path
+    class="sallatak-track"
+    d="M17.5 17.9V15.8C17.5 12.2 20.41 9.4 24 9.4C27.59 9.4 30.5 12.2 30.5 15.8V17.9H34.22C35.58 17.9 36.6 19.12 36.35 20.45L34.18 32.85C33.75 35.3 31.62 37.1 29.13 37.1H18.87C16.38 37.1 14.25 35.3 13.82 32.85L11.65 20.45C11.4 19.12 12.42 17.9 13.78 17.9H30.5"
+  />
+  <circle class="sallatak-track-eye" cx="17.8" cy="22.1" r="1.55" />
+  <circle class="sallatak-track-eye" cx="30.2" cy="22.1" r="1.55" />
+  <path
+    class="sallatak-track"
+    d="M18.4 27.1C19.85 29.85 21.85 31.1 24 31.1C26.15 31.1 28.15 29.85 29.6 27.1"
+  />
+
+  <!-- مسار السلة والمقبض كخط مستمر واحد -->
+  <path
+    class="sallatak-basket"
+    pathLength="100"
+    d="M17.5 17.9V15.8C17.5 12.2 20.41 9.4 24 9.4C27.59 9.4 30.5 12.2 30.5 15.8V17.9H34.22C35.58 17.9 36.6 19.12 36.35 20.45L34.18 32.85C33.75 35.3 31.62 37.1 29.13 37.1H18.87C16.38 37.1 14.25 35.3 13.82 32.85L11.65 20.45C11.4 19.12 12.42 17.9 13.78 17.9H30.5"
+  />
+
+  <!-- العينان -->
+  <circle class="sallatak-eye-left" cx="17.8" cy="22.1" r="1.55" />
+  <circle class="sallatak-eye-right" cx="30.2" cy="22.1" r="1.55" />
+
+  <!-- مسار الابتسامة -->
+  <path
+    class="sallatak-smile"
+    pathLength="100"
+    d="M18.4 27.1C19.85 29.85 21.85 31.1 24 31.1C26.15 31.1 28.15 29.85 29.6 27.1"
+  />
+</svg>

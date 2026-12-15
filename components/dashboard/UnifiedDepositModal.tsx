@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BrandLoader } from "@/components/ui/brand-loader";
 import ConfirmationModal from "@/components/ui/confirmation";
 import { PaymentAccountsBox } from "@/components/dashboard/PaymentAccountsBox";
 import { useToast } from "@/components/ui/toast";
@@ -975,9 +976,8 @@ function UnifiedDepositModalBody({
               </div>
             )
           ) : loadingFlow ? (
-            <div className="flex flex-col items-center justify-center gap-2.5 py-16 text-slate-400">
-              <Loader2 size={28} className="animate-spin text-emerald-600" />
-              <p className="text-xs font-bold">جارٍ تجهيز تفاصيل الطلب...</p>
+            <div className="flex flex-col items-center justify-center py-14">
+              <BrandLoader size={56} label="جارٍ تجهيز تفاصيل الطلب..." />
             </div>
           ) : (
             <div className="space-y-4">

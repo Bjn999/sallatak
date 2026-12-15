@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BrandLoader } from "@/components/ui/brand-loader";
 import ConfirmationModal from "@/components/ui/confirmation";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
@@ -308,10 +309,7 @@ function DepositReviewModalBody({
 
                 <div className="flex min-h-[280px] flex-1 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-2 md:min-h-[380px]">
                   {loadingUrl ? (
-                    <div className="flex flex-col items-center gap-2 text-slate-400">
-                      <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
-                      <span className="text-xs font-bold">جارٍ تحميل السند...</span>
-                    </div>
+                    <BrandLoader size={52} label="جارٍ تحميل السند..." />
                   ) : urlError || !signedUrl ? (
                     <div className="p-6 text-center text-xs font-bold text-rose-600">
                       {urlError || "لا يوجد ملف مرفق."}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
+import { BrandLoader } from "@/components/ui/brand-loader";
 import { Button } from "@/components/ui/button";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { useToast } from "@/components/ui/toast";
@@ -194,9 +195,7 @@ export default function Onboarding() {
         className="grid min-h-screen place-items-center bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-5"
         dir="rtl"
       >
-        <div className="flex flex-col items-center">
-          <div className="h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
-        </div>
+        <BrandLoader size={64} label="جارٍ تجهيز متجرك..." />
       </main>
     );
   }
