@@ -40,10 +40,10 @@ import {
   type ProductCurrencyCode,
 } from "@/lib/currency";
 import {
-  extractStoragePathFromPublicUrl,
   normalizeProductImages,
   PRODUCT_IMAGES_BUCKET,
 } from "@/lib/upload";
+import { deleteMediaByUrls } from "@/lib/media-storage";
 import { normalizeProductOptions } from "@/lib/product-options";
 import { computeProductDiscount } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
@@ -465,22 +465,18 @@ export default function ProductsPage() {
 
         if (error) throw error;
 
-        // حذف الصور القديمة التي أزالها التاجر من التخزين بعد نجاح الحفظ
+        // حذف الصور القديمة التي أزالها التاجر من التخزين (R2 أو Supabase) بعد نجاح الحفظ
         if (previousProduct) {
           const nextSet = new Set(cleanImages);
-          const removedPaths = previousProduct.images
-            .filter((url) => !nextSet.has(url))
-            .map((url) =>
-              extractStoragePathFromPublicUrl(url, PRODUCT_IMAGES_BUCKET)
-            )
-            .filter(
-              (p): p is string =>
-                typeof p === "string" && p.startsWith(`${user.id}/`)
-            );
-          if (removedPaths.length > 0) {
-            void supabase.storage
-              .from(PRODUCT_IMAGES_BUCKET)
-              .remove(removedPaths);
+          const removedUrls = previousProduct.images.filter(
+            (url) => !nextSet.has(url)
+          );
+          if (removedUrls.length > 0) {
+            void deleteMediaByUrls({
+              urls: removedUrls,
+              bucket: PRODUCT_IMAGES_BUCKET,
+              userId: user.id,
+            });
           }
         }
 
@@ -549,19 +545,11 @@ export default function ProductsPage() {
       showToast(getErrorMessage(error, "تعذر حذف المنتج."), "error");
     } else {
       if (targetProduct && targetProduct.images.length > 0) {
-        const pathsToDelete = targetProduct.images
-          .map((url) =>
-            extractStoragePathFromPublicUrl(url, PRODUCT_IMAGES_BUCKET)
-          )
-          .filter(
-            (p): p is string =>
-              typeof p === "string" && p.startsWith(`${user.id}/`)
-          );
-        if (pathsToDelete.length > 0) {
-          void supabase.storage
-            .from(PRODUCT_IMAGES_BUCKET)
-            .remove(pathsToDelete);
-        }
+        void deleteMediaByUrls({
+          urls: targetProduct.images,
+          bucket: PRODUCT_IMAGES_BUCKET,
+          userId: user.id,
+        });
       }
       await reloadProducts();
       showToast("تم حذف المنتج بنجاح.", "success");

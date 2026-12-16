@@ -55,13 +55,13 @@ import {
   type CountryPhoneOption,
 } from "@/lib/phone";
 import {
-  extractStoragePathFromPublicUrl,
   formatFileSize,
   MAX_UPLOAD_BYTES,
   prepareStoreCoverFile,
   prepareStoreLogoFile,
   STORE_ASSETS_BUCKET,
 } from "@/lib/upload";
+import { deleteMediaByUrls, uploadMediaFile } from "@/lib/media-storage";
 import {
   getStoreTheme,
   STORE_THEME_LIST,
@@ -625,7 +625,7 @@ function SettingsContent() {
 
     setSavingAppearance(true);
     const db = createClient();
-    const newlyUploadedPaths: string[] = [];
+    const newlyUploadedUrls: string[] = [];
     const prevLogoUrl = store.logoUrl;
     const prevCoverUrl = store.coverUrl;
 
@@ -634,43 +634,27 @@ function SettingsContent() {
       let nextCoverUrl: string | null = coverUrl.trim() || null;
 
       if (pendingLogoFile) {
-        const rawExt =
-          pendingLogoFile.name.split(".").pop()?.toLowerCase() || "webp";
-        const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "webp";
-        const uploadPath = `${user.id}/${store.id}/logo-${Date.now()}.${safeExt}`;
-
-        const { error: uploadErr } = await db.storage
-          .from(STORE_ASSETS_BUCKET)
-          .upload(uploadPath, pendingLogoFile, {
-            contentType: pendingLogoFile.type || undefined,
-          });
-        if (uploadErr) throw uploadErr;
-
-        newlyUploadedPaths.push(uploadPath);
-        const { data: pubData } = db.storage
-          .from(STORE_ASSETS_BUCKET)
-          .getPublicUrl(uploadPath);
-        nextLogoUrl = pubData.publicUrl;
+        const { publicUrl } = await uploadMediaFile({
+          file: pendingLogoFile,
+          folder: STORE_ASSETS_BUCKET,
+          storeId: store.id,
+          userId: user.id,
+          prefix: "logo",
+        });
+        newlyUploadedUrls.push(publicUrl);
+        nextLogoUrl = publicUrl;
       }
 
       if (pendingCoverFile) {
-        const rawExt =
-          pendingCoverFile.name.split(".").pop()?.toLowerCase() || "webp";
-        const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "webp";
-        const uploadPath = `${user.id}/${store.id}/cover-${Date.now()}.${safeExt}`;
-
-        const { error: uploadErr } = await db.storage
-          .from(STORE_ASSETS_BUCKET)
-          .upload(uploadPath, pendingCoverFile, {
-            contentType: pendingCoverFile.type || undefined,
-          });
-        if (uploadErr) throw uploadErr;
-
-        newlyUploadedPaths.push(uploadPath);
-        const { data: pubData } = db.storage
-          .from(STORE_ASSETS_BUCKET)
-          .getPublicUrl(uploadPath);
-        nextCoverUrl = pubData.publicUrl;
+        const { publicUrl } = await uploadMediaFile({
+          file: pendingCoverFile,
+          folder: STORE_ASSETS_BUCKET,
+          storeId: store.id,
+          userId: user.id,
+          prefix: "cover",
+        });
+        newlyUploadedUrls.push(publicUrl);
+        nextCoverUrl = publicUrl;
       }
 
       const appearancePayload: Record<string, unknown> = {
@@ -699,34 +683,30 @@ function SettingsContent() {
         .eq("owner_id", user.id);
 
       if (error) {
-        if (newlyUploadedPaths.length > 0) {
-          await db.storage.from(STORE_ASSETS_BUCKET).remove(newlyUploadedPaths);
+        if (newlyUploadedUrls.length > 0) {
+          await deleteMediaByUrls({
+            urls: newlyUploadedUrls,
+            bucket: STORE_ASSETS_BUCKET,
+            userId: user.id,
+          });
         }
         throw error;
       }
 
-      // حذف الصور القديمة المستبدلة أو المحذوفة لتجنب تراكم الملفات في التخزين
-      const pathsToDelete: string[] = [];
+      // حذف الصور القديمة المستبدلة أو المحذوفة (من R2 أو Supabase)
+      const urlsToDelete: string[] = [];
       if (prevLogoUrl && prevLogoUrl !== nextLogoUrl) {
-        const oldLogoPath = extractStoragePathFromPublicUrl(
-          prevLogoUrl,
-          STORE_ASSETS_BUCKET
-        );
-        if (oldLogoPath && oldLogoPath.startsWith(`${user.id}/`)) {
-          pathsToDelete.push(oldLogoPath);
-        }
+        urlsToDelete.push(prevLogoUrl);
       }
       if (prevCoverUrl && prevCoverUrl !== nextCoverUrl) {
-        const oldCoverPath = extractStoragePathFromPublicUrl(
-          prevCoverUrl,
-          STORE_ASSETS_BUCKET
-        );
-        if (oldCoverPath && oldCoverPath.startsWith(`${user.id}/`)) {
-          pathsToDelete.push(oldCoverPath);
-        }
+        urlsToDelete.push(prevCoverUrl);
       }
-      if (pathsToDelete.length > 0) {
-        await db.storage.from(STORE_ASSETS_BUCKET).remove(pathsToDelete);
+      if (urlsToDelete.length > 0) {
+        await deleteMediaByUrls({
+          urls: urlsToDelete,
+          bucket: STORE_ASSETS_BUCKET,
+          userId: user.id,
+        });
       }
 
       if (logoPreviewRef.current) {
@@ -750,8 +730,12 @@ function SettingsContent() {
       await refreshStore();
       toast.success("تم حفظ تخصيص وهوية المتجر بنجاح.");
     } catch (err: unknown) {
-      if (newlyUploadedPaths.length > 0) {
-        await db.storage.from(STORE_ASSETS_BUCKET).remove(newlyUploadedPaths);
+      if (newlyUploadedUrls.length > 0) {
+        await deleteMediaByUrls({
+          urls: newlyUploadedUrls,
+          bucket: STORE_ASSETS_BUCKET,
+          userId: user.id,
+        });
       }
       toast.error(getErrorMessage(err, "تعذر حفظ التخصيص والمظهر."));
     } finally {

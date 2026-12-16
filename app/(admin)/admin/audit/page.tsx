@@ -101,6 +101,11 @@ const ACTION_META: Record<
     tone: "bg-sky-50 text-sky-700",
     category: "payments",
   },
+  update_mobile_app_release: {
+    label: "تحديث إصدار ورابط تطبيق الأندرويد",
+    tone: "bg-emerald-50 text-emerald-700",
+    category: "config",
+  },
   reject_deposit_request: {
     label: "رفض طلب إيداع",
     tone: "bg-rose-50 text-rose-700",

@@ -4,6 +4,7 @@ export interface MobileAppReleaseConfig {
   armeabi_url: string;
   universal_url: string;
   release_notes: string;
+  force_update: boolean;
   updated_at?: string | null;
 }
 
@@ -17,6 +18,7 @@ export const DEFAULT_MOBILE_APP_RELEASE: MobileAppReleaseConfig = {
   universal_url: `${DEFAULT_R2_BASE}/sallatak-universal.apk`,
   release_notes:
     "أنشئ متجرك الإلكتروني وأدر منتجاتك وطلباتك وعملاءك بالكامل من جوالك بسهولة وسرعة.",
+  force_update: false,
 };
 
 export function parseMobileAppReleaseConfig(
@@ -43,6 +45,7 @@ export function parseMobileAppReleaseConfig(
       "release_notes",
       DEFAULT_MOBILE_APP_RELEASE.release_notes
     ),
+    force_update: obj.force_update === true,
     updated_at:
       typeof obj.updated_at === "string" ? obj.updated_at.trim() : null,
   };

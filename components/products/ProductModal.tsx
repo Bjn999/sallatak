@@ -31,15 +31,14 @@ import {
   type ProductOptionGroup,
 } from "@/lib/product-options";
 import { computeProductDiscount } from "@/lib/store-utils";
-import { createClient } from "@/lib/supabase/client";
 import {
-  extractStoragePathFromPublicUrl,
   formatFileSize,
   MAX_PRODUCT_IMAGES,
   normalizeProductImages,
   prepareProductImageFile,
   PRODUCT_IMAGES_BUCKET,
 } from "@/lib/upload";
+import { deleteMediaByUrls, uploadMediaFile } from "@/lib/media-storage";
 import { getErrorMessage } from "@/lib/utils";
 
 export const PRODUCT_NAME_MIN_LENGTH = 2;
@@ -186,16 +185,19 @@ function ProductFormBody({
   const [localError, setLocalError] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  // تتبّع الصور المرفوعة خلال هذه الجلسة لتنظيفها تلقائياً إذا ألغى التاجر الحفظ
-  const sessionUploadedPathsRef = useRef<string[]>([]);
+  // تتبّع الصور المرفوعة خلال هذه الجلسة لتنظيفها تلقائياً إذا ألغى التاجر الحفظ (R2 أو Supabase)
+  const sessionUploadedUrlsRef = useRef<string[]>([]);
 
   const handleCancelClose = () => {
     if (uploadingImages || isLoading) return;
-    const orphanPaths = [...sessionUploadedPathsRef.current];
-    sessionUploadedPathsRef.current = [];
-    if (orphanPaths.length > 0) {
-      const supabase = createClient();
-      void supabase.storage.from(PRODUCT_IMAGES_BUCKET).remove(orphanPaths);
+    const orphanUrls = [...sessionUploadedUrlsRef.current];
+    sessionUploadedUrlsRef.current = [];
+    if (orphanUrls.length > 0) {
+      void deleteMediaByUrls({
+        urls: orphanUrls,
+        bucket: PRODUCT_IMAGES_BUCKET,
+        userId,
+      });
     }
     onClose();
   };
@@ -220,7 +222,6 @@ function ProductFormBody({
     setLocalError("");
     setUploadHint("");
 
-    const supabase = createClient();
     const newlyAddedUrls: string[] = [];
     const errors: string[] = [];
     let compressedCount = 0;
@@ -232,35 +233,15 @@ function ProductFormBody({
             await prepareProductImageFile(rawFile);
           if (wasCompressed) compressedCount += 1;
 
-          const extFromName =
-            readyFile.name.split(".").pop()?.toLowerCase() || "webp";
-          const safeExt = /^[a-z0-9]{2,5}$/.test(extFromName)
-            ? extFromName
-            : "webp";
-          const randomPart = Math.random().toString(36).slice(2, 8);
-          const storagePath = `${userId}/${storeId}/${Date.now()}-${randomPart}.${safeExt}`;
+          const { publicUrl } = await uploadMediaFile({
+            file: readyFile,
+            folder: PRODUCT_IMAGES_BUCKET,
+            storeId,
+            userId,
+          });
 
-          const { error: uploadErr } = await supabase.storage
-            .from(PRODUCT_IMAGES_BUCKET)
-            .upload(storagePath, readyFile, {
-              contentType: readyFile.type || undefined,
-              upsert: false,
-            });
-
-          if (uploadErr) {
-            throw uploadErr;
-          }
-
-          const { data: pub } = supabase.storage
-            .from(PRODUCT_IMAGES_BUCKET)
-            .getPublicUrl(storagePath);
-
-          if (!pub?.publicUrl) {
-            throw new Error("تعذر الحصول على رابط الصورة المرفوعة.");
-          }
-
-          sessionUploadedPathsRef.current.push(storagePath);
-          newlyAddedUrls.push(pub.publicUrl);
+          sessionUploadedUrlsRef.current.push(publicUrl);
+          newlyAddedUrls.push(publicUrl);
         } catch (fileErr: unknown) {
           errors.push(
             `${rawFile.name}: ${getErrorMessage(fileErr, "تعذر رفع الصورة.")}`
@@ -310,16 +291,15 @@ function ProductFormBody({
     );
     setUploadHint("");
 
-    const path = extractStoragePathFromPublicUrl(
-      urlToRemove,
-      PRODUCT_IMAGES_BUCKET
-    );
-    if (path && sessionUploadedPathsRef.current.includes(path)) {
-      sessionUploadedPathsRef.current = sessionUploadedPathsRef.current.filter(
-        (p) => p !== path
+    if (urlToRemove && sessionUploadedUrlsRef.current.includes(urlToRemove)) {
+      sessionUploadedUrlsRef.current = sessionUploadedUrlsRef.current.filter(
+        (u) => u !== urlToRemove
       );
-      const supabase = createClient();
-      void supabase.storage.from(PRODUCT_IMAGES_BUCKET).remove([path]);
+      void deleteMediaByUrls({
+        urls: [urlToRemove],
+        bucket: PRODUCT_IMAGES_BUCKET,
+        userId,
+      });
     }
   };
 

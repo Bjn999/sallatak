@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   Landmark,
   MessageCircle,
   Plus,
@@ -12,12 +13,14 @@ import {
   RefreshCw,
   Send,
   Settings,
+  Smartphone,
   ToggleLeft,
   ToggleRight,
   Trash2,
   Wallet,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -40,6 +43,11 @@ import {
   type FeaturedPricingConfig,
   type UnifiedTransferConfig,
 } from "@/lib/store-utils";
+import {
+  DEFAULT_MOBILE_APP_RELEASE,
+  parseMobileAppReleaseConfig,
+  type MobileAppReleaseConfig,
+} from "@/lib/mobile-app";
 import { getErrorMessage } from "@/lib/utils";
 
 type PaymentAccountCurrency = "SAR" | "YER" | "USD" | "ANY";
@@ -77,7 +85,7 @@ type GeneralSettings = {
   deposit_instructions: string;
 };
 
-type SettingsTab = "payments" | "featured" | "general";
+type SettingsTab = "payments" | "featured" | "mobile_app" | "general";
 
 async function fetchSettingsData(): Promise<{
   accounts: PaymentAccountRow[];
@@ -85,6 +93,7 @@ async function fetchSettingsData(): Promise<{
   featuredPricing: FeaturedPricingConfig;
   unifiedTransfer: UnifiedTransferConfig;
   depositFlow: DepositFlowConfig;
+  mobileRelease: MobileAppReleaseConfig;
 }> {
   const db = createClient();
   const [
@@ -93,6 +102,7 @@ async function fetchSettingsData(): Promise<{
     { data: featuredData },
     { data: transferData },
     { data: flowData },
+    { data: mobileData },
   ] = await Promise.all([
     db
       .from("payment_accounts")
@@ -121,6 +131,11 @@ async function fetchSettingsData(): Promise<{
       .select("value")
       .eq("key", "deposit_flow")
       .maybeSingle(),
+    db
+      .from("platform_settings")
+      .select("value")
+      .eq("key", "mobile_app_release")
+      .maybeSingle(),
   ]);
 
   if (accErr) throw accErr;
@@ -144,6 +159,7 @@ async function fetchSettingsData(): Promise<{
     featuredPricing: parseFeaturedPricing(featuredData?.value),
     unifiedTransfer: parseUnifiedTransferConfig(transferData?.value),
     depositFlow: parseDepositFlowConfig(flowData?.value, general.support_whatsapp),
+    mobileRelease: parseMobileAppReleaseConfig(mobileData?.value),
   };
 }
 
@@ -420,12 +436,16 @@ export default function AdminSettingsPage() {
   const [depositFlow, setDepositFlow] = useState<DepositFlowConfig>(
     DEFAULT_DEPOSIT_FLOW
   );
+  const [mobileRelease, setMobileRelease] = useState<MobileAppReleaseConfig>(
+    DEFAULT_MOBILE_APP_RELEASE
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
   const [savingFeatured, setSavingFeatured] = useState(false);
   const [savingTransfer, setSavingTransfer] = useState(false);
   const [savingFlow, setSavingFlow] = useState(false);
+  const [savingMobileRelease, setSavingMobileRelease] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -437,7 +457,12 @@ export default function AdminSettingsPage() {
     null
   );
   const [pendingSaveAction, setPendingSaveAction] = useState<
-    null | "featured" | "general" | "deposit_flow" | "unified_transfer"
+    | null
+    | "featured"
+    | "general"
+    | "deposit_flow"
+    | "unified_transfer"
+    | "mobile_release"
   >(null);
 
   useEffect(() => {
@@ -450,6 +475,7 @@ export default function AdminSettingsPage() {
         setFeaturedPricing(res.featuredPricing);
         setUnifiedTransfer(res.unifiedTransfer);
         setDepositFlow(res.depositFlow);
+        setMobileRelease(res.mobileRelease);
       })
       .catch((err: unknown) => {
         if (active) toast.error(getErrorMessage(err, "تعذر تحميل الإعدادات."));
@@ -472,6 +498,7 @@ export default function AdminSettingsPage() {
       setFeaturedPricing(res.featuredPricing);
       setUnifiedTransfer(res.unifiedTransfer);
       setDepositFlow(res.depositFlow);
+      setMobileRelease(res.mobileRelease);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "تعذر تحديث الإعدادات."));
     } finally {
@@ -712,6 +739,76 @@ export default function AdminSettingsPage() {
     }
   }
 
+  function handleSaveMobileRelease(e: React.FormEvent) {
+    e.preventDefault();
+    const ver = mobileRelease.version.trim();
+    const url = mobileRelease.universal_url.trim();
+    if (!/^\d+\.\d+(\.\d+)?$/.test(ver)) {
+      toast.warning("يرجى إدخال رقم إصدار صحيح مثل 1.1.0 أو 1.0.1");
+      return;
+    }
+    if (!/^https?:\/\//i.test(url)) {
+      toast.warning("يرجى إدخال رابط تحميل صحيح يبدأ بـ https://");
+      return;
+    }
+    setPendingSaveAction("mobile_release");
+  }
+
+  async function executeSaveMobileRelease() {
+    setSavingMobileRelease(true);
+    try {
+      const db = createClient();
+      const nowIso = new Date().toISOString();
+      const payload: MobileAppReleaseConfig = {
+        version: mobileRelease.version.trim(),
+        universal_url: mobileRelease.universal_url.trim(),
+        arm64_url:
+          mobileRelease.arm64_url.trim() || mobileRelease.universal_url.trim(),
+        armeabi_url:
+          mobileRelease.armeabi_url.trim() ||
+          mobileRelease.universal_url.trim(),
+        release_notes:
+          mobileRelease.release_notes.trim() ||
+          DEFAULT_MOBILE_APP_RELEASE.release_notes,
+        force_update: Boolean(mobileRelease.force_update),
+        updated_at: nowIso,
+      };
+
+      const { error } = await db.from("platform_settings").upsert({
+        key: "mobile_app_release",
+        value: payload,
+        updated_at: nowIso,
+      });
+      if (error) throw error;
+
+      setMobileRelease(payload);
+      await db.rpc("log_admin_action", {
+        p_action: "update_mobile_app_release",
+        p_target_type: "platform_settings",
+        p_target_id: null,
+        p_details: {
+          version: payload.version,
+          universal_url: payload.universal_url,
+          force_update: payload.force_update,
+        },
+      });
+
+      void fetch("/api/admin/revalidate-landing", { method: "POST" }).catch(
+        () => {}
+      );
+      toast.success(
+        `تم حفظ إصدار تطبيق الأندرويد (v${payload.version}) وتحديث صفحة التحميل والتنبيهات.`
+      );
+      setPendingSaveAction(null);
+    } catch (err: unknown) {
+      toast.error(
+        getErrorMessage(err, "تعذر حفظ إعدادات إصدار تطبيق الأندرويد.")
+      );
+    } finally {
+      setSavingMobileRelease(false);
+    }
+  }
+
   function handleSaveUnifiedTransfer(e: React.FormEvent) {
     e.preventDefault();
 
@@ -805,6 +902,7 @@ export default function AdminSettingsPage() {
             [
               ["payments", "حسابات الدفع والإيداع", Landmark],
               ["featured", "توثيق وتمييز المتاجر", BadgeCheck],
+              ["mobile_app", "تطبيق الأندرويد", Smartphone],
               ["general", "الإعدادات العامة", Settings],
             ] as const
           ).map(([key, label, Icon]) => (
@@ -1466,6 +1564,122 @@ export default function AdminSettingsPage() {
           </form>
         )}
 
+        {tab === "mobile_app" && (
+          <Card className="mt-6 max-w-2xl p-6">
+            <form onSubmit={handleSaveMobileRelease} className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-600 text-white">
+                    <Smartphone size={19} />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-black text-slate-900">
+                      إصدار تطبيق الأندرويد ورابط التحميل
+                    </h2>
+                    <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                      يحدّث هذا القسم صفحة التحميل{" "}
+                      <span className="font-mono text-emerald-700" dir="ltr">
+                        /download
+                      </span>{" "}
+                      ويرسل تنبيه «يتوفر تحديث جديد» تلقائياً لكل تاجر يفتح التطبيق بإصدار أقدم.
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  href="/download"
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
+                >
+                  <ExternalLink size={13} />
+                  معاينة صفحة التحميل
+                </Link>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-3">
+                <label className="block text-xs font-bold text-slate-700">
+                  رقم الإصدار الأحدث *
+                  <input
+                    type="text"
+                    required
+                    value={mobileRelease.version}
+                    onChange={(e) =>
+                      setMobileRelease((prev) => ({
+                        ...prev,
+                        version: e.target.value,
+                      }))
+                    }
+                    placeholder="1.1.0"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-mono font-bold outline-emerald-500 focus:bg-white"
+                    dir="ltr"
+                  />
+                </label>
+
+                <label className="block text-xs font-bold text-slate-700 md:col-span-2">
+                  رابط تحميل ملف APK المباشر (Cloudflare R2) *
+                  <input
+                    type="url"
+                    required
+                    value={mobileRelease.universal_url}
+                    onChange={(e) =>
+                      setMobileRelease((prev) => ({
+                        ...prev,
+                        universal_url: e.target.value,
+                      }))
+                    }
+                    placeholder="https://dl.sallatak.xyz/sallatak-universal.apk"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
+                    dir="ltr"
+                  />
+                </label>
+              </div>
+
+              <label className="block text-xs font-bold text-slate-700">
+                ما الجديد في هذا الإصدار (يظهر في صفحة التحميل وفي نافذة التحديث داخل التطبيق)
+                <textarea
+                  rows={3}
+                  value={mobileRelease.release_notes}
+                  onChange={(e) =>
+                    setMobileRelease((prev) => ({
+                      ...prev,
+                      release_notes: e.target.value,
+                    }))
+                  }
+                  placeholder="مثال: إضافة الإعلانات والعروض، تحسين سرعة تحميل صور المنتجات، وشعار التحميل الجديد."
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-emerald-500 focus:bg-white"
+                />
+              </label>
+
+              <label className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mobileRelease.force_update}
+                  onChange={(e) =>
+                    setMobileRelease((prev) => ({
+                      ...prev,
+                      force_update: e.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 h-4 w-4 rounded accent-amber-600"
+                />
+                <span>
+                  <span className="block text-xs font-black text-slate-800">
+                    تحديث إجباري (إخفاء زر «لاحقاً» داخل التطبيق)
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-5 text-slate-500">
+                    اتركه غير مفعّل في التحديثات العادية ليتمكن التاجر من اختيار «تحميل الآن» أو «لاحقاً» (ويُذكّر عند الفتح القادم).
+                  </span>
+                </span>
+              </label>
+
+              <Button type="submit" disabled={savingMobileRelease}>
+                {savingMobileRelease
+                  ? "جارٍ الحفظ..."
+                  : "حفظ إصدار ورابط التطبيق"}
+              </Button>
+            </form>
+          </Card>
+        )}
+
         {tab === "general" && (
           <Card className="mt-6 max-w-2xl p-6">
             <h2 className="text-lg font-black text-slate-900">
@@ -1585,7 +1799,14 @@ export default function AdminSettingsPage() {
       <ConfirmationModal
         isOpen={pendingSaveAction !== null}
         onClose={() => {
-          if (savingFeatured || savingGeneral || savingFlow || savingTransfer) return;
+          if (
+            savingFeatured ||
+            savingGeneral ||
+            savingFlow ||
+            savingTransfer ||
+            savingMobileRelease
+          )
+            return;
           setPendingSaveAction(null);
         }}
         onConfirm={() => {
@@ -1593,6 +1814,7 @@ export default function AdminSettingsPage() {
           else if (pendingSaveAction === "general") void executeSaveGeneral();
           else if (pendingSaveAction === "deposit_flow") void executeSaveDepositFlow();
           else if (pendingSaveAction === "unified_transfer") void executeSaveUnifiedTransfer();
+          else if (pendingSaveAction === "mobile_release") void executeSaveMobileRelease();
         }}
         title={
           pendingSaveAction === "featured"
@@ -1601,6 +1823,8 @@ export default function AdminSettingsPage() {
             ? "تأكيد حفظ الإعدادات العامة"
             : pendingSaveAction === "deposit_flow"
             ? "تأكيد تغيير آلية طلبات الدفع"
+            : pendingSaveAction === "mobile_release"
+            ? "تأكيد تحديث إصدار تطبيق الأندرويد"
             : "تأكيد حفظ بيانات الحوالة الموحدة"
         }
         description={
@@ -1614,11 +1838,19 @@ export default function AdminSettingsPage() {
                   ? "الطلب والتواصل عبر واتساب"
                   : "الإيداع المباشر ورفع السند"
               }» لجميع المتاجر فوراً.`
+            : pendingSaveAction === "mobile_release"
+            ? `سيتم اعتماد الإصدار v${mobileRelease.version.trim()} وتحديث صفحة التحميل /download وتنبيه جميع مستخدمي التطبيق ذوي الإصدارات الأقدم.`
             : "سيتم تحديث بيانات الحوالة عبر الشبكة الموحدة الظاهرة في شاشات الدفع."
         }
         confirmText="تأكيد الحفظ"
         variant="success"
-        isLoading={savingFeatured || savingGeneral || savingFlow || savingTransfer}
+        isLoading={
+          savingFeatured ||
+          savingGeneral ||
+          savingFlow ||
+          savingTransfer ||
+          savingMobileRelease
+        }
       />
     </AdminShell>
   );

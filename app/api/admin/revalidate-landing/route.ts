@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidateTag } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 
 export async function POST() {
@@ -24,6 +24,7 @@ export async function POST() {
     }
 
     revalidateTag("landing-public-data");
+    revalidatePath("/download");
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json(
