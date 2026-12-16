@@ -74,15 +74,14 @@ function StockAdjustModalBody({
   const isExceedingDeduct = mode === "deduct" && parsedQty > product.stock;
   const isExceedingMax = mode === "add" && product.stock + parsedQty > PRODUCT_STOCK_MAX;
 
+  const maxAllowedQty =
+    mode === "add" ? PRODUCT_STOCK_MAX - product.stock : product.stock;
+
   const handleQuickAdd = (amount: number) => {
     setLocalError("");
-    if (mode === "add") {
-      const next = Math.min(PRODUCT_STOCK_MAX - product.stock, parsedQty + amount);
-      setQtyStr(String(Math.max(1, next)));
-    } else {
-      const next = Math.min(product.stock, amount);
-      setQtyStr(String(Math.max(1, next)));
-    }
+    if (maxAllowedQty <= 0) return;
+    const next = Math.min(maxAllowedQty, parsedQty + amount);
+    setQtyStr(String(Math.max(1, next)));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -253,9 +252,9 @@ function StockAdjustModalBody({
               />
               <button
                 type="button"
-                disabled={isLoading}
+                disabled={isLoading || parsedQty >= maxAllowedQty}
                 onClick={() => handleQuickAdd(1)}
-                className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
                 aria-label="زيادة 1"
               >
                 <Plus size={16} />
