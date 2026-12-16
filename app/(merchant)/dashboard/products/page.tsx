@@ -13,11 +13,17 @@ import {
   type ProductCategoryItem,
 } from "@/components/products/ProductCategoriesModal";
 import { InventoryLogsModal } from "@/components/products/InventoryLogsModal";
+import {
+  StockAdjustModal,
+  type StockAdjustPayload,
+  type StockAdjustTarget,
+} from "@/components/products/StockAdjustModal";
 import ConfirmationModal from "@/components/ui/confirmation";
 import { Toast, type ToastMessage } from "@/components/ui/toast";
 import { UpgradePlanModal } from "@/components/dashboard/UpgradePlanModal";
 import { Button } from "@/components/ui/button";
 import {
+  AlertTriangle,
   Eye,
   EyeOff,
   FolderKanban,
@@ -26,6 +32,7 @@ import {
   Images,
   Lock,
   Package,
+  PackagePlus,
   Plus,
   Search,
   Trash2,
@@ -133,6 +140,9 @@ export default function ProductsPage() {
   const [search, setSearch] = useState("");
   const [selectedCategoryFilter, setSelectedCategoryFilter] =
     useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "visible" | "hidden" | "out_of_stock" | "visible_zero"
+  >("all");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [products, setProducts] = useState<ProductRow[]>([]);
@@ -151,6 +161,14 @@ export default function ProductsPage() {
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
 
   const [selectedProduct, setSelectedProduct] = useState<ProductRow | null>(null);
+  const [stockAdjustTarget, setStockAdjustTarget] =
+    useState<StockAdjustTarget | null>(null);
+  const [stockAdjustLoading, setStockAdjustLoading] = useState(false);
+  const [stockAdjustError, setStockAdjustError] = useState("");
+  const [zeroStockActivateTarget, setZeroStockActivateTarget] =
+    useState<ProductRow | null>(null);
+  const [zeroStockNoticeDismissed, setZeroStockNoticeDismissed] =
+    useState(false);
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [togglingActiveId, setTogglingActiveId] = useState<string | null>(null);
   const [overflowNoticeDismissed, setOverflowNoticeDismissed] = useState(false);
@@ -363,11 +381,7 @@ export default function ProductsPage() {
     setIsProductModalOpen(true);
   };
 
-  const handleToggleProductActive = async (product: ProductRow) => {
-    if (store.isExpired) {
-      setIsRenewalDialogOpen(true);
-      return;
-    }
+  const executeToggleProductActive = async (product: ProductRow) => {
     const nextActive = !product.is_active;
     setTogglingActiveId(product.id);
     try {
@@ -393,6 +407,130 @@ export default function ProductsPage() {
       showToast(getErrorMessage(err, "تعذر تحديث حالة عرض المنتج."), "error");
     } finally {
       setTogglingActiveId(null);
+    }
+  };
+
+  const handleToggleProductActive = async (product: ProductRow) => {
+    if (store.isExpired) {
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+    // تنبيه ذكي عند محاولة إظهار منتج رصيده 0
+    if (!product.is_active && product.stock <= 0) {
+      setZeroStockActivateTarget(product);
+      return;
+    }
+    await executeToggleProductActive(product);
+  };
+
+  const handleOpenStockAdjust = (product: StockAdjustTarget) => {
+    if (store.isExpired) {
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+    setStockAdjustError("");
+    setStockAdjustTarget(product);
+  };
+
+  const handleConfirmStockAdjust = async (payload: StockAdjustPayload) => {
+    if (store.isExpired) {
+      setStockAdjustTarget(null);
+      setIsRenewalDialogOpen(true);
+      return;
+    }
+
+    const target = products.find((p) => p.id === payload.productId);
+    setStockAdjustLoading(true);
+    setStockAdjustError("");
+
+    try {
+      const supabase = createClient();
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
+        "adjust_product_stock",
+        {
+          p_product_id: payload.productId,
+          p_delta: payload.delta,
+          p_note: payload.note || null,
+          p_activate_if_hidden: payload.activateIfHidden,
+        }
+      );
+
+      let nextStock: number | null = null;
+      let nextActive: boolean | null = null;
+
+      if (rpcError) {
+        const rpcCode =
+          typeof rpcError === "object" && "code" in rpcError
+            ? String((rpcError as { code?: string }).code || "")
+            : "";
+        const isMissingRpc =
+          rpcCode === "42883" ||
+          rpcCode === "PGRST202" ||
+          String(rpcError.message || "").includes("adjust_product_stock");
+
+        if (!isMissingRpc) {
+          throw rpcError;
+        }
+
+        // مسار بديل آمن قبل تطبيق ملف التحديث 038 على قاعدة البيانات
+        const currentStock = target?.stock ?? 0;
+        const computedStock = currentStock + payload.delta;
+        if (computedStock < 0) {
+          throw new Error(
+            `الكمية المراد خصمها أكبر من الرصيد الحالي (${currentStock}).`
+          );
+        }
+        const shouldActivate =
+          payload.activateIfHidden && payload.delta > 0 && computedStock > 0;
+        const updateBody: { stock: number; is_active?: boolean } = {
+          stock: computedStock,
+        };
+        if (shouldActivate) updateBody.is_active = true;
+
+        const { error: fallbackError } = await supabase
+          .from("products")
+          .update(updateBody)
+          .eq("id", payload.productId)
+          .eq("store_id", store.id);
+        if (fallbackError) throw fallbackError;
+
+        nextStock = computedStock;
+        nextActive = shouldActivate ? true : target?.is_active ?? true;
+      } else if (rpcData && typeof rpcData === "object") {
+        const resultObj = rpcData as { stock?: number; is_active?: boolean };
+        nextStock =
+          typeof resultObj.stock === "number" ? resultObj.stock : null;
+        nextActive =
+          typeof resultObj.is_active === "boolean" ? resultObj.is_active : null;
+      }
+
+      setStockAdjustTarget(null);
+      await reloadProducts();
+
+      const prodName = target?.name || "المنتج";
+      if (payload.delta > 0) {
+        const activatedNow =
+          payload.activateIfHidden && !target?.is_active && nextActive !== false;
+        showToast(
+          activatedNow
+            ? `تم توريد +${payload.delta} قطعة لـ "${prodName}" وإظهاره في المتجر بنجاح.`
+            : `تم توريد +${payload.delta} قطعة لـ "${prodName}"${
+                nextStock !== null ? ` (الرصيد الآن: ${nextStock})` : ""
+              }.`,
+          "success"
+        );
+      } else {
+        showToast(
+          `تم خصم ${Math.abs(payload.delta)} قطعة من مخزون "${prodName}"${
+            nextStock !== null ? ` (الرصيد الآن: ${nextStock})` : ""
+          }.`,
+          "success"
+        );
+      }
+    } catch (err: unknown) {
+      setStockAdjustError(getErrorMessage(err, "تعذر تحديث رصيد المخزون."));
+    } finally {
+      setStockAdjustLoading(false);
     }
   };
 
@@ -453,7 +591,6 @@ export default function ProductsPage() {
               ? data.compare_at_price
               : null,
             currency: effectiveCurrency,
-            stock: data.stock,
             category_id: data.category_id || null,
             options: data.options,
             description: data.description.trim() || null,
@@ -484,28 +621,54 @@ export default function ProductsPage() {
         await reloadProducts();
         showToast("تم حفظ تعديلات المنتج بنجاح.", "success");
       } else {
-        const { error } = await supabase.from("products").insert([
-          {
-            store_id: store.id,
-            name: cleanName,
-            price: data.price,
-            compare_at_price: store.allowsDiscounts
-              ? data.compare_at_price
-              : null,
-            currency: effectiveCurrency,
-            stock: data.stock,
-            category_id: data.category_id || null,
-            options: data.options,
-            description: data.description.trim() || null,
-            image_url: primaryImageUrl,
-            images: cleanImages,
-          },
-        ]);
+        const { data: createdRow, error } = await supabase
+          .from("products")
+          .insert([
+            {
+              store_id: store.id,
+              name: cleanName,
+              price: data.price,
+              compare_at_price: store.allowsDiscounts
+                ? data.compare_at_price
+                : null,
+              currency: effectiveCurrency,
+              stock: 0,
+              is_active: false,
+              category_id: data.category_id || null,
+              options: data.options,
+              description: data.description.trim() || null,
+              image_url: primaryImageUrl,
+              images: cleanImages,
+            },
+          ])
+          .select("id, product_code, name, stock, is_active, image_url")
+          .single();
 
         if (error) throw error;
         setIsProductModalOpen(false);
         await reloadProducts();
-        showToast("تمت إضافة المنتج بنجاح.", "success");
+
+        const createdTarget: StockAdjustTarget | null = createdRow
+          ? {
+              id: String(createdRow.id),
+              product_code: String(createdRow.product_code || "—"),
+              name: String(createdRow.name || cleanName),
+              stock: Number(createdRow.stock ?? 0),
+              is_active: createdRow.is_active !== false,
+              image_url: createdRow.image_url || primaryImageUrl || "",
+            }
+          : null;
+
+        showToast(
+          `تمت إضافة "${cleanName}" (الكمية 0 · مخفي عن المتجر). ورّد الكمية لإظهاره للعملاء.`,
+          "success",
+          createdTarget
+            ? {
+                label: "توريد المخزون الآن ←",
+                onClick: () => handleOpenStockAdjust(createdTarget),
+              }
+            : undefined
+        );
       }
     } catch (e: unknown) {
       const pgCode =
@@ -586,9 +749,58 @@ export default function ProductsPage() {
       ? selectedCategoryFilter
       : "all";
 
+  const visibleOutOfStockProducts = useMemo(
+    () =>
+      products.filter(
+        (p) =>
+          p.is_active &&
+          p.stock <= 0 &&
+          !lockedProductIds.has(p.id) &&
+          !freeOverflowProductIds.has(p.id)
+      ),
+    [products, lockedProductIds, freeOverflowProductIds]
+  );
+
+  const statusCounts = useMemo(() => {
+    let visible = 0;
+    let hidden = 0;
+    let outOfStock = 0;
+    for (const p of products) {
+      if (p.is_active) visible += 1;
+      else hidden += 1;
+      if (p.stock <= 0) outOfStock += 1;
+    }
+    return {
+      visible,
+      hidden,
+      outOfStock,
+      visibleZero: visibleOutOfStockProducts.length,
+    };
+  }, [products, visibleOutOfStockProducts.length]);
+
+  const effectiveStatusFilter =
+    statusFilter === "visible_zero" && statusCounts.visibleZero === 0
+      ? "all"
+      : statusFilter;
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
+      if (effectiveStatusFilter === "visible" && !p.is_active) return false;
+      if (effectiveStatusFilter === "hidden" && p.is_active) return false;
+      if (effectiveStatusFilter === "out_of_stock" && p.stock > 0) return false;
+      if (
+        effectiveStatusFilter === "visible_zero" &&
+        !(
+          p.is_active &&
+          p.stock <= 0 &&
+          !lockedProductIds.has(p.id) &&
+          !freeOverflowProductIds.has(p.id)
+        )
+      ) {
+        return false;
+      }
+
       if (effectiveCategoryFilter === "uncategorized") {
         if (p.category_id && categoryNameMap[p.category_id]) return false;
       } else if (effectiveCategoryFilter !== "all") {
@@ -602,7 +814,15 @@ export default function ProductsPage() {
         p.description.toLowerCase().includes(q)
       );
     });
-  }, [products, search, effectiveCategoryFilter, categoryNameMap]);
+  }, [
+    products,
+    search,
+    effectiveCategoryFilter,
+    effectiveStatusFilter,
+    categoryNameMap,
+    lockedProductIds,
+    freeOverflowProductIds,
+  ]);
 
   return (
     <AppShell active="/dashboard/products">
@@ -715,20 +935,107 @@ export default function ProductsPage() {
           </div>
         )}
 
+        {/* تنبيه خفيف عند وجود منتجات ظاهرة للعملاء برصيد 0 */}
+        {visibleOutOfStockProducts.length > 0 && !zeroStockNoticeDismissed && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/75 px-4 py-3 text-xs font-bold text-amber-900">
+            <div className="flex items-center gap-2.5 leading-5">
+              <AlertTriangle size={16} className="shrink-0 text-amber-600" />
+              <span>
+                يوجد{" "}
+                <b>
+                  {visibleOutOfStockProducts.length}{" "}
+                  {visibleOutOfStockProducts.length === 1
+                    ? "منتج ظاهر للعملاء"
+                    : "منتجات ظاهرة للعملاء"}
+                </b>{" "}
+                برصيد 0 حالياً (تظهر في المتجر كـ «منتهي الكمية»). يمكنك توريد مخزونها أو إخفاؤها مؤقتاً.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setStatusFilter("visible_zero")}
+                className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-black text-white hover:bg-amber-700 transition cursor-pointer"
+              >
+                عرضها ({visibleOutOfStockProducts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setZeroStockNoticeDismissed(true)}
+                className="rounded-lg px-2 py-1 text-amber-700/75 hover:bg-amber-100 hover:text-amber-900 cursor-pointer"
+              >
+                إخفاء
+              </button>
+            </div>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-700">
             {errorMsg}
           </div>
         )}
 
-        <div className="mt-6 flex max-w-md items-center gap-2 rounded-xl border border-slate-200 bg-white px-3">
-          <Search size={18} className="text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="ابحث باسم المنتج أو رقمه (مثل P-1001)..."
-            className="h-11 w-full text-sm outline-none"
-          />
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex w-full max-w-md items-center gap-2 rounded-xl border border-slate-200 bg-white px-3">
+            <Search size={18} className="text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="ابحث باسم المنتج أو رقمه (مثل P-1001)..."
+              className="h-11 w-full text-sm outline-none"
+            />
+          </div>
+
+          {/* فلاتر سريعة لحالة العرض والمخزون */}
+          {products.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: "all" as const, label: `الكل (${products.length})` },
+                {
+                  key: "visible" as const,
+                  label: `معروض (${statusCounts.visible})`,
+                },
+                {
+                  key: "hidden" as const,
+                  label: `مخفي (${statusCounts.hidden})`,
+                },
+                {
+                  key: "out_of_stock" as const,
+                  label: `نفذ المخزون (${statusCounts.outOfStock})`,
+                },
+                ...(statusCounts.visibleZero > 0
+                  ? [
+                      {
+                        key: "visible_zero" as const,
+                        label: `ظاهر برصيد 0 (${statusCounts.visibleZero})`,
+                      },
+                    ]
+                  : []),
+              ].map((tab) => {
+                const active = effectiveStatusFilter === tab.key;
+                const isWarnTab = tab.key === "visible_zero";
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.key)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                      active
+                        ? isWarnTab
+                          ? "border-amber-600 bg-amber-600 text-white"
+                          : "border-slate-900 bg-slate-900 text-white"
+                        : isWarnTab
+                        ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* شريط فلترة سريع بالأقسام داخل لوحة المخزون */}
@@ -932,7 +1239,7 @@ export default function ProductsPage() {
                     </p>
                   )}
 
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                     <span className="text-xs text-slate-500">
                       المخزون:{" "}
                       <b
@@ -948,7 +1255,28 @@ export default function ProductsPage() {
                       </b>
                     </span>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!store.isExpired && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenStockAdjust({
+                              id: p.id,
+                              product_code: p.product_code,
+                              name: p.name,
+                              stock: p.stock,
+                              is_active: p.is_active,
+                              image_url: p.image_url,
+                            })
+                          }
+                          title="توريد أو تسوية كمية المخزون"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-black text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
+                        >
+                          <PackagePlus size={13} />
+                          توريد
+                        </button>
+                      )}
+
                       {!store.isExpired && (
                         <button
                           type="button"
@@ -962,7 +1290,7 @@ export default function ProductsPage() {
                           className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold transition cursor-pointer disabled:opacity-60 ${
                             p.is_active
                               ? "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                              : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                           }`}
                         >
                           {p.is_active ? <EyeOff size={12} /> : <Eye size={12} />}
@@ -1031,6 +1359,22 @@ export default function ProductsPage() {
           planCode={store.planCode}
           onQuickCreateCategory={handleQuickCreateCategory}
           onRequestUpgrade={() => setIsUpgradeModalOpen(true)}
+          onOpenStockAdjust={
+            selectedProduct && !isReadOnlyModal
+              ? () => {
+                  const target = selectedProduct;
+                  setIsProductModalOpen(false);
+                  handleOpenStockAdjust({
+                    id: target.id,
+                    product_code: target.product_code,
+                    name: target.name,
+                    stock: target.stock,
+                    is_active: target.is_active,
+                    image_url: target.image_url,
+                  });
+                }
+              : undefined
+          }
           isLoading={saving}
           readOnly={isReadOnlyModal}
           currencySymbol={getCurrencySymbol(store.currency)}
@@ -1063,6 +1407,82 @@ export default function ProductsPage() {
           storeId={store.id}
           storeTimezone={store.timezone}
         />
+
+        <StockAdjustModal
+          product={stockAdjustTarget}
+          isLoading={stockAdjustLoading}
+          error={stockAdjustError}
+          onClose={() => {
+            setStockAdjustTarget(null);
+            setStockAdjustError("");
+          }}
+          onConfirm={handleConfirmStockAdjust}
+        />
+
+        {/* تنبيه ذكي عند محاولة إظهار منتج رصيده 0 */}
+        {zeroStockActivateTarget && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+            onClick={() => setZeroStockActivateTarget(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              dir="rtl"
+              className="w-full max-w-md rounded-2xl bg-white p-6 text-right shadow-2xl"
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+                <AlertTriangle size={24} />
+              </div>
+              <h3 className="mt-4 text-base font-black text-slate-900">
+                رصيد المنتج «{zeroStockActivateTarget.name}» يساوي 0
+              </h3>
+              <p className="mt-2 text-xs leading-6 text-slate-600">
+                إذا أظهرت هذا المنتج الآن فسيظهر للعملاء كـ <b>«منتهي الكمية»</b> ولن يتمكنوا من طلبه. يُفضّل توريد كمية له أولاً ليظهر متوفراً وجاهزاً للطلب.
+              </p>
+              <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setZeroStockActivateTarget(null)}
+                >
+                  إلغاء
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const target = zeroStockActivateTarget;
+                    setZeroStockActivateTarget(null);
+                    void executeToggleProductActive(target);
+                  }}
+                >
+                  إظهاره كما هو (غير متوفر)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const target = zeroStockActivateTarget;
+                    setZeroStockActivateTarget(null);
+                    handleOpenStockAdjust({
+                      id: target.id,
+                      product_code: target.product_code,
+                      name: target.name,
+                      stock: target.stock,
+                      is_active: target.is_active,
+                      image_url: target.image_url,
+                    });
+                  }}
+                >
+                  <PackagePlus size={14} />
+                  توريد مخزون أولاً
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <ConfirmationModal
           isOpen={isDeleteModalOpen}

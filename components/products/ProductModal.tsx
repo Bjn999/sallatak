@@ -11,6 +11,7 @@ import {
   Loader2,
   Lock,
   Package,
+  PackagePlus,
   Percent,
   Plus,
   Star,
@@ -80,12 +81,6 @@ function sanitizePriceInput(raw: string): string {
   return out;
 }
 
-function sanitizeStockInput(raw: string): string {
-  const digits = normalizeArabicDigits(raw).replace(/[^0-9]/g, "").slice(0, 6);
-  if (!digits) return "";
-  return digits.replace(/^0+(?=\d)/, "");
-}
-
 export interface ProductFormData {
   id: string;
   product_code?: string;
@@ -117,6 +112,7 @@ interface ProductFormModalProps {
   planCode?: string;
   onQuickCreateCategory?: (name: string) => Promise<ProductCategoryItem | null>;
   onRequestUpgrade?: () => void;
+  onOpenStockAdjust?: () => void;
   isLoading?: boolean;
   readOnly?: boolean;
   currencySymbol?: string;
@@ -139,6 +135,7 @@ function ProductFormBody({
   planCode = "free",
   onQuickCreateCategory,
   onRequestUpgrade,
+  onOpenStockAdjust,
   isLoading = false,
   readOnly = false,
   currencySymbol = "ر.ي",
@@ -158,9 +155,6 @@ function ProductFormBody({
   );
   const [currency, setCurrency] = useState<ProductCurrencyCode>(
     () => initialData?.currency || defaultCurrency
-  );
-  const [stockStr, setStockStr] = useState(() =>
-    initialData ? String(initialData.stock ?? "") : "1"
   );
   const [categoryId, setCategoryId] = useState<string>(
     () => initialData?.category_id || ""
@@ -385,17 +379,6 @@ function ProductFormBody({
       parsedCompareAt = Math.round(numCompare * 100) / 100;
     }
 
-    const parsedStock =
-      stockStr.trim() === "" ? NaN : Number.parseInt(stockStr, 10);
-    if (
-      !Number.isInteger(parsedStock) ||
-      parsedStock < 0 ||
-      parsedStock > PRODUCT_STOCK_MAX
-    ) {
-      setLocalError("الكمية يجب أن تكون عدداً صحيحاً بين 0 و 999,999.");
-      return;
-    }
-
     const cleanImages = normalizeProductImages(images);
 
     // التحقق من صحة مجموعات الخيارات إن وُجدت
@@ -433,7 +416,7 @@ function ProductFormBody({
       price: Math.round(parsedPrice * 100) / 100,
       compare_at_price: parsedCompareAt,
       currency: allowCurrencySelect ? currency : defaultCurrency,
-      stock: parsedStock,
+      stock: initialData ? initialData.stock : 0,
       category_id: categoryId || null,
       options: sanitizedOptions,
       description: cleanDescription,
@@ -734,21 +717,38 @@ function ProductFormBody({
 
                   <div>
                     <label className="mb-1.5 block text-xs font-black text-slate-700">
-                      الكمية (المخزون) <span className="text-rose-500">*</span>
+                      المخزون الحالي
                     </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      dir="ltr"
-                      required
-                      disabled={readOnly}
-                      value={stockStr}
-                      onChange={(e) =>
-                        setStockStr(sanitizeStockInput(e.target.value))
-                      }
-                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-left font-mono text-sm font-bold text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 disabled:bg-slate-50 disabled:text-slate-500 transition"
-                      placeholder="10"
-                    />
+                    {initialData ? (
+                      <div className="flex h-11 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3">
+                        <span className="text-xs font-black text-slate-800">
+                          {initialData.stock} قطعة
+                        </span>
+                        {!readOnly && onOpenStockAdjust ? (
+                          <button
+                            type="button"
+                            onClick={onOpenStockAdjust}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-black text-white hover:bg-emerald-700 transition cursor-pointer"
+                          >
+                            <PackagePlus size={12} />
+                            توريد / تسوية
+                          </button>
+                        ) : (
+                          <span className="text-[10px] font-bold text-slate-400">
+                            للقراءة فقط
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex h-11 items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/80 px-3">
+                        <span className="text-xs font-black text-slate-700">
+                          0 قطعة (مخفي افتراضياً)
+                        </span>
+                        <span className="rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                          تُورَّد بعد الحفظ
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
