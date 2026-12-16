@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ConfirmationModal from "@/components/ui/confirmation";
 import { PRODUCT_STOCK_MAX } from "@/components/products/ProductModal";
 
 export interface StockAdjustTarget {
@@ -63,6 +64,7 @@ function StockAdjustModalBody({
   const [activateIfHidden, setActivateIfHidden] = useState<boolean>(
     !product.is_active
   );
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [localError, setLocalError] = useState<string>("");
 
   const parsedQty = qtyStr ? Number.parseInt(qtyStr, 10) : 0;
@@ -107,6 +109,11 @@ function StockAdjustModalBody({
       return;
     }
 
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmExecute = async () => {
+    setConfirmOpen(false);
     await onConfirm({
       productId: product.id,
       delta,
@@ -427,6 +434,24 @@ function StockAdjustModalBody({
           </div>
         </form>
       </div>
+      <ConfirmationModal
+        isOpen={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={() => void handleConfirmExecute()}
+        isLoading={isLoading}
+        variant={mode === "deduct" ? "danger" : "success"}
+        title={mode === "add" ? "تأكيد توريد المخزون" : "تأكيد خصم المخزون"}
+        description={
+          mode === "add"
+            ? `سيتم إضافة +${parsedQty} قطعة إلى مخزون «${product.name}» ليصبح الرصيد الجديد ${nextStock} قطعة${
+                !product.is_active && activateIfHidden
+                  ? " وإظهار المنتج في المتجر تلقائياً"
+                  : ""
+              }. هل تريد المتابعة؟`
+            : `سيتم خصم -${parsedQty} قطعة من مخزون «${product.name}» ليصبح الرصيد الجديد ${Math.max(0, nextStock)} قطعة. هل تريد المتابعة؟`
+        }
+        confirmText={mode === "add" ? "نعم، تأكيد التوريد" : "نعم، تأكيد الخصم"}
+      />
     </div>
   );
 }

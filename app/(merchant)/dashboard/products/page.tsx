@@ -141,7 +141,7 @@ export default function ProductsPage() {
   const [selectedCategoryFilter, setSelectedCategoryFilter] =
     useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "visible" | "hidden" | "out_of_stock" | "visible_zero"
+    "all" | "out_of_stock" | "visible_zero"
   >("all");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -761,33 +761,19 @@ export default function ProductsPage() {
     [products, lockedProductIds, freeOverflowProductIds]
   );
 
-  const statusCounts = useMemo(() => {
-    let visible = 0;
-    let hidden = 0;
-    let outOfStock = 0;
-    for (const p of products) {
-      if (p.is_active) visible += 1;
-      else hidden += 1;
-      if (p.stock <= 0) outOfStock += 1;
-    }
-    return {
-      visible,
-      hidden,
-      outOfStock,
-      visibleZero: visibleOutOfStockProducts.length,
-    };
-  }, [products, visibleOutOfStockProducts.length]);
+  const outOfStockCount = useMemo(
+    () => products.filter((p) => p.stock <= 0).length,
+    [products]
+  );
 
   const effectiveStatusFilter =
-    statusFilter === "visible_zero" && statusCounts.visibleZero === 0
+    statusFilter === "visible_zero" && visibleOutOfStockProducts.length === 0
       ? "all"
       : statusFilter;
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (effectiveStatusFilter === "visible" && !p.is_active) return false;
-      if (effectiveStatusFilter === "hidden" && p.is_active) return false;
       if (effectiveStatusFilter === "out_of_stock" && p.stock > 0) return false;
       if (
         effectiveStatusFilter === "visible_zero" &&
@@ -976,7 +962,7 @@ export default function ProductsPage() {
           </div>
         )}
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="mt-6 flex flex-wrap items-center gap-2.5">
           <div className="flex w-full max-w-md items-center gap-2 rounded-xl border border-slate-200 bg-white px-3">
             <Search size={18} className="text-slate-400" />
             <input
@@ -987,56 +973,42 @@ export default function ProductsPage() {
             />
           </div>
 
-          {/* فلاتر سريعة لحالة العرض والمخزون */}
           {products.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { key: "all" as const, label: `الكل (${products.length})` },
-                {
-                  key: "visible" as const,
-                  label: `معروض (${statusCounts.visible})`,
-                },
-                {
-                  key: "hidden" as const,
-                  label: `مخفي (${statusCounts.hidden})`,
-                },
-                {
-                  key: "out_of_stock" as const,
-                  label: `نفذ المخزون (${statusCounts.outOfStock})`,
-                },
-                ...(statusCounts.visibleZero > 0
-                  ? [
-                      {
-                        key: "visible_zero" as const,
-                        label: `ظاهر برصيد 0 (${statusCounts.visibleZero})`,
-                      },
-                    ]
-                  : []),
-              ].map((tab) => {
-                const active = effectiveStatusFilter === tab.key;
-                const isWarnTab = tab.key === "visible_zero";
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setStatusFilter(tab.key)}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                      active
-                        ? isWarnTab
-                          ? "border-amber-600 bg-amber-600 text-white"
-                          : "border-slate-900 bg-slate-900 text-white"
-                        : isWarnTab
-                        ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setStatusFilter((prev) =>
+                  prev === "out_of_stock" ? "all" : "out_of_stock"
+                )
+              }
+              className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-black transition cursor-pointer ${
+                effectiveStatusFilter === "out_of_stock"
+                  ? "border-rose-600 bg-rose-600 text-white shadow-xs"
+                  : outOfStockCount > 0
+                  ? "border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <AlertTriangle size={14} />
+              <span>نفذ المخزون ({outOfStockCount})</span>
+            </button>
           )}
         </div>
+
+        {effectiveStatusFilter === "visible_zero" && (
+          <div className="mt-3 inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900">
+            <span>
+              تصفية نشطة: منتجات ظاهرة للعملاء برصيد 0 ({visibleOutOfStockProducts.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className="rounded-lg bg-amber-600 px-2 py-0.5 text-[11px] font-black text-white hover:bg-amber-700 cursor-pointer"
+            >
+              عرض الكل ×
+            </button>
+          </div>
+        )}
 
         {/* شريط فلترة سريع بالأقسام داخل لوحة المخزون */}
         {categories.length > 0 && (
