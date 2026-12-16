@@ -858,7 +858,7 @@ export default function ProductsPage() {
               onClick={() => setIsLogsModalOpen(true)}
             >
               <History size={16} />
-              سجل المخزون (صادر / وارد)
+              سجل المخزون
             </Button>
 
             <Button
@@ -1458,7 +1458,7 @@ export default function ProductsPage() {
                     void executeToggleProductActive(target);
                   }}
                 >
-                  إظهاره كما هو (غير متوفر)
+                  إظهاره كما هو
                 </Button>
                 <Button
                   type="button"
@@ -1477,7 +1477,7 @@ export default function ProductsPage() {
                   }}
                 >
                   <PackagePlus size={14} />
-                  توريد مخزون أولاً
+                  توريد أولاً
                 </Button>
               </div>
             </div>

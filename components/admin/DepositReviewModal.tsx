@@ -275,7 +275,7 @@ function DepositReviewModalBody({
                     className="mt-5 inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-black text-white shadow-sm hover:bg-emerald-700 transition"
                   >
                     <MessageCircle size={16} />
-                    مراسلة التاجر عبر واتساب الآن
+                    مراسلة التاجر عبر واتساب
                   </a>
                 ) : (
                   <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">

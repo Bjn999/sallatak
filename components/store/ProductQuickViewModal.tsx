@@ -636,7 +636,7 @@ function ProductQuickViewBody({
                   className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 py-2.5 text-xs font-black text-emerald-800 hover:bg-emerald-100 transition"
                 >
                   <MessageCircle size={16} />
-                  استفسر عن هذا المنتج عبر واتساب
+                  استفسار عبر واتساب
                 </a>
               )}
             </div>

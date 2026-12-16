@@ -234,10 +234,7 @@ function CheckoutModalBody({
                   className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-emerald-700"
                 >
                   <MessageCircle size={16} />
-                  <span>
-                    تواصل مع المتجر عبر واتساب لإضافة الأصناف
-                    {existingCode ? ` للطلب ${existingCode}` : ""}
-                  </span>
+                  <span>تواصل عبر واتساب</span>
                 </a>
               )}
             </div>

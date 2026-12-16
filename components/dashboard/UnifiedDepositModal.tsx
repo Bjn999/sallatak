@@ -930,7 +930,7 @@ function UnifiedDepositModalBody({
                     className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-black text-white shadow-sm hover:bg-emerald-700 transition"
                   >
                     <MessageCircle size={18} />
-                    تواصل عبر واتساب لإتمام الدفع الآن
+                    إتمام الدفع عبر واتساب
                   </a>
                 )}
 
@@ -1208,9 +1208,7 @@ function UnifiedDepositModalBody({
                       disabled={redeemingInstant}
                       onClick={clearAppliedCode}
                     >
-                      {isWhatsAppMode
-                        ? "إزالة الكود والعودة للطلب"
-                        : "إزالة الكود والعودة للتحويل البنكي"}
+                      إزالة الكود
                     </Button>
                   </div>
                 </div>

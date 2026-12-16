@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import {
 } from "@/components/orders/OrderDetailsModal";
 import { OrderReceiptModal } from "@/components/store/OrderReceiptModal";
 import type { OrderReceiptData } from "@/lib/invoice-generator";
-import { ClipboardList, Eye, Receipt } from "lucide-react";
+import { ClipboardList, Eye, Receipt, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   ORDERS_UPDATED_EVENT,
@@ -135,6 +135,60 @@ async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
   return { rows, catalog, error: "" };
 }
 
+function normalizeSearchText(raw: string): string {
+  return raw
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .trim()
+    .toLowerCase();
+}
+
+function matchesOrderSearch(order: OrderRecord, rawQuery: string): boolean {
+  const q = normalizeSearchText(rawQuery);
+  if (!q) return true;
+
+  // دعم البحث برقم الطلب مع أو بدون # (وحتى عند لصق رسالة واتساب تحتوي على #XXXXXX)
+  const strippedCodeQuery = q.replace(/^#/, "").replace(/\s+/g, "");
+  const cleanOrderCode = order.code.replace(/^#/, "").toLowerCase();
+  if (
+    order.code.toLowerCase().includes(q) ||
+    (strippedCodeQuery.length >= 2 && cleanOrderCode.includes(strippedCodeQuery))
+  ) {
+    return true;
+  }
+
+  // استخراج كود الطلب تلقائياً إذا لصق التاجر رسالة كاملة من العميل (مثل: "استفسار عن الطلب #A1B2C3")
+  const extractedCodeMatch = q.match(/#([a-f0-9]{4,8})\b/i);
+  if (
+    extractedCodeMatch &&
+    cleanOrderCode.includes(extractedCodeMatch[1].toLowerCase())
+  ) {
+    return true;
+  }
+
+  // البحث باسم العميل أو عنوانه
+  if (
+    order.customerName.toLowerCase().includes(q) ||
+    order.customerAddress.toLowerCase().includes(q)
+  ) {
+    return true;
+  }
+
+  // البحث برقم الجوال (حتى بدون مفتاح الدولة أو مع مسافات/شرطات)
+  const qDigits = q.replace(/\D/g, "");
+  if (qDigits.length >= 3) {
+    const phoneDigits = order.customerPhone.replace(/\D/g, "");
+    if (phoneDigits.includes(qDigits)) return true;
+  }
+
+  // البحث باسم أو كود منتج داخل الطلب
+  return order.items.some(
+    (item) =>
+      item.name.toLowerCase().includes(q) ||
+      Boolean(item.product_code && item.product_code.toLowerCase().includes(q))
+  );
+}
+
 export default function OrdersPage() {
   const { store, refreshNewOrdersCount } = useMerchantStore();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -142,6 +196,7 @@ export default function OrdersPage() {
     []
   );
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
@@ -323,10 +378,32 @@ export default function OrdersPage() {
     }
   };
 
-  const filteredOrders =
-    filterStatus === "all"
-      ? orders
-      : orders.filter((o) => o.status === filterStatus);
+  const statusCounts = useMemo(() => {
+    const counts = { all: orders.length, new: 0, processing: 0, completed: 0, cancelled: 0 };
+    for (const o of orders) {
+      counts[o.status] += 1;
+    }
+    return counts;
+  }, [orders]);
+
+  const searchMatchedAllStatuses = useMemo(
+    () => orders.filter((o) => matchesOrderSearch(o, searchQuery)),
+    [orders, searchQuery]
+  );
+
+  const filteredOrders = useMemo(
+    () =>
+      filterStatus === "all"
+        ? searchMatchedAllStatuses
+        : searchMatchedAllStatuses.filter((o) => o.status === filterStatus),
+    [searchMatchedAllStatuses, filterStatus]
+  );
+
+  const hasSearch = searchQuery.trim().length > 0;
+  const hiddenByStatusCount =
+    hasSearch && filterStatus !== "all"
+      ? searchMatchedAllStatuses.length - filteredOrders.length
+      : 0;
 
   const selectedOrder =
     orders.find((o) => o.id === selectedOrderId) || null;
@@ -340,7 +417,7 @@ export default function OrdersPage() {
           <div>
             <h1 className="text-3xl font-black">الطلبات</h1>
             <p className="mt-2 text-sm text-slate-500">
-              اضغط على «عرض التفاصيل» لمعاينة محتوى الطلب، تعديله، تجهيزه، أو تسجيل مرتجع.
+              ابحث برقم الطلب أو العميل، واضغط على «عرض التفاصيل» لمعاينة الطلب أو تعديله أو تصدير فاتورته.
             </p>
           </div>
           <span className="text-xs font-bold text-slate-400">
@@ -348,28 +425,72 @@ export default function OrdersPage() {
           </span>
         </div>
 
-        {/* فلاتر الحالة */}
-        <div className="mt-6 flex flex-wrap gap-2">
-          {[
-            ["all", "الكل"],
-            ["new", "جديد"],
-            ["processing", "قيد التجهيز"],
-            ["completed", "مكتمل"],
-            ["cancelled", "ملغي"],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilterStatus(key)}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-                filterStatus === key
-                  ? "bg-emerald-600 text-white"
-                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        {/* شريط البحث الذكي + فلاتر الحالة */}
+        <div className="mt-6 space-y-3">
+          <div className="flex max-w-xl items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition">
+            <Search size={18} className="shrink-0 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && filteredOrders.length === 1) {
+                  clearOrderError(filteredOrders[0].id);
+                  setSelectedOrderId(filteredOrders[0].id);
+                }
+              }}
+              placeholder="ابحث برقم الطلب (مثل #A1B2C3 أو A1B2C3)، اسم العميل، الجوال، أو منتج..."
+              className="h-11 w-full text-sm outline-none"
+            />
+            {hasSearch && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                aria-label="مسح البحث"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["all", `الكل (${statusCounts.all})`],
+              ["new", `جديد (${statusCounts.new})`],
+              ["processing", `قيد التجهيز (${statusCounts.processing})`],
+              ["completed", `مكتمل (${statusCounts.completed})`],
+              ["cancelled", `ملغي (${statusCounts.cancelled})`],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilterStatus(key)}
+                className={`rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+                  filterStatus === key
+                    ? "bg-emerald-600 text-white"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {hiddenByStatusCount > 0 && filteredOrders.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2 text-xs font-bold text-blue-800">
+              <span>
+                يوجد أيضاً {hiddenByStatusCount} طلب مطابق في حالات أخرى.
+              </span>
+              <button
+                type="button"
+                onClick={() => setFilterStatus("all")}
+                className="underline hover:text-blue-950 cursor-pointer"
+              >
+                عرض جميع الحالات
+              </button>
+            </div>
+          )}
         </div>
 
         {errorMsg && (
@@ -387,9 +508,34 @@ export default function OrdersPage() {
         ) : filteredOrders.length === 0 ? (
           <Card className="mt-6 p-12 text-center text-slate-400">
             <ClipboardList size={40} className="mx-auto text-slate-200" />
-            <p className="mt-3 text-sm font-bold">
-              لا توجد طلبات في هذا التصنيف.
+            <p className="mt-3 text-sm font-bold text-slate-600">
+              {hasSearch
+                ? hiddenByStatusCount > 0
+                  ? `لا توجد طلبات مطابقة في هذا التصنيف، لكن يوجد ${hiddenByStatusCount} طلب مطابق في حالات أخرى.`
+                  : "لا توجد طلبات مطابقة لبحثك."
+                : "لا توجد طلبات في هذا التصنيف."}
             </p>
+            {hasSearch && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {hiddenByStatusCount > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setFilterStatus("all")}
+                  >
+                    البحث في جميع الحالات ({searchMatchedAllStatuses.length})
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSearchQuery("")}
+                >
+                  مسح البحث
+                </Button>
+              </div>
+            )}
           </Card>
         ) : (
           <Card className="mt-6 overflow-hidden">

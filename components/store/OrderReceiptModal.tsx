@@ -373,7 +373,7 @@ export function OrderReceiptModal({
                 ) : (
                   <Share2 size={13} />
                 )}
-                مشاركة PDF للعميل
+                مشاركة PDF
               </button>
 
               {merchantWhatsappCustomerUrl && (
@@ -409,7 +409,7 @@ export function OrderReceiptModal({
                   className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-bold text-neutral-600 hover:bg-neutral-100 hover:text-black transition"
                 >
                   <MessageCircle size={13} />
-                  <span>تواصل مع المتجر عبر واتساب (اختياري)</span>
+                  <span>تواصل عبر واتساب</span>
                 </a>
               )}
             </div>

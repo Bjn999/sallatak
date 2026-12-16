@@ -1974,7 +1974,7 @@ function SettingsContent() {
                   <Button variant="outline" className="w-full" asChild>
                     <Link href={`/store/${store.slug}`} target="_blank">
                       <ExternalLink size={15} />
-                      فتح صفحة المتجر للمعاينة الكاملة
+                      معاينة المتجر
                     </Link>
                   </Button>
                 </div>
@@ -2399,7 +2399,7 @@ function SettingsContent() {
                       >
                         <BadgeCheck size={17} />
                         <span>
-                          متابعة للدفع والتوثيق ({selectedFeaturedPrice} ر.س)
+                          متابعة للدفع ({selectedFeaturedPrice} ر.س)
                         </span>
                         <ArrowLeft size={16} />
                       </Button>
@@ -2483,7 +2483,7 @@ function SettingsContent() {
                     >
                       <PackagePlus size={17} />
                       <span>
-                        متابعة للدفع وإضافة +{bundles * store.extraSlotSize} منتج (
+                        إضافة +{bundles * store.extraSlotSize} منتج (
                         {bundles * store.extraSlotPriceSar} ر.س)
                       </span>
                       <ArrowLeft size={16} />

@@ -910,7 +910,7 @@ function OrderDetailsModalBody({
                   onClick={handleOpenInvoicePreview}
                 >
                   <Receipt size={14} />
-                  معاينة وإرسال الفاتورة
+                  معاينة الفاتورة
                 </Button>
                 <Button
                   type="button"
@@ -1512,7 +1512,7 @@ function OrderDetailsModalBody({
                         className="w-full bg-blue-600 hover:bg-blue-700"
                       >
                         <Save size={16} />
-                        {isBusy ? "جارٍ الحفظ..." : "حفظ تعديلات الطلب"}
+                        {isBusy ? "جارٍ الحفظ..." : "حفظ التعديلات"}
                       </Button>
                       <Button
                         variant="outline"
@@ -1575,9 +1575,7 @@ function OrderDetailsModalBody({
                           className="w-full"
                         >
                           <PackageCheck size={16} />
-                          {isBusy
-                            ? "جارٍ التجهيز..."
-                            : "تجهيز الطلب (خصم المخزون)"}
+                          {isBusy ? "جارٍ التجهيز..." : "بدء التجهيز"}
                         </Button>
                       )}
 
@@ -1599,7 +1597,7 @@ function OrderDetailsModalBody({
                           className="w-full bg-emerald-700 hover:bg-emerald-800"
                         >
                           <CheckCircle2 size={16} />
-                          {isBusy ? "جارٍ الإكمال..." : "إكمال وإغلاق الطلب"}
+                          {isBusy ? "جارٍ الإكمال..." : "إكمال الطلب"}
                         </Button>
                       )}
 
@@ -1616,7 +1614,7 @@ function OrderDetailsModalBody({
                             className="w-full"
                           >
                             <Receipt size={15} />
-                            معاينة وتصدير الفاتورة النهائية
+                            معاينة الفاتورة
                           </Button>
                           <div className="grid grid-cols-2 gap-2">
                             <Button

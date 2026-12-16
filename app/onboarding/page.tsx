@@ -301,7 +301,7 @@ export default function Onboarding() {
         </div>
 
         <Button disabled={loading} className="mt-7 w-full" size="lg">
-          {loading ? "جارٍ الإنشاء…" : "إنشاء المتجر والدخول للوحة التحكم"}
+          {loading ? "جارٍ الإنشاء…" : "إنشاء المتجر"}
         </Button>
       </form>
     </main>
