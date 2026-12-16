@@ -900,6 +900,7 @@ export default function PublicStorePage() {
       );
 
       const verifiedItems: Array<{
+        product_code?: string | null;
         name: string;
         options_label?: string | null;
         quantity: number;
@@ -929,6 +930,7 @@ export default function PublicStorePage() {
             ? Number(item.line_total)
             : unitPrice * qty;
         return {
+          productCode: item.product_code ?? null,
           name: item.name,
           optionsLabel: item.options_label ?? null,
           quantity: qty,
@@ -944,6 +946,60 @@ export default function PublicStorePage() {
             "YER"
           )
         : formatPrice(Number(orderResult?.total ?? 0), storeCurr);
+
+      // حساب خصم العروض (إن وجد) لعرضه في الفاتورة
+      const discountLines = cartLines
+        .map((line) => {
+          const meta = computeProductDiscount(
+            line.product.price,
+            line.product.compare_at_price
+          );
+          if (!meta.hasDiscount) return null;
+          return {
+            price: meta.savingsAmount,
+            quantity: line.entry.quantity,
+            currency: resolveProductCurrency(storeCurr, line.product.currency),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      const discountDisplay =
+        discountLines.length > 0
+          ? formatCurrencyTotals(
+              groupTotalsByCurrency(discountLines, storeCurr),
+              storeCurr
+            )
+          : null;
+
+      const subtotalBeforeDiscountDisplay =
+        discountLines.length > 0
+          ? formatCurrencyTotals(
+              groupTotalsByCurrency(
+                cartLines.map((line) => {
+                  const unitPrice = computeOptionUnitPrice(
+                    line.product.price,
+                    line.product.options,
+                    line.entry.selectedOptions
+                  );
+                  const meta = computeProductDiscount(
+                    line.product.price,
+                    line.product.compare_at_price
+                  );
+                  return {
+                    price:
+                      unitPrice + (meta.hasDiscount ? meta.savingsAmount : 0),
+                    quantity: line.entry.quantity,
+                    currency: resolveProductCurrency(
+                      storeCurr,
+                      line.product.currency
+                    ),
+                  };
+                }),
+                storeCurr
+              ),
+              storeCurr
+            )
+          : null;
 
       // رسالة واتساب اختيارية مختصرة في حال رغب العميل بالتواصل مع المتجر
       const optionalWhatsappText = [
@@ -963,18 +1019,26 @@ export default function PublicStorePage() {
       const receipt: OrderReceiptData = {
         orderCode: orderCode || "#ORDER",
         createdAt: new Date().toISOString(),
+        variant: "customer_receipt",
+        orderStatus: "new",
         storeName: store.name,
         storeCategory: store.category,
+        storeSlug: store.slug,
         storeLogoUrl: store.logo_url,
         storeThemeColor: store.theme_color,
+        storeWhatsapp: storeWhatsapp ? formatDisplayPhone(storeWhatsapp) : null,
+        storeCity: store.city,
         isVerifiedStore: isStoreFeaturedActive(
           store.is_featured,
           store.featured_until
         ),
         customerName: customerData.name,
         customerPhoneDisplay: verifiedCustomerPhone,
+        customerPhoneRaw: orderResult?.customer_phone || customerData.phone,
         customerAddress: customerData.address,
         items: receiptItems,
+        subtotalBeforeDiscountDisplay,
+        discountDisplay,
         totalDisplay,
         whatsappUrl,
       };

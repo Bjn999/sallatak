@@ -5,6 +5,10 @@ import {
   Calendar,
   CheckCircle2,
   Edit3,
+  FileCheck2,
+  FileDown,
+  ImageDown,
+  Loader2,
   MapPin,
   MessageCircle,
   Minus,
@@ -22,6 +26,13 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation";
+import { OrderReceiptModal } from "@/components/store/OrderReceiptModal";
+import {
+  buildFinalInvoiceWhatsappText,
+  downloadInvoicePdf,
+  downloadInvoicePng,
+  type OrderReceiptData,
+} from "@/lib/invoice-generator";
 import {
   formatCurrencyTotals,
   formatOrderTotal,
@@ -51,6 +62,7 @@ export interface OrderItem {
   selected_options?: SelectedOptionsMap | null;
   options_label?: string | null;
   price: number;
+  compare_at_price?: number | null;
   currency?: string;
   quantity: number;
   line_total?: number;
@@ -84,6 +96,7 @@ export interface CatalogProductOption {
   product_code?: string;
   name: string;
   price: number;
+  compare_at_price?: number | null;
   currency: ProductCurrencyCode;
   stock: number;
   options?: ProductOptionGroup[];
@@ -119,10 +132,202 @@ function getItemLineKey(item: OrderItem): string {
   return pid ? buildOrderLineKey(pid, item.selected_options) : "";
 }
 
+export interface StoreInvoiceBranding {
+  storeName: string;
+  storeCategory?: string;
+  storeSlug?: string | null;
+  storeLogoUrl?: string | null;
+  storeThemeColor?: string | null;
+  storeWhatsapp?: string | null;
+  storeCity?: string | null;
+  storeCurrency: string;
+  storeTimezone: string;
+  isVerifiedStore?: boolean;
+}
+
+export function buildOrderInvoiceData(
+  order: OrderRecord,
+  branding: StoreInvoiceBranding,
+  catalogProducts: CatalogProductOption[] = [],
+  issuedAt?: string
+): OrderReceiptData {
+  const catalogById: Record<string, CatalogProductOption> = {};
+  for (const p of catalogProducts) {
+    catalogById[p.id] = p;
+  }
+
+  const returnedQtyByLineKey: Record<string, number> = {};
+  for (const ret of order.returns) {
+    for (const item of ret.items) {
+      const lkey = getItemLineKey(item);
+      if (lkey) {
+        returnedQtyByLineKey[lkey] =
+          (returnedQtyByLineKey[lkey] || 0) + Number(item.quantity || 0);
+      }
+    }
+  }
+
+  let returnedTotalDisplay: string | null = null;
+  let netTotalDisplay: string | null = null;
+
+  if (order.returns.length > 0) {
+    if (!isUnspecifiedCurrency(branding.storeCurrency)) {
+      const returnedSum = order.returns.reduce(
+        (acc, r) => acc + Number(r.total || 0),
+        0
+      );
+      returnedTotalDisplay = formatPrice(returnedSum, branding.storeCurrency);
+      netTotalDisplay = formatPrice(
+        Math.max(0, order.total - returnedSum),
+        branding.storeCurrency
+      );
+    } else {
+      const allRetItems: PricedLineItem[] = [];
+      for (const ret of order.returns) {
+        allRetItems.push(...(ret.items as PricedLineItem[]));
+      }
+      returnedTotalDisplay = formatCurrencyTotals(
+        groupTotalsByCurrency(allRetItems, "UNSPECIFIED"),
+        "YER"
+      );
+
+      const netMap: Partial<Record<ProductCurrencyCode, number>> = {};
+      for (const item of order.items) {
+        const curr = resolveProductCurrency("UNSPECIFIED", item.currency);
+        const line =
+          item.line_total ?? Number(item.price || 0) * Number(item.quantity || 0);
+        netMap[curr] = (netMap[curr] || 0) + line;
+      }
+      for (const ret of order.returns) {
+        for (const item of ret.items) {
+          const curr = resolveProductCurrency("UNSPECIFIED", item.currency);
+          const line =
+            item.line_total ??
+            Number(item.price || 0) * Number(item.quantity || 0);
+          netMap[curr] = Math.max(0, (netMap[curr] || 0) - line);
+        }
+      }
+      const totals = (["YER", "SAR", "USD"] as ProductCurrencyCode[])
+        .filter((c) => (netMap[c] || 0) > 0)
+        .map((c) => ({ currency: c, amount: netMap[c] || 0 }));
+      netTotalDisplay = formatCurrencyTotals(totals, "YER");
+    }
+  }
+
+  const discountLines: PricedLineItem[] = [];
+  const beforeDiscountLines: PricedLineItem[] = [];
+
+  const receiptItems = order.items.map((item) => {
+    const pid = getItemProductId(item);
+    const lkey = getItemLineKey(item);
+    const catalogProd = pid ? catalogById[pid] : undefined;
+    const itemCurr = resolveProductCurrency(branding.storeCurrency, item.currency);
+    const unitPrice = Number(item.price || 0);
+    const qty = Number(item.quantity || 1);
+    const lineTotal =
+      item.line_total !== undefined && item.line_total !== null
+        ? Number(item.line_total)
+        : unitPrice * qty;
+
+    // حساب الخصم حسب العروض إذا كان سعر المقارنة أكبر من السعر الفعلي
+    let savingsPerUnit = 0;
+    if (
+      item.compare_at_price !== null &&
+      item.compare_at_price !== undefined &&
+      Number(item.compare_at_price) > unitPrice
+    ) {
+      savingsPerUnit = Number(item.compare_at_price) - unitPrice;
+    } else if (
+      catalogProd?.compare_at_price !== null &&
+      catalogProd?.compare_at_price !== undefined &&
+      catalogProd.compare_at_price > catalogProd.price
+    ) {
+      savingsPerUnit = catalogProd.compare_at_price - catalogProd.price;
+    }
+
+    if (savingsPerUnit > 0) {
+      discountLines.push({
+        price: savingsPerUnit,
+        quantity: qty,
+        currency: itemCurr,
+      });
+    }
+    beforeDiscountLines.push({
+      price: unitPrice + savingsPerUnit,
+      quantity: qty,
+      currency: itemCurr,
+    });
+
+    return {
+      productCode: item.product_code || catalogProd?.product_code || null,
+      name: item.name,
+      optionsLabel: item.options_label ?? null,
+      quantity: qty,
+      returnedQuantity: lkey ? returnedQtyByLineKey[lkey] || 0 : 0,
+      price: unitPrice,
+      compareAtPrice: savingsPerUnit > 0 ? unitPrice + savingsPerUnit : null,
+      currency: itemCurr,
+      lineTotal,
+    };
+  });
+
+  const discountDisplay =
+    discountLines.length > 0
+      ? formatCurrencyTotals(
+          groupTotalsByCurrency(discountLines, branding.storeCurrency),
+          branding.storeCurrency
+        )
+      : null;
+
+  const subtotalBeforeDiscountDisplay =
+    discountLines.length > 0
+      ? formatCurrencyTotals(
+          groupTotalsByCurrency(beforeDiscountLines, branding.storeCurrency),
+          branding.storeCurrency
+        )
+      : null;
+
+  const cleanStoreWa = String(branding.storeWhatsapp || "").replace(/\D/g, "");
+
+  return {
+    orderCode: order.code,
+    createdAt: order.createdAt,
+    issuedAt,
+    variant: order.status === "completed" ? "final_invoice" : "customer_receipt",
+    orderStatus: order.status,
+    storeName: branding.storeName,
+    storeCategory: branding.storeCategory || "متجر إلكتروني",
+    storeSlug: branding.storeSlug ?? null,
+    storeLogoUrl: branding.storeLogoUrl ?? null,
+    storeThemeColor: branding.storeThemeColor ?? null,
+    storeWhatsapp: cleanStoreWa ? formatDisplayPhone(cleanStoreWa) : null,
+    storeCity: branding.storeCity ?? null,
+    storeTimezone: branding.storeTimezone || "Asia/Aden",
+    isVerifiedStore: Boolean(branding.isVerifiedStore),
+    customerName: order.customerName,
+    customerPhoneDisplay: formatDisplayPhone(order.customerPhone),
+    customerPhoneRaw: order.customerPhone,
+    customerAddress: order.customerAddress,
+    items: receiptItems,
+    subtotalBeforeDiscountDisplay,
+    discountDisplay,
+    totalDisplay: formatOrderTotal(order, branding.storeCurrency),
+    returnedTotalDisplay,
+    netTotalDisplay,
+  };
+}
+
 interface OrderDetailsModalProps {
   order: OrderRecord | null;
   catalogProducts: CatalogProductOption[];
   storeName: string;
+  storeCategory?: string;
+  storeSlug?: string | null;
+  storeLogoUrl?: string | null;
+  storeThemeColor?: string | null;
+  storeWhatsapp?: string | null;
+  storeCity?: string | null;
+  isVerifiedStore?: boolean;
   storeCurrency: string;
   storeTimezone: string;
   isBusy: boolean;
@@ -167,6 +372,13 @@ function OrderDetailsModalBody({
   order,
   catalogProducts,
   storeName,
+  storeCategory,
+  storeSlug,
+  storeLogoUrl,
+  storeThemeColor,
+  storeWhatsapp,
+  storeCity,
+  isVerifiedStore,
   storeCurrency,
   storeTimezone,
   isBusy,
@@ -179,6 +391,14 @@ function OrderDetailsModalBody({
 }: Omit<OrderDetailsModalProps, "order"> & { order: OrderRecord }) {
   const [mode, setMode] = useState<ModalMode>("view");
   const [localError, setLocalError] = useState("");
+  const [justCompleted, setJustCompleted] = useState(false);
+  const [previewInvoice, setPreviewInvoice] = useState<OrderReceiptData | null>(
+    null
+  );
+  const [exportingFormat, setExportingFormat] = useState<"pdf" | "png" | null>(
+    null
+  );
+  const [invoiceNotice, setInvoiceNotice] = useState("");
   const [confirmAction, setConfirmAction] = useState<
     | null
     | {
@@ -208,6 +428,62 @@ function OrderDetailsModalBody({
   const canModify = order.status === "new" || order.status === "processing";
   const orderTotalDisplay = formatOrderTotal(order, storeCurrency);
 
+  const catalogCodeMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of catalogProducts) {
+      if (p.product_code) map[p.id] = p.product_code;
+    }
+    return map;
+  }, [catalogProducts]);
+
+  const buildCurrentInvoice = () =>
+    buildOrderInvoiceData(
+      order,
+      {
+        storeName,
+        storeCategory,
+        storeSlug,
+        storeLogoUrl,
+        storeThemeColor,
+        storeWhatsapp,
+        storeCity,
+        storeCurrency,
+        storeTimezone,
+        isVerifiedStore,
+      },
+      catalogProducts,
+      new Date().toISOString()
+    );
+
+  const handleOpenInvoicePreview = () => {
+    setInvoiceNotice("");
+    setPreviewInvoice(buildCurrentInvoice());
+  };
+
+  const handleQuickExportInvoice = async (format: "pdf" | "png") => {
+    setExportingFormat(format);
+    setInvoiceNotice("");
+    setLocalError("");
+    try {
+      const invoice = buildCurrentInvoice();
+      if (format === "pdf") {
+        await downloadInvoicePdf(invoice);
+        setInvoiceNotice(
+          "تم تحميل الفاتورة النهائية بصيغة PDF بنجاح — يمكنك إرسالها للعميل مباشرة."
+        );
+      } else {
+        await downloadInvoicePng(invoice);
+        setInvoiceNotice(
+          "تم حفظ الفاتورة النهائية كصورة PNG بنجاح — يمكنك إرسالها للعميل مباشرة."
+        );
+      }
+    } catch {
+      setLocalError("تعذر تصدير الفاتورة النهائية، حاول مرة أخرى.");
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   const customerWhatsappMessage = (() => {
     if (order.status === "new") {
       return `مرحباً ${order.customerName}، تم استلام طلبك رقم ${order.code} من متجر ${storeName} (الإجمالي: ${orderTotalDisplay}) بنجاح، ونود التنسيق معك بخصوص تجهيزه وتوصيله.`;
@@ -216,18 +492,27 @@ function OrderDetailsModalBody({
       return `مرحباً ${order.customerName}، نحيطك علماً بأن طلبك رقم ${order.code} من متجر ${storeName} قيد التجهيز حالياً وسنبلغك فور جاهزيته للتوصيل.`;
     }
     if (order.status === "completed") {
-      return `مرحباً ${order.customerName}، شكراً لتسوقك من متجر ${storeName}! تم إكمال طلبك رقم ${order.code} بنجاح ونسعد بخدمتك دائماً.`;
+      return buildFinalInvoiceWhatsappText(
+        buildOrderInvoiceData(
+          order,
+          {
+            storeName,
+            storeCategory,
+            storeSlug,
+            storeLogoUrl,
+            storeThemeColor,
+            storeWhatsapp,
+            storeCity,
+            storeCurrency,
+            storeTimezone,
+            isVerifiedStore,
+          },
+          catalogProducts
+        )
+      );
     }
     return `مرحباً ${order.customerName}، بخصوص طلبك رقم ${order.code} من متجر ${storeName}.`;
   })();
-
-  const catalogCodeMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const p of catalogProducts) {
-      if (p.product_code) map[p.id] = p.product_code;
-    }
-    return map;
-  }, [catalogProducts]);
 
   const returnedQtyByLineKey = useMemo(() => {
     const map: Record<string, number> = {};
@@ -603,6 +888,49 @@ function OrderDetailsModalBody({
 
         {/* جسم المودال المقسّم إلى جانبين (الأيمن: العميل والمحتوى | الأيسر: الإجمالي والإجراءات) */}
         <div className="flex-1 overflow-y-auto p-6">
+          {justCompleted && order.status === "completed" && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3.5">
+              <div className="flex items-center gap-2.5 text-emerald-900">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
+                  <FileCheck2 size={18} />
+                </span>
+                <div>
+                  <p className="text-sm font-black">
+                    تم إكمال الطلب بنجاح — الفاتورة النهائية جاهزة!
+                  </p>
+                  <p className="text-xs text-emerald-700">
+                    يمكنك معاينة الفاتورة النهائية أو تحميلها كصورة وإرسالها مباشرة للعميل.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleOpenInvoicePreview}
+                >
+                  <Receipt size={14} />
+                  معاينة وإرسال الفاتورة
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={exportingFormat !== null}
+                  onClick={() => handleQuickExportInvoice("pdf")}
+                  className="border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50"
+                >
+                  {exportingFormat === "pdf" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <FileDown size={14} />
+                  )}
+                  تحميل PDF
+                </Button>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-6 lg:grid-cols-[1.45fr_0.95fr] lg:items-start">
             {/* الجانب الأيمن: تفاصيل العميل + محتوى الطلب */}
             <div className="space-y-5">
@@ -1259,10 +1587,13 @@ function OrderDetailsModalBody({
                           onClick={() =>
                             setConfirmAction({
                               title: "تأكيد إكمال الطلب",
-                              description: `هل أنت متأكد من إكمال وإغلاق الطلب ${order.code}؟ سيتم احتسابه ضمن صافي المبيعات.`,
+                              description: `هل أنت متأكد من إكمال وإغلاق الطلب ${order.code}؟ سيتم احتسابه ضمن صافي المبيعات وإتاحة تصدير الفاتورة النهائية للعميل.`,
                               confirmText: "نعم، إكمال الطلب",
                               variant: "success",
-                              run: () => onTransition(order.id, "completed"),
+                              run: () => {
+                                setJustCompleted(true);
+                                onTransition(order.id, "completed");
+                              },
                             })
                           }
                           className="w-full bg-emerald-700 hover:bg-emerald-800"
@@ -1270,6 +1601,61 @@ function OrderDetailsModalBody({
                           <CheckCircle2 size={16} />
                           {isBusy ? "جارٍ الإكمال..." : "إكمال وإغلاق الطلب"}
                         </Button>
+                      )}
+
+                      {order.status === "completed" && (
+                        <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3">
+                          <div className="flex items-center gap-1.5 text-xs font-black text-emerald-900">
+                            <FileCheck2 size={15} className="text-emerald-600" />
+                            <span>الفاتورة النهائية للعميل</span>
+                          </div>
+                          <Button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={handleOpenInvoicePreview}
+                            className="w-full"
+                          >
+                            <Receipt size={15} />
+                            معاينة وتصدير الفاتورة النهائية
+                          </Button>
+                          <div className="grid grid-cols-2 gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isBusy || exportingFormat !== null}
+                              onClick={() => handleQuickExportInvoice("pdf")}
+                              className="border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50"
+                            >
+                              {exportingFormat === "pdf" ? (
+                                <Loader2 size={13} className="animate-spin" />
+                              ) : (
+                                <FileDown size={13} />
+                              )}
+                              تحميل PDF
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isBusy || exportingFormat !== null}
+                              onClick={() => handleQuickExportInvoice("png")}
+                              className="border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50"
+                            >
+                              {exportingFormat === "png" ? (
+                                <Loader2 size={13} className="animate-spin" />
+                              ) : (
+                                <ImageDown size={13} />
+                              )}
+                              حفظ كصورة
+                            </Button>
+                          </div>
+                          {invoiceNotice && (
+                            <p className="rounded-xl bg-white px-2.5 py-2 text-[11px] font-bold leading-5 text-emerald-800 ring-1 ring-emerald-200/80">
+                              {invoiceNotice}
+                            </p>
+                          )}
+                        </div>
                       )}
 
                       {canModify && (
@@ -1337,6 +1723,10 @@ function OrderDetailsModalBody({
         title={confirmAction?.title ?? ""}
         description={confirmAction?.description ?? ""}
         confirmText={confirmAction?.confirmText ?? "تأكيد"}
+      />
+      <OrderReceiptModal
+        receipt={previewInvoice}
+        onClose={() => setPreviewInvoice(null)}
       />
     </div>
   );

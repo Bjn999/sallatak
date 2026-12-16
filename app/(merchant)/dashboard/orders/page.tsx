@@ -9,12 +9,15 @@ import { Toast, type ToastMessage } from "@/components/ui/toast";
 import {
   ORDER_STATUS_META,
   OrderDetailsModal,
+  buildOrderInvoiceData,
   type CatalogProductOption,
   type OrderItem,
   type OrderRecord,
   type OrderReturnRecord,
 } from "@/components/orders/OrderDetailsModal";
-import { ClipboardList, Eye } from "lucide-react";
+import { OrderReceiptModal } from "@/components/store/OrderReceiptModal";
+import type { OrderReceiptData } from "@/lib/invoice-generator";
+import { ClipboardList, Eye, Receipt } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   ORDERS_UPDATED_EVENT,
@@ -53,6 +56,7 @@ type RawCatalogProduct = {
   product_code?: string | null;
   name: string;
   price: number | string | null;
+  compare_at_price?: number | string | null;
   currency?: string | null;
   stock: number | null;
   options?: unknown;
@@ -70,7 +74,7 @@ async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
       .order("created_at", { ascending: false }),
     db
       .from("products")
-      .select("id, product_code, name, price, currency, stock, options")
+      .select("id, product_code, name, price, compare_at_price, currency, stock, options")
       .eq("store_id", storeId)
       .order("name", { ascending: true }),
   ]);
@@ -119,6 +123,10 @@ async function queryOrdersAndCatalog(storeId: string, storeCurrency: string) {
     product_code: p.product_code || "",
     name: p.name,
     price: Number(p.price ?? 0),
+    compare_at_price:
+      p.compare_at_price !== null && p.compare_at_price !== undefined
+        ? Number(p.compare_at_price)
+        : null,
     currency: resolveProductCurrency(storeCurrency, p.currency),
     stock: Number(p.stock ?? 0),
     options: normalizeProductOptions(p.options),
@@ -140,6 +148,9 @@ export default function OrdersPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [orderErrors, setOrderErrors] = useState<Record<string, string>>({});
   const [cancelTarget, setCancelTarget] = useState<OrderRecord | null>(null);
+  const [quickInvoice, setQuickInvoice] = useState<OrderReceiptData | null>(
+    null
+  );
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const refreshData = useCallback(async () => {
@@ -450,8 +461,41 @@ export default function OrdersPage() {
                       )}
                     </div>
 
-                    {/* زر عرض التفاصيل */}
-                    <div className="text-left">
+                    {/* أزرار الإجراءات */}
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 text-left">
+                      {o.status === "completed" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setQuickInvoice(
+                              buildOrderInvoiceData(
+                                o,
+                                {
+                                  storeName: store.name,
+                                  storeCategory: store.category,
+                                  storeSlug: store.slug,
+                                  storeLogoUrl: store.logoUrl,
+                                  storeThemeColor: store.themeColor,
+                                  storeWhatsapp: store.whatsapp,
+                                  storeCity: store.city,
+                                  storeCurrency: store.currency,
+                                  storeTimezone: store.timezone,
+                                  isVerifiedStore: store.isFeaturedActive,
+                                },
+                                catalogProducts,
+                                new Date().toISOString()
+                              )
+                            );
+                          }}
+                          className="border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100"
+                          title="معاينة وتصدير الفاتورة النهائية"
+                        >
+                          <Receipt size={14} />
+                          الفاتورة
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         variant="outline"
@@ -476,6 +520,13 @@ export default function OrdersPage() {
           order={selectedOrder}
           catalogProducts={catalogProducts}
           storeName={store.name}
+          storeCategory={store.category}
+          storeSlug={store.slug}
+          storeLogoUrl={store.logoUrl}
+          storeThemeColor={store.themeColor}
+          storeWhatsapp={store.whatsapp}
+          storeCity={store.city}
+          isVerifiedStore={store.isFeaturedActive}
           storeCurrency={store.currency}
           storeTimezone={store.timezone}
           isBusy={!!selectedOrder && busyOrderId === selectedOrder.id}
@@ -485,6 +536,11 @@ export default function OrdersPage() {
           onRequestCancel={(order) => setCancelTarget(order)}
           onSaveItems={handleSaveOrderItems}
           onCreateReturn={handleCreateOrderReturn}
+        />
+
+        <OrderReceiptModal
+          receipt={quickInvoice}
+          onClose={() => setQuickInvoice(null)}
         />
 
         <ConfirmationModal

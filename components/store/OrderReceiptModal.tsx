@@ -2,467 +2,34 @@
 
 import React, { useState } from "react";
 import {
-  BadgeCheck,
-  Calendar,
   Check,
-  CheckCircle2,
   Copy,
-  Download,
+  FileDown,
+  ImageDown,
   Loader2,
-  MapPin,
   MessageCircle,
   PackageSearch,
-  Phone,
-  Receipt,
-  User,
+  Share2,
   X,
 } from "lucide-react";
 import { formatPrice } from "@/lib/currency";
-import { getStoreTheme } from "@/lib/store-theme";
+import {
+  buildFinalInvoiceWhatsappText,
+  downloadInvoicePdf,
+  downloadInvoicePng,
+  formatReceiptDateTime,
+  isFinalInvoice,
+  shareInvoiceFile,
+  type OrderReceiptData,
+  type ReceiptLineItem,
+} from "@/lib/invoice-generator";
 
-export interface ReceiptLineItem {
-  name: string;
-  optionsLabel?: string | null;
-  quantity: number;
-  price: number;
-  currency: string;
-  lineTotal: number;
-}
-
-export interface OrderReceiptData {
-  orderCode: string;
-  createdAt: string;
-  storeName: string;
-  storeCategory: string;
-  storeLogoUrl?: string | null;
-  storeThemeColor?: string | null;
-  isVerifiedStore?: boolean;
-  customerName: string;
-  customerPhoneDisplay: string;
-  customerAddress?: string;
-  items: ReceiptLineItem[];
-  totalDisplay: string;
-  whatsappUrl?: string | null;
-}
+export type { OrderReceiptData, ReceiptLineItem };
 
 interface OrderReceiptModalProps {
   receipt: OrderReceiptData | null;
   onClose: () => void;
-  onTrackOrder: (orderCode: string) => void;
-}
-
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + w - radius, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-  ctx.lineTo(x + w, y + h - radius);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-  ctx.lineTo(x + radius, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-  ctx.lineTo(x, y + radius);
-  ctx.quadraticCurveTo(x, y, x + radius, y);
-  ctx.closePath();
-}
-
-function truncateText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let trimmed = text;
-  while (trimmed.length > 1 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
-    trimmed = trimmed.slice(0, -1);
-  }
-  return `${trimmed}…`;
-}
-
-function loadCorsImage(url: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    const timer = window.setTimeout(() => resolve(null), 3500);
-    img.onload = () => {
-      window.clearTimeout(timer);
-      resolve(img);
-    };
-    img.onerror = () => {
-      window.clearTimeout(timer);
-      resolve(null);
-    };
-    img.src = url;
-  });
-}
-
-function formatReceiptDate(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat("ar-YE", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(iso));
-  } catch {
-    return new Date(iso).toLocaleString("ar");
-  }
-}
-
-async function generateReceiptPngBlob(
-  receipt: OrderReceiptData
-): Promise<Blob> {
-  const theme = getStoreTheme(receipt.storeThemeColor);
-  const scale = 2;
-  const width = 820;
-  const cardMargin = 36;
-  const cardX = cardMargin;
-  const cardY = cardMargin;
-  const cardW = width - cardMargin * 2;
-  const padX = 36;
-  const innerRight = cardX + cardW - padX;
-  const innerLeft = cardX + padX;
-  const innerW = cardW - padX * 2;
-
-  const hasAddress = Boolean(receipt.customerAddress?.trim());
-  const headerH = 188;
-  const statusBandH = 54;
-  const customerBoxH = hasAddress ? 128 : 96;
-  const tableHeaderH = 44;
-  const rowH = 54;
-  const itemsH = Math.max(1, receipt.items.length) * rowH;
-  const totalBoxH = 74;
-  const footerH = 88;
-  const gaps = 24 + 22 + 24 + 20 + 24 + 18;
-
-  const cardH =
-    headerH +
-    statusBandH +
-    customerBoxH +
-    tableHeaderH +
-    itemsH +
-    totalBoxH +
-    footerH +
-    gaps;
-  const height = cardH + cardMargin * 2;
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("تعذر إنشاء صورة الفاتورة في هذا المتصفح.");
-  }
-
-  ctx.scale(scale, scale);
-  ctx.direction = "rtl";
-  ctx.textBaseline = "middle";
-
-  const fontFamily =
-    '"Cairo", "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif';
-
-  // خلفية ناعمة
-  ctx.fillStyle = "#f1f5f9";
-  ctx.fillRect(0, 0, width, height);
-
-  // بطاقة الفاتورة البيضاء
-  ctx.save();
-  ctx.shadowColor = "rgba(15, 23, 42, 0.08)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 8;
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
-  ctx.fillStyle = "#ffffff";
-  ctx.fill();
-  ctx.restore();
-
-  // قص داخل البطاقة للرأس الملوّن
-  ctx.save();
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
-  ctx.clip();
-
-  // ترويسة بهوية المتجر
-  const grad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + headerH);
-  grad.addColorStop(0, theme.hexDark);
-  grad.addColorStop(1, theme.hexPrimary);
-  ctx.fillStyle = grad;
-  ctx.fillRect(cardX, cardY, cardW, headerH);
-
-  // دوائر زخرفية خفيفة
-  ctx.fillStyle = "rgba(255,255,255,0.08)";
-  ctx.beginPath();
-  ctx.arc(cardX + 70, cardY + 35, 95, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(cardX + cardW - 60, cardY + headerH - 10, 75, 0, Math.PI * 2);
-  ctx.fill();
-
-  // شعار المتجر أو الحرف الأول
-  const logoSize = 68;
-  const logoX = innerRight - logoSize;
-  const logoY = cardY + 34;
-
-  const loadedLogo = receipt.storeLogoUrl
-    ? await loadCorsImage(receipt.storeLogoUrl)
-    : null;
-
-  if (loadedLogo) {
-    ctx.save();
-    drawRoundedRect(ctx, logoX, logoY, logoSize, logoSize, 18);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.clip();
-    ctx.drawImage(loadedLogo, logoX, logoY, logoSize, logoSize);
-    ctx.restore();
-  } else {
-    drawRoundedRect(ctx, logoX, logoY, logoSize, logoSize, 18);
-    ctx.fillStyle = "rgba(255,255,255,0.2)";
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = `800 30px ${fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.fillText(
-      (receipt.storeName.trim().charAt(0) || "م"),
-      logoX + logoSize / 2,
-      logoY + logoSize / 2 + 2
-    );
-  }
-
-  // اسم المتجر + الوصف
-  const titleRight = logoX - 18;
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `800 26px ${fontFamily}`;
-  ctx.fillText(
-    truncateText(ctx, receipt.storeName, 360),
-    titleRight,
-    logoY + 22
-  );
-
-  ctx.fillStyle = "rgba(255,255,255,0.82)";
-  ctx.font = `600 15px ${fontFamily}`;
-  ctx.fillText(
-    `${receipt.storeCategory}${receipt.isVerifiedStore ? " · متجر موثّق ✓" : ""}`,
-    titleRight,
-    logoY + 52
-  );
-
-  // شارة رقم الطلب في يسار الترويسة
-  const badgeW = 190;
-  const badgeH = 68;
-  const badgeX = innerLeft;
-  const badgeY = logoY;
-  drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 16);
-  ctx.fillStyle = "rgba(255,255,255,0.16)";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.28)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(255,255,255,0.82)";
-  ctx.font = `600 12px ${fontFamily}`;
-  ctx.fillText("رقم الطلب", badgeX + badgeW / 2, badgeY + 21);
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `800 22px ${fontFamily}`;
-  ctx.direction = "ltr";
-  ctx.fillText(receipt.orderCode, badgeX + badgeW / 2, badgeY + 47);
-  ctx.direction = "rtl";
-
-  // التاريخ أسفل الترويسة
-  ctx.textAlign = "right";
-  ctx.fillStyle = "rgba(255,255,255,0.88)";
-  ctx.font = `600 14px ${fontFamily}`;
-  ctx.fillText(
-    `فاتورة طلب إلكترونية  •  ${formatReceiptDate(receipt.createdAt)}`,
-    innerRight,
-    cardY + headerH - 30
-  );
-
-  let y = cardY + headerH + 24;
-
-  // شريط الحالة
-  drawRoundedRect(ctx, innerLeft, y, innerW, statusBandH, 14);
-  ctx.fillStyle = theme.hexSoft;
-  ctx.fill();
-  ctx.textAlign = "center";
-  ctx.fillStyle = theme.hexDark;
-  ctx.font = `700 15px ${fontFamily}`;
-  ctx.fillText(
-    "✓  تم تسجيل طلبك بنجاح لدى المتجر (قيد المراجعة)",
-    innerLeft + innerW / 2,
-    y + statusBandH / 2
-  );
-
-  y += statusBandH + 22;
-
-  // صندوق بيانات العميل
-  drawRoundedRect(ctx, innerLeft, y, innerW, customerBoxH, 16);
-  ctx.fillStyle = "#f8fafc";
-  ctx.fill();
-  ctx.strokeStyle = "#e2e8f0";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#64748b";
-  ctx.font = `700 13px ${fontFamily}`;
-  ctx.fillText("بيانات العميل", innerRight - 18, y + 24);
-
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `800 17px ${fontFamily}`;
-  ctx.fillText(
-    truncateText(ctx, receipt.customerName, innerW - 240),
-    innerRight - 18,
-    y + 56
-  );
-
-  // رقم الهاتف يساراً
-  ctx.textAlign = "left";
-  ctx.direction = "ltr";
-  ctx.fillStyle = "#334155";
-  ctx.font = `700 15px ${fontFamily}`;
-  ctx.fillText(receipt.customerPhoneDisplay, innerLeft + 18, y + 56);
-  ctx.direction = "rtl";
-
-  if (hasAddress && receipt.customerAddress) {
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#475569";
-    ctx.font = `600 14px ${fontFamily}`;
-    ctx.fillText(
-      `العنوان: ${truncateText(ctx, receipt.customerAddress.trim(), innerW - 90)}`,
-      innerRight - 18,
-      y + 96
-    );
-  }
-
-  y += customerBoxH + 24;
-
-  // ترويسة جدول الأصناف
-  drawRoundedRect(ctx, innerLeft, y, innerW, tableHeaderH, 12);
-  ctx.fillStyle = "#f1f5f9";
-  ctx.fill();
-
-  ctx.fillStyle = "#475569";
-  ctx.font = `700 14px ${fontFamily}`;
-  ctx.textAlign = "right";
-  ctx.fillText("المنتج", innerRight - 16, y + tableHeaderH / 2);
-  ctx.textAlign = "center";
-  ctx.fillText("الكمية", innerLeft + 215, y + tableHeaderH / 2);
-  ctx.textAlign = "left";
-  ctx.fillText("المجموع", innerLeft + 16, y + tableHeaderH / 2);
-
-  y += tableHeaderH + 4;
-
-  // صفوف المنتجات
-  receipt.items.forEach((item, idx) => {
-    if (idx % 2 === 1) {
-      ctx.fillStyle = "#fafbfc";
-      ctx.fillRect(innerLeft, y, innerW, rowH);
-    }
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `700 15px ${fontFamily}`;
-    const displayName = item.optionsLabel
-      ? `${item.name} (${item.optionsLabel})`
-      : item.name;
-    ctx.fillText(
-      truncateText(ctx, displayName, innerW - 290),
-      innerRight - 16,
-      y + 21
-    );
-
-    ctx.fillStyle = "#64748b";
-    ctx.font = `600 12px ${fontFamily}`;
-    ctx.fillText(
-      `سعر القطعة: ${formatPrice(item.price, item.currency)}`,
-      innerRight - 16,
-      y + 40
-    );
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#334155";
-    ctx.font = `800 15px ${fontFamily}`;
-    ctx.fillText(`× ${item.quantity}`, innerLeft + 215, y + rowH / 2);
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = theme.hexPrimary;
-    ctx.font = `800 15px ${fontFamily}`;
-    ctx.fillText(
-      formatPrice(item.lineTotal, item.currency),
-      innerLeft + 16,
-      y + rowH / 2
-    );
-
-    // فاصل سفلي خفيف
-    ctx.strokeStyle = "#f1f5f9";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(innerLeft, y + rowH);
-    ctx.lineTo(innerRight, y + rowH);
-    ctx.stroke();
-
-    y += rowH;
-  });
-
-  y += 20;
-
-  // صندوق الإجمالي النهائي
-  drawRoundedRect(ctx, innerLeft, y, innerW, totalBoxH, 16);
-  ctx.fillStyle = theme.hexSoft;
-  ctx.fill();
-  ctx.strokeStyle = theme.hexPrimary;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `800 18px ${fontFamily}`;
-  ctx.fillText("الإجمالي النهائي", innerRight - 22, y + totalBoxH / 2);
-
-  ctx.textAlign = "left";
-  ctx.fillStyle = theme.hexDark;
-  ctx.font = `900 22px ${fontFamily}`;
-  ctx.fillText(receipt.totalDisplay, innerLeft + 22, y + totalBoxH / 2);
-
-  y += totalBoxH + 24;
-
-  // تذييل الفاتورة
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#64748b";
-  ctx.font = `600 13px ${fontFamily}`;
-  ctx.fillText(
-    "احتفظ بهذه الفاتورة لمتابعة حالة طلبك في أي وقت من صفحة المتجر",
-    innerLeft + innerW / 2,
-    y + 18
-  );
-
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = `700 12px ${fontFamily}`;
-  ctx.fillText(
-    "مدعوم بواسطة منصة سلتك • Sallatak",
-    innerLeft + innerW / 2,
-    y + 46
-  );
-
-  ctx.restore();
-
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error("تعذر تصدير صورة الفاتورة."));
-      },
-      "image/png",
-      1
-    );
-  });
+  onTrackOrder?: (orderCode: string) => void;
 }
 
 export function OrderReceiptModal({
@@ -471,259 +38,381 @@ export function OrderReceiptModal({
   onTrackOrder,
 }: OrderReceiptModalProps) {
   const [copiedCode, setCopiedCode] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState("");
+  const [busyAction, setBusyAction] = useState<"pdf" | "png" | "share" | null>(
+    null
+  );
+  const [feedbackMsg, setFeedbackMsg] = useState<string>("");
 
   if (!receipt) return null;
 
-  const theme = getStoreTheme(receipt.storeThemeColor);
-  const storeInitial = receipt.storeName.trim().charAt(0) || "م";
+  const finalDoc = isFinalInvoice(receipt);
+  const totalUnits = receipt.items.reduce(
+    (sum, item) => sum + Number(item.quantity || 0),
+    0
+  );
+  const hasDiscount = Boolean(receipt.discountDisplay);
+  const hasReturns = Boolean(
+    receipt.returnedTotalDisplay && receipt.netTotalDisplay
+  );
+  const grandTotalText =
+    hasReturns && receipt.netTotalDisplay
+      ? receipt.netTotalDisplay
+      : receipt.totalDisplay;
+
+  const cleanCustomerPhone = (receipt.customerPhoneRaw || "").replace(/\D/g, "");
+  const merchantWhatsappCustomerUrl =
+    finalDoc && cleanCustomerPhone
+      ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(
+          buildFinalInvoiceWhatsappText(receipt)
+        )}`
+      : null;
 
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(receipt.orderCode);
       setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
+      setTimeout(() => setCopiedCode(false), 1800);
     } catch {
       // تجاهل
     }
   };
 
-  const handleDownloadPng = async () => {
-    setDownloading(true);
-    setDownloadError("");
+  const handleDownloadPdf = async () => {
+    setBusyAction("pdf");
+    setFeedbackMsg("");
     try {
-      const blob = await generateReceiptPngBlob(receipt);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const cleanCode = receipt.orderCode.replace(/[^A-Za-z0-9]/g, "") || "order";
-      link.href = url;
-      link.download = `receipt-${cleanCode}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      await downloadInvoicePdf(receipt);
+      setFeedbackMsg("تم تحميل الفاتورة بصيغة PDF بنجاح.");
     } catch {
-      setDownloadError("تعذر حفظ الصورة تلقائياً، يمكنك أخذ لقطة شاشة للفاتورة.");
+      setFeedbackMsg("تعذر تحميل ملف PDF حالياً، جرّب حفظها كصورة.");
     } finally {
-      setDownloading(false);
+      setBusyAction(null);
+    }
+  };
+
+  const handleDownloadPng = async () => {
+    setBusyAction("png");
+    setFeedbackMsg("");
+    try {
+      await downloadInvoicePng(receipt);
+      setFeedbackMsg("تم حفظ الفاتورة كصورة PNG بنجاح.");
+    } catch {
+      setFeedbackMsg("تعذر حفظ الصورة تلقائياً، يمكنك أخذ لقطة شاشة.");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSharePdf = async () => {
+    setBusyAction("share");
+    setFeedbackMsg("");
+    try {
+      const result = await shareInvoiceFile(receipt, "pdf");
+      if (result === "shared") {
+        setFeedbackMsg("تمت مشاركة ملف الفاتورة (PDF) بنجاح.");
+      } else if (result === "unsupported") {
+        await downloadInvoicePdf(receipt);
+        setFeedbackMsg(
+          "تم تحميل ملف الفاتورة (PDF) على جهازك لإرفاقه وإرساله للعميل."
+        );
+      }
+    } catch {
+      setFeedbackMsg("تعذر مشاركة الفاتورة حالياً.");
+    } finally {
+      setBusyAction(null);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         dir="rtl"
-        className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-3xl"
+        className="flex max-h-[94vh] w-full flex-col overflow-hidden bg-white text-black shadow-2xl sm:max-w-md sm:border sm:border-neutral-300"
       >
-        {/* ترويسة تأكيد الطلب بهوية المتجر */}
-        <div className={`relative px-5 pb-5 pt-6 text-white sm:px-6 ${theme.heroBg}`}>
+        {/* شريط علوي محايد للإغلاق فقط */}
+        <div className="flex shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-4 py-2.5">
+          <span className="text-xs font-bold text-neutral-600">
+            {finalDoc ? "معاينة الفاتورة النهائية" : "معاينة الفاتورة"}
+          </span>
           <button
             type="button"
             onClick={onClose}
-            className="absolute left-4 top-4 rounded-xl bg-white/10 p-1.5 text-white/85 hover:bg-white/20 hover:text-white transition cursor-pointer"
+            className="p-1 text-neutral-600 hover:bg-neutral-100 hover:text-black transition cursor-pointer"
             aria-label="إغلاق الفاتورة"
           >
             <X size={18} />
           </button>
-
-          <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15 text-white ring-2 ring-white/25 backdrop-blur-xs">
-              <CheckCircle2 size={26} />
-            </span>
-            <div className="min-w-0">
-              <p className="text-lg font-black leading-tight sm:text-xl">
-                تم استلام طلبك بنجاح!
-              </p>
-              <p className="mt-1 text-xs text-white/80">
-                سُجّل طلبك لدى المتجر وسيتواصل معك التاجر عند الحاجة.
-              </p>
-            </div>
-          </div>
-
-          {/* شريط رقم الطلب مع زر النسخ */}
-          <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-2.5 backdrop-blur-xs">
-            <div className="flex items-center gap-2">
-              <Receipt size={16} className="text-white/80" />
-              <span className="text-xs font-bold text-white/85">رقم الطلب:</span>
-              <span
-                dir="ltr"
-                className="font-mono text-base font-black tracking-wider text-white"
-              >
-                {receipt.orderCode}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/25 transition cursor-pointer"
-            >
-              {copiedCode ? <Check size={13} /> : <Copy size={13} />}
-              {copiedCode ? "تم النسخ" : "نسخ"}
-            </button>
-          </div>
         </div>
 
-        {/* جسم الفاتورة الرقمية */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
-          {/* هوية المتجر والتاريخ */}
-          <div className="flex items-center justify-between gap-3 border-b border-dashed border-slate-200 pb-3.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {receipt.storeLogoUrl ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={receipt.storeLogoUrl}
-                  alt={receipt.storeName}
-                  className="h-10 w-10 shrink-0 rounded-xl object-cover bg-white ring-1 ring-slate-200"
-                />
-              ) : (
-                <span
-                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-sm font-black text-white ${theme.avatarBg}`}
-                >
-                  {storeInitial}
-                </span>
-              )}
-              <div className="min-w-0">
-                <p className="flex items-center gap-1 text-sm font-black text-slate-900">
-                  <span className="truncate">{receipt.storeName}</span>
-                  {receipt.isVerifiedStore && (
-                    <BadgeCheck size={14} className="shrink-0 text-sky-600" />
-                  )}
-                </p>
-                <p className={`truncate text-[11px] font-bold ${theme.categoryText}`}>
-                  {receipt.storeCategory}
-                </p>
-              </div>
-            </div>
-
-            <div className="shrink-0 text-left">
-              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
-                قيد المراجعة
-              </span>
-              <p className="mt-1 flex items-center justify-end gap-1 text-[10px] text-slate-400">
-                <Calendar size={11} />
-                <span>{formatReceiptDate(receipt.createdAt)}</span>
-              </p>
-            </div>
-          </div>
-
-          {/* بيانات العميل */}
-          <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-3.5 text-xs">
-            <p className="mb-2 text-[11px] font-bold text-slate-400">
-              بيانات المستلم
+        {/* ورقة الفاتورة القياسية (أبيض وأسود بالكامل — بدون هوامش خارجية) */}
+        <div className="flex-1 overflow-y-auto bg-white px-5 py-5 text-black">
+          {/* أ. الهيدر: اسم المتجر + التاريخ والوقت + رقم الفاتورة */}
+          <div className="text-center">
+            <h2 className="text-xl font-black tracking-tight text-black">
+              {receipt.storeName}
+            </h2>
+            <p className="mt-1 text-xs font-bold text-neutral-700">
+              {finalDoc ? "فاتورة بيع نهائية" : "فاتورة طلب إلكترونية"}
             </p>
-            <div className="grid gap-1.5 sm:grid-cols-2">
-              <p className="flex items-center gap-1.5 font-bold text-slate-800">
-                <User size={13} className={theme.accentIcon} />
-                <span className="truncate">{receipt.customerName}</span>
+            {receipt.storeWhatsapp?.trim() && (
+              <p className="mt-0.5 text-[11px] font-medium text-neutral-600">
+                هاتف المتجر:{" "}
+                <span dir="ltr" className="font-mono">
+                  {receipt.storeWhatsapp.trim()}
+                </span>
               </p>
-              <p className="flex items-center gap-1.5 font-bold text-slate-600 sm:justify-end">
-                <Phone size={13} className="text-slate-400" />
-                <span dir="ltr">{receipt.customerPhoneDisplay}</span>
-              </p>
-              {receipt.customerAddress?.trim() && (
-                <p className="flex items-start gap-1.5 text-slate-600 sm:col-span-2">
-                  <MapPin size={13} className="mt-0.5 shrink-0 text-slate-400" />
-                  <span>{receipt.customerAddress.trim()}</span>
-                </p>
-              )}
-            </div>
+            )}
           </div>
 
-          {/* جدول الأصناف */}
-          <div className="overflow-hidden rounded-2xl border border-slate-100">
-            <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2 text-[11px] font-bold text-slate-500">
-              <span>الأصناف ({receipt.items.length})</span>
-              <span>المجموع</span>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5">
+              <span className="font-bold text-neutral-700">رقم الفاتورة:</span>
+              <span dir="ltr" className="font-mono font-black text-black">
+                {receipt.orderCode}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="inline-flex items-center gap-0.5 border border-neutral-300 px-1.5 py-0.5 text-[10px] font-bold text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                title="نسخ رقم الفاتورة"
+              >
+                {copiedCode ? <Check size={10} /> : <Copy size={10} />}
+                {copiedCode ? "نُسخ" : "نسخ"}
+              </button>
             </div>
-            <div className="divide-y divide-slate-100">
+            <span className="text-[11px] font-medium text-neutral-700">
+              {formatReceiptDateTime(receipt.createdAt, receipt.storeTimezone)}
+            </span>
+          </div>
+
+          <hr className="my-3.5 border-0 border-t border-dashed border-black" />
+
+          {/* ب. قسم العميل وبياناته */}
+          <div className="space-y-1 text-xs">
+            <p className="font-black text-black">بيانات العميل</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-neutral-900">
+                الاسم: {receipt.customerName}
+              </span>
+              <span dir="ltr" className="font-mono font-bold text-neutral-900">
+                {receipt.customerPhoneDisplay}
+              </span>
+            </div>
+            {receipt.customerAddress?.trim() && (
+              <p className="text-neutral-700 leading-5">
+                العنوان: {receipt.customerAddress.trim()}
+              </p>
+            )}
+          </div>
+
+          <hr className="my-3.5 border-0 border-t border-dashed border-black" />
+
+          {/* ج. تفاصيل الطلب مع الكمية والأسعار */}
+          <div>
+            <div className="grid grid-cols-[1fr_44px_76px_84px] items-center gap-1 border-b border-black pb-1.5 text-[11px] font-black text-black">
+              <span>الصنف</span>
+              <span className="text-center">الكمية</span>
+              <span className="text-center">السعر</span>
+              <span className="text-left">الإجمالي</span>
+            </div>
+
+            <div className="divide-y divide-neutral-200">
               {receipt.items.map((item, idx) => (
                 <div
                   key={`${item.name}-${idx}`}
-                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                  className="grid grid-cols-[1fr_44px_76px_84px] items-center gap-1 py-2 text-xs"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-bold text-slate-800">
+                  <div className="min-w-0 pr-0.5">
+                    <p className="font-bold text-black leading-5 break-words">
                       {item.name}
                     </p>
                     {item.optionsLabel && (
-                      <p className="mt-0.5 truncate text-[10px] font-bold text-slate-500">
+                      <p className="text-[10.5px] text-neutral-600">
                         {item.optionsLabel}
                       </p>
                     )}
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      {item.quantity} × {formatPrice(item.price, item.currency)}
-                    </p>
+                    {item.returnedQuantity && item.returnedQuantity > 0 ? (
+                      <p className="text-[10.5px] font-bold text-neutral-700">
+                        (مرتجع: {item.returnedQuantity})
+                      </p>
+                    ) : null}
                   </div>
-                  <b className={`shrink-0 font-black ${theme.priceText}`}>
+                  <span className="text-center font-bold text-black">
+                    {item.quantity}
+                  </span>
+                  <span className="text-center text-[11px] font-medium text-neutral-800">
+                    {formatPrice(item.price, item.currency)}
+                  </span>
+                  <span className="text-left font-black text-black">
                     {formatPrice(item.lineTotal, item.currency)}
-                  </b>
+                  </span>
                 </div>
               ))}
             </div>
-            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/90 px-4 py-3">
-              <span className="text-sm font-black text-slate-900">
-                الإجمالي النهائي
-              </span>
-              <span className={`text-base font-black ${theme.priceText}`}>
-                {receipt.totalDisplay}
-              </span>
-            </div>
           </div>
 
-          {downloadError && (
-            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
-              {downloadError}
+          <hr className="my-3.5 border-0 border-t border-dashed border-black" />
+
+          {/* د. الخصم (إن وجد حسب العروض) والمرتجعات (إن وجدت) */}
+          {(hasDiscount || hasReturns) && (
+            <div className="mb-3 space-y-1.5 text-xs">
+              {hasDiscount && receipt.subtotalBeforeDiscountDisplay && (
+                <div className="flex items-center justify-between text-neutral-700">
+                  <span className="font-semibold">المجموع قبل الخصم</span>
+                  <span className="font-bold text-black">
+                    {receipt.subtotalBeforeDiscountDisplay}
+                  </span>
+                </div>
+              )}
+              {hasDiscount && receipt.discountDisplay && (
+                <div className="flex items-center justify-between font-bold text-black">
+                  <span>الخصم (العروض)</span>
+                  <span>- {receipt.discountDisplay}</span>
+                </div>
+              )}
+              {hasReturns && (
+                <>
+                  <div className="flex items-center justify-between text-neutral-700">
+                    <span className="font-semibold">الإجمالي قبل المرتجعات</span>
+                    <span className="font-bold text-black">
+                      {receipt.totalDisplay}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between font-bold text-black">
+                    <span>المرتجعات</span>
+                    <span>- {receipt.returnedTotalDisplay}</span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* هـ. الإجمالي الكلي للفاتورة */}
+          <div className="border-y-2 border-black py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-black text-black">
+                {hasReturns ? "الإجمالي الكلي (الصافي)" : "الإجمالي الكلي"}
+              </span>
+              <span className="text-lg font-black text-black">
+                {grandTotalText}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] font-medium text-neutral-600">
+              عدد الأصناف: {receipt.items.length} &nbsp;|&nbsp; إجمالي القطع:{" "}
+              {totalUnits}
+            </p>
+          </div>
+
+          <p className="mt-4 text-center text-[11px] font-bold text-neutral-700">
+            شكراً لتسوقكم من {receipt.storeName}
+          </p>
+
+          {feedbackMsg && (
+            <p className="mt-3 border border-neutral-300 bg-neutral-50 px-3 py-2 text-center text-[11px] font-bold text-neutral-800">
+              {feedbackMsg}
             </p>
           )}
         </div>
 
-        {/* أزرار الإجراءات */}
-        <div className="space-y-2.5 border-t border-slate-100 bg-white p-4 sm:px-6 sm:py-5">
-          <div className="grid grid-cols-2 gap-2.5">
+        {/* شريط الإجراءات السفلي (تحميل PDF / صورة / واتساب / تتبع) */}
+        <div className="shrink-0 space-y-2 border-t border-neutral-200 bg-neutral-50 p-3.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={handleDownloadPng}
-              disabled={downloading}
-              className={`flex h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-60 sm:text-sm ${theme.primaryBtn}`}
+              onClick={handleDownloadPdf}
+              disabled={busyAction !== null}
+              className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-black px-3 text-xs font-black text-white hover:bg-neutral-800 transition cursor-pointer disabled:opacity-60"
             >
-              {downloading ? (
+              {busyAction === "pdf" ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" />
+                  <Loader2 size={14} className="animate-spin" />
                   جارٍ التجهيز...
                 </>
               ) : (
                 <>
-                  <Download size={15} />
-                  حفظ الفاتورة كصورة
+                  <FileDown size={15} />
+                  تحميل PDF
                 </>
               )}
             </button>
 
             <button
               type="button"
-              onClick={() => onTrackOrder(receipt.orderCode)}
-              className={`flex h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-black transition cursor-pointer sm:text-sm ${theme.primaryBtnSoft}`}
+              onClick={handleDownloadPng}
+              disabled={busyAction !== null}
+              className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-black text-black hover:bg-neutral-100 transition cursor-pointer disabled:opacity-60"
             >
-              <PackageSearch size={15} />
-              تتبع حالة الطلب
+              {busyAction === "png" ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  جارٍ الحفظ...
+                </>
+              ) : (
+                <>
+                  <ImageDown size={15} />
+                  حفظ كصورة
+                </>
+              )}
             </button>
           </div>
 
-          {receipt.whatsappUrl && (
-            <a
-              href={receipt.whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
-            >
-              <MessageCircle size={14} className="text-emerald-600" />
-              <span>تواصل مع المتجر عبر واتساب (اختياري)</span>
-            </a>
+          {finalDoc ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={handleSharePdf}
+                disabled={busyAction !== null}
+                className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-bold text-neutral-800 hover:bg-neutral-100 transition cursor-pointer disabled:opacity-60"
+              >
+                {busyAction === "share" ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Share2 size={13} />
+                )}
+                مشاركة PDF للعميل
+              </button>
+
+              {merchantWhatsappCustomerUrl && (
+                <a
+                  href={merchantWhatsappCustomerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-bold text-neutral-800 hover:bg-neutral-100 transition"
+                >
+                  <MessageCircle size={13} />
+                  إرسال عبر واتساب
+                </a>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {onTrackOrder && (
+                <button
+                  type="button"
+                  onClick={() => onTrackOrder(receipt.orderCode)}
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-bold text-neutral-900 hover:bg-neutral-100 transition cursor-pointer"
+                >
+                  <PackageSearch size={14} />
+                  تتبع حالة الطلب
+                </button>
+              )}
+
+              {receipt.whatsappUrl && (
+                <a
+                  href={receipt.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-bold text-neutral-600 hover:bg-neutral-100 hover:text-black transition"
+                >
+                  <MessageCircle size={13} />
+                  <span>تواصل مع المتجر عبر واتساب (اختياري)</span>
+                </a>
+              )}
+            </div>
           )}
         </div>
       </div>
