@@ -12,15 +12,18 @@ import {
 } from "lucide-react";
 import {
   getDimensionsForAspect,
-  getSceneAtTime,
-  PROMO_SCENES,
-  PROMO_TOTAL_DURATION,
-  renderPromoFrame,
   type PromoAspectRatio,
 } from "@/lib/promo-video-renderer";
+import {
+  getPromoVideoConfig,
+  PROMO_VIDEO_LIST,
+  type PromoVideoId,
+} from "@/lib/promo-video-catalog";
 import { schedulePromoSoundtrack } from "@/lib/promo-video-audio";
 
 interface PromoExplainerPlayerProps {
+  videoId?: PromoVideoId;
+  allowVideoSwitch?: boolean;
   defaultAspect?: PromoAspectRatio;
   allowAspectToggle?: boolean;
   autoPlayOnView?: boolean;
@@ -35,6 +38,8 @@ function formatSec(sec: number): string {
 }
 
 export function PromoExplainerPlayer({
+  videoId = "promo",
+  allowVideoSwitch = false,
   defaultAspect = "16:9",
   allowAspectToggle = true,
   autoPlayOnView = true,
@@ -42,6 +47,10 @@ export function PromoExplainerPlayer({
 }: PromoExplainerPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [internalVideoId, setInternalVideoId] = useState<PromoVideoId>(videoId);
+  const activeVideoId: PromoVideoId = allowVideoSwitch ? internalVideoId : videoId;
+  const video = getPromoVideoConfig(activeVideoId);
 
   const [aspect, setAspect] = useState<PromoAspectRatio>(defaultAspect);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -52,6 +61,7 @@ export function PromoExplainerPlayer({
   const isPlayingRef = useRef(false);
   const isMutedRef = useRef(true);
   const aspectRef = useRef<PromoAspectRatio>(defaultAspect);
+  const videoIdRef = useRef<PromoVideoId>(activeVideoId);
   const rafRef = useRef<number | null>(null);
   const lastFrameMsRef = useRef<number | null>(null);
   const userPausedRef = useRef(false);
@@ -85,7 +95,8 @@ export function PromoExplainerPlayer({
         stopAudioRef.current = schedulePromoSoundtrack(
           ctx,
           ctx.destination,
-          offsetSec
+          offsetSec,
+          videoIdRef.current
         );
       } catch {
         // تجاهل قيود التشغيل التلقائي للصوت
@@ -94,19 +105,32 @@ export function PromoExplainerPlayer({
     [stopAudio]
   );
 
-  const paintFrame = useCallback((t: number, currentAspect: PromoAspectRatio) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    // استخدام 720p في المعاينة الحية يضمن 60 إطار/ثانية بسلاسة فائقة على كل الأجهزة والهواتف
-    const size = getDimensionsForAspect(currentAspect, "720p");
-    if (canvas.width !== size.width || canvas.height !== size.height) {
-      canvas.width = size.width;
-      canvas.height = size.height;
+  const paintFrame = useCallback(
+    (t: number, currentAspect: PromoAspectRatio, targetVideoId?: PromoVideoId) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const cfg = getPromoVideoConfig(targetVideoId || videoIdRef.current);
+      // استخدام 720p في المعاينة الحية يضمن 60 إطار/ثانية بسلاسة فائقة على كل الأجهزة والهواتف
+      const size = getDimensionsForAspect(currentAspect, "720p");
+      if (canvas.width !== size.width || canvas.height !== size.height) {
+        canvas.width = size.width;
+        canvas.height = size.height;
+      }
+      const ctx = canvas.getContext("2d", { alpha: false });
+      if (!ctx) return;
+      cfg.renderFrame(ctx, currentAspect, t, size);
+    },
+    []
+  );
+
+  useEffect(() => {
+    videoIdRef.current = activeVideoId;
+    timeRef.current = 0;
+    paintFrame(0, aspectRef.current, activeVideoId);
+    if (isPlayingRef.current && !isMutedRef.current) {
+      startAudioFrom(0);
     }
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) return;
-    renderPromoFrame(ctx, currentAspect, t, size);
-  }, []);
+  }, [activeVideoId, paintFrame, startAudioFrom]);
 
   useEffect(() => {
     aspectRef.current = aspect;
@@ -144,8 +168,9 @@ export function PromoExplainerPlayer({
       const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMsRef.current) / 1000));
       lastFrameMsRef.current = nowMs;
 
+      const currentDuration = getPromoVideoConfig(videoIdRef.current).durationSec;
       let nextT = timeRef.current + dt;
-      if (nextT >= PROMO_TOTAL_DURATION) {
+      if (nextT >= currentDuration) {
         nextT = 0;
         if (!isMutedRef.current) {
           startAudioFrom(0);
@@ -236,7 +261,7 @@ export function PromoExplainerPlayer({
   };
 
   const handleSeek = (targetSec: number) => {
-    const clamped = Math.max(0, Math.min(PROMO_TOTAL_DURATION - 0.05, targetSec));
+    const clamped = Math.max(0, Math.min(video.durationSec - 0.05, targetSec));
     timeRef.current = clamped;
     setCurrentTime(clamped);
     paintFrame(clamped, aspectRef.current);
@@ -245,8 +270,8 @@ export function PromoExplainerPlayer({
     }
   };
 
-  const activeScene = getSceneAtTime(currentTime);
-  const progressPct = Math.min(100, (currentTime / PROMO_TOTAL_DURATION) * 100);
+  const activeScene = video.getSceneAtTime(currentTime);
+  const progressPct = Math.min(100, (currentTime / video.durationSec) * 100);
 
   return (
     <div
@@ -254,6 +279,40 @@ export function PromoExplainerPlayer({
       className={`overflow-hidden rounded-3xl border border-slate-200/90 bg-slate-950 shadow-2xl shadow-slate-900/15 ${className}`}
       dir="rtl"
     >
+      {/* شريط اختيار الفيديو (عند تفعيله) */}
+      {allowVideoSwitch && (
+        <div className="flex flex-wrap items-center justify-center gap-2 border-b border-white/10 bg-slate-950 px-4 py-2.5">
+          {PROMO_VIDEO_LIST.map((item) => {
+            const active = item.id === activeVideoId;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setInternalVideoId(item.id);
+                  setCurrentTime(0);
+                }}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-black transition cursor-pointer ${
+                  active
+                    ? "bg-emerald-500 text-slate-950 shadow-xs"
+                    : "bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                <span>{item.shortTitle}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    active
+                      ? "bg-slate-950/15 text-slate-950"
+                      : "bg-white/10 text-slate-400"
+                  }`}
+                >
+                  {item.durationSec} ث
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {/* شريط علوي للتحكم بالمقاس والمشهد الحالي */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-900/90 px-4 py-3 text-xs text-slate-300 sm:px-5">
         <div className="flex items-center gap-2 min-w-0">
@@ -351,7 +410,7 @@ export function PromoExplainerPlayer({
                 0,
                 Math.min(1, (rect.right - e.clientX) / rect.width)
               );
-              handleSeek(pctFromRight * PROMO_TOTAL_DURATION);
+              handleSeek(pctFromRight * video.durationSec);
             }}
           >
             <div
@@ -361,7 +420,7 @@ export function PromoExplainerPlayer({
           </div>
 
           <span dir="ltr" className="shrink-0 font-mono text-[11px] font-bold text-slate-400">
-            {formatSec(currentTime)} / {formatSec(PROMO_TOTAL_DURATION)}
+            {formatSec(currentTime)} / {formatSec(video.durationSec)}
           </span>
 
           <button
@@ -381,7 +440,7 @@ export function PromoExplainerPlayer({
 
         {/* أزرار التنقل السريع بين المشاهد */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {PROMO_SCENES.map((scene) => {
+          {video.scenes.map((scene) => {
             const isActive = scene.index === activeScene.index;
             return (
               <button

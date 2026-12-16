@@ -1,6 +1,9 @@
 "use client";
 
-import { PROMO_SCENES, PROMO_TOTAL_DURATION } from "@/lib/promo-video-renderer";
+import {
+  getPromoVideoConfig,
+  type PromoVideoId,
+} from "@/lib/promo-video-catalog";
 
 /**
  * محرك موسيقى خلفية ومؤثرات صوتية ناعمة (Web Audio API)
@@ -9,8 +12,10 @@ import { PROMO_SCENES, PROMO_TOTAL_DURATION } from "@/lib/promo-video-renderer";
 export function schedulePromoSoundtrack(
   ctx: BaseAudioContext,
   destination: AudioNode,
-  startOffsetSec: number = 0
+  startOffsetSec: number = 0,
+  videoId: PromoVideoId = "promo"
 ): () => void {
+  const video = getPromoVideoConfig(videoId);
   const master = ctx.createGain();
   master.gain.setValueAtTime(0.32, ctx.currentTime);
   master.connect(destination);
@@ -57,7 +62,7 @@ export function schedulePromoSoundtrack(
 
   // نغمات إيقاعية خفيفة كل 0.5 ثانية تعطي إحساس إعلان تقني عصري
   const beatStep = 0.5;
-  for (let t = 0; t < PROMO_TOTAL_DURATION - 0.5; t += beatStep) {
+  for (let t = 0; t < video.durationSec - 0.5; t += beatStep) {
     const barIdx = Math.floor(t / 4) % chords.length;
     const chord = chords[barIdx];
     const stepInBar = Math.round((t % 4) / beatStep);
@@ -75,22 +80,22 @@ export function schedulePromoSoundtrack(
   }
 
   // مؤثر انتقال لطيف عند بداية كل مشهد جديد
-  for (const scene of PROMO_SCENES) {
+  for (const scene of video.scenes) {
     if (scene.index > 0) {
       playTone(523.25, scene.startSec, 0.18, 0.08, "triangle");
       playTone(659.25, scene.startSec + 0.08, 0.24, 0.09, "sine");
     }
   }
 
-  // نغمة تنبيه الطلب الجديد في المشهد 5 (عند الثانية 22.45)
-  playTone(783.99, 22.45, 0.16, 0.14, "sine");
-  playTone(1046.5, 22.58, 0.32, 0.16, "sine");
+  // نغمة تنبيه الطلب الجديد
+  playTone(783.99, video.chimeAtSec, 0.16, 0.14, "sine");
+  playTone(1046.5, video.chimeAtSec + 0.13, 0.32, 0.16, "sine");
 
-  // نغمة ختامية مشرقة في المشهد 6
-  playTone(523.25, 27.1, 0.9, 0.1, "triangle");
-  playTone(659.25, 27.22, 0.9, 0.1, "sine");
-  playTone(783.99, 27.34, 1.1, 0.11, "sine");
-  playTone(1046.5, 27.5, 1.5, 0.12, "sine");
+  // نغمة ختامية مشرقة في المشهد الأخير
+  playTone(523.25, video.finaleAtSec, 0.9, 0.1, "triangle");
+  playTone(659.25, video.finaleAtSec + 0.12, 0.9, 0.1, "sine");
+  playTone(783.99, video.finaleAtSec + 0.24, 1.1, 0.11, "sine");
+  playTone(1046.5, video.finaleAtSec + 0.4, 1.5, 0.12, "sine");
 
   return () => {
     try {

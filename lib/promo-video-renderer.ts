@@ -21,57 +21,57 @@ export const PROMO_SCENES: PromoSceneMeta[] = [
     title: "حوّل تجارتك إلى متجر إلكتروني احترافي",
     shortLabel: "البداية",
     voiceover:
-      "هل تبيع عبر الرسائل وتريد ترتيباً واحترافية أكبر؟ مع منصة سلتك، أنشئ متجرك الإلكتروني المتكامل خلال دقائق!",
+      "هل تبيع عبر الرسائل وتريد ترتيباً ومبيعات أكبر؟ مع منصة سلتك وتطبيقها للأندرويد، أنشئ متجرك الإلكتروني الاحترافي خلال دقائق!",
   },
   {
     index: 1,
     id: "step1-setup",
     startSec: 4.5,
     endSec: 10,
-    title: "الخطوة ١: أنشئ حسابك وجهّز متجرك",
+    title: "الخطوة ١: أنشئ متجرك وابدأ بتجربة احترافية مجانية",
     shortLabel: "١. تجهيز المتجر",
     voiceover:
-      "الخطوة الأولى: سجّل حسابك وأدخل اسم متجرك ومجاله والعملة ورقم الواتساب، ليجهز متجرك ورابطه تلقائياً في ثوانٍ.",
+      "الخطوة الأولى: سجّل حسابك واختر اسم متجرك والعملة ورقم الواتساب؛ يجهز رابط متجرك في ثوانٍ مع تجربة احترافية مجانية تلقائياً.",
   },
   {
     index: 2,
     id: "step2-branding",
     startSec: 10,
     endSec: 15.5,
-    title: "الخطوة ٢: خصّص هوية متجرك وعروضك",
-    shortLabel: "٢. هوية المتجر",
+    title: "الخطوة ٢: خصّص هويتك، وثّق متجرك وجدول عروضك",
+    shortLabel: "٢. الهوية والتوثيق",
     voiceover:
-      "الخطوة الثانية: ارفع شعارك وصورة الغلاف واختر لون هويتك المفضّل، وجدول شريط إعلاناتك المؤقت بعدّاد تنازلي يجذب عملاءك.",
+      "الخطوة الثانية: ارفع شعارك وغلافك واختر لون هويتك، جدول شريط إعلاناتك بعدّاد تنازلي، وتميّز بشارة «متجر موثّق» لزيادة ثقة عملائك.",
   },
   {
     index: 3,
     id: "step3-products",
     startSec: 15.5,
     endSec: 21,
-    title: "الخطوة ٣: أقسام، خيارات، خصومات ومخزون ذكي",
-    shortLabel: "٣. الأقسام والمنتجات",
+    title: "الخطوة ٣: منتجات بصور سريعة، خيارات، خصومات ومخزون ذكي",
+    shortLabel: "٣. المنتجات والمخزون",
     voiceover:
-      "الخطوة الثالثة: نظّم منتجاتك في أقسام أنيقة مع خيارات المقاسات والألوان والأحجام والخصومات، ودع سلتك يتابع مخزونك تلقائياً.",
+      "الخطوة الثالثة: أضف منتجاتك مع حتى 5 صور فائقة السرعة، أقسام منظّمة، مقاسات وألوان وخصومات، وسجل مخزون يتابع الكميات تلقائياً.",
   },
   {
     index: 4,
     id: "step4-orders",
     startSec: 21,
     endSec: 27,
-    title: "الخطوة ٤: استقبل الطلبات وفاتورة رقمية",
-    shortLabel: "٤. الطلبات والفاتورة",
+    title: "الخطوة ٤: فاتورة رقمية، تتبع للعميل وتنبيه فوري على جوالك",
+    shortLabel: "٤. الطلبات والتطبيق",
     voiceover:
-      "الخطوة الرابعة: شارك رابط متجرك مع عملائك؛ يصدر للعميل فاتورة رقمية أنيقة قابلة للحفظ، ويصلك تنبيه فوري في لوحة التحكم.",
+      "الخطوة الرابعة: شارك رابط متجرك؛ يصدر للعميل فاتورة رقمية قابلة للحفظ مع تتبع مباشر لطلبه، ويصلك تنبيه فوري على تطبيق الأندرويد ولوحة التحكم.",
   },
   {
     index: 5,
     id: "cta",
     startSec: 27,
     endSec: 32,
-    title: "ابدأ متجرك مجاناً اليوم",
+    title: "ابدأ متجرك مجاناً على الويب وتطبيق الأندرويد",
     shortLabel: "ابدأ الآن",
     voiceover:
-      "ابدأ متجرك مجاناً اليوم، وطوّره مع الباقة الاحترافية كلما نمت تجارتك. سلتك… متجرك الاحترافي في دقائق!",
+      "ابدأ متجرك اليوم مجاناً مع تجربة احترافية، وأدر تجارتك من جوالك عبر تطبيق سلتك للأندرويد. سلتك… متجرك الاحترافي في دقائق!",
   },
 ];
 
@@ -92,7 +92,7 @@ export function getDimensionsForAspect(
     : { width: 1920, height: 1080 };
 }
 
-function drawFastCardShadow(
+export function drawFastCardShadow(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -161,27 +161,27 @@ export function getSceneAtTime(timeSec: number): PromoSceneMeta {
 // دوال التسهيل والرياضيات البصرية
 // ============================================================================
 
-function clamp01(v: number): number {
+export function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-function easeOutCubic(t: number): number {
+export function easeOutCubic(t: number): number {
   const x = clamp01(t);
   return 1 - Math.pow(1 - x, 3);
 }
 
-function easeOutBack(t: number): number {
+export function easeOutBack(t: number): number {
   const x = clamp01(t);
   const c1 = 1.70158;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
-function seg(localT: number, start: number, dur: number): number {
+export function seg(localT: number, start: number, dur: number): number {
   return clamp01((localT - start) / Math.max(0.001, dur));
 }
 
-function sceneFadeAlpha(localT: number, sceneDur: number): number {
+export function sceneFadeAlpha(localT: number, sceneDur: number): number {
   const fadeIn = easeOutCubic(localT / 0.42);
   const fadeOut =
     localT > sceneDur - 0.35
@@ -190,10 +190,10 @@ function sceneFadeAlpha(localT: number, sceneDur: number): number {
   return clamp01(Math.min(fadeIn, fadeOut));
 }
 
-const FONT_STACK =
+export const FONT_STACK =
   '"Cairo", "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif';
 
-function roundRect(
+export function roundRect(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -215,7 +215,7 @@ function roundRect(
   ctx.closePath();
 }
 
-function drawWrappedText(
+export function drawWrappedText(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
@@ -250,7 +250,7 @@ function drawWrappedText(
 /**
  * رسم أيقونة شعار "سلتك" المتجهي بدقة كاملة على Canvas
  */
-function drawSallatakMark(
+export function drawSallatakMark(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -325,7 +325,7 @@ function drawSallatakMark(
   ctx.restore();
 }
 
-function drawBackdrop(
+export function drawBackdrop(
   ctx: CanvasRenderingContext2D,
   aspect: PromoAspectRatio,
   w: number,
@@ -376,11 +376,13 @@ function drawBackdrop(
   ctx.fillRect(0, 0, w, h);
 }
 
-function drawTopBrandBar(
+export function drawTopBrandBar(
   ctx: CanvasRenderingContext2D,
   w: number,
   isPortrait: boolean,
-  sceneIdx: number
+  sceneIdx: number,
+  totalDots: number = 4,
+  stepPrefix: string = "خطوة"
 ) {
   const padX = isPortrait ? 64 : 84;
   const topY = isPortrait ? 90 : 54;
@@ -403,10 +405,10 @@ function drawTopBrandBar(
   ctx.direction = "rtl";
 
   // مؤشر الخطوات في أعلى اليسار
-  const totalDots = 4;
-  if (sceneIdx >= 1 && sceneIdx <= 4) {
-    const activeStep = sceneIdx; // 1..4
-    const pillW = isPortrait ? 220 : 230;
+  if (sceneIdx >= 1 && sceneIdx <= totalDots) {
+    const activeStep = sceneIdx;
+    const dotStep = totalDots > 5 ? 18 : 24;
+    const pillW = Math.max(isPortrait ? 220 : 230, 130 + totalDots * dotStep);
     const pillH = isPortrait ? 48 : 44;
     roundRect(ctx, padX, topY + 2, pillW, pillH, 999);
     ctx.fillStyle = "rgba(255,255,255,0.08)";
@@ -415,15 +417,15 @@ function drawTopBrandBar(
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    const dotsStartX = padX + 26;
+    const dotsStartX = padX + 24;
     for (let i = 0; i < totalDots; i++) {
       const stepNum = totalDots - i; // RTL order
       const isDone = stepNum < activeStep;
       const isActive = stepNum === activeStep;
-      const dotX = dotsStartX + i * 24;
+      const dotX = dotsStartX + i * dotStep;
       const dotY = topY + 2 + pillH / 2;
       ctx.beginPath();
-      ctx.arc(dotX, dotY, isActive ? 6.5 : 4.5, 0, Math.PI * 2);
+      ctx.arc(dotX, dotY, isActive ? 6 : 4, 0, Math.PI * 2);
       ctx.fillStyle = isActive
         ? "#34d399"
         : isDone
@@ -436,20 +438,21 @@ function drawTopBrandBar(
     ctx.fillStyle = "#e2e8f0";
     ctx.font = `800 ${isPortrait ? 18 : 17}px ${FONT_STACK}`;
     ctx.fillText(
-      `خطوة ${activeStep} / 4`,
-      padX + pillW - 22,
+      `${stepPrefix} ${activeStep} / ${totalDots}`,
+      padX + pillW - 20,
       topY + 2 + pillH / 2
     );
   }
 }
 
-function drawBottomProgressLine(
+export function drawBottomProgressLine(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  timeSec: number
+  timeSec: number,
+  totalDuration: number = PROMO_TOTAL_DURATION
 ) {
-  const ratio = clamp01(timeSec / PROMO_TOTAL_DURATION);
+  const ratio = clamp01(timeSec / Math.max(0.001, totalDuration));
   const barH = 7;
   ctx.fillStyle = "rgba(255,255,255,0.1)";
   ctx.fillRect(0, h - barH, w, barH);
@@ -518,7 +521,7 @@ function drawScene1Hook(
   ctx.fillStyle = "#6ee7b7";
   ctx.font = `800 ${isPortrait ? 24 : 23}px ${FONT_STACK}`;
   ctx.fillText(
-    "✨ منصتك المتكاملة للتجارة الإلكترونية",
+    "✨ منصة سلتك — على الويب وتطبيق الأندرويد",
     cx,
     badgeY + badgeH / 2
   );
@@ -559,11 +562,11 @@ function drawScene1Hook(
   ctx.restore();
 
   // 3 مزايا سريعة في الأسفل
-  const chips = ["بدون برمجة", "رابط متجر مباشر", "جاهز على الجوال"];
+  const chips = ["تجربة احترافية مجانية", "تطبيق أندرويد رسمي", "بدون برمجة"];
   const chipsY = subY + (isPortrait ? 135 : 96) + (1 - pillsPop) * 20;
   ctx.save();
   ctx.globalAlpha = alpha * pillsPop;
-  const chipW = isPortrait ? 275 : 270;
+  const chipW = isPortrait ? 295 : 290;
   const chipGap = 24;
   const totalW = chips.length * chipW + (chips.length - 1) * chipGap;
   let startX = cx - totalW / 2;
@@ -590,7 +593,7 @@ function drawScene1Hook(
 // ============================================================================
 // تخطيط موحّد للمشاهد 2 - 5 (عمود نص + بطاقة واجهة متحركة)
 // ============================================================================
-function drawStepHeader(
+export function drawStepHeader(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
@@ -745,7 +748,7 @@ function drawStepHeader(
   ctx.restore();
 }
 
-function getMockupBox(w: number, h: number, isPortrait: boolean) {
+export function getMockupBox(w: number, h: number, isPortrait: boolean) {
   if (isPortrait) {
     return {
       x: 78,
@@ -783,9 +786,13 @@ function drawScene2Setup(
     isPortrait,
     localT,
     "الخطوة ١ من ٤",
-    "أنشئ حسابك وجهّز متجرك",
+    "أنشئ متجرك وابدأ بتجربة احترافية مجانية",
     "أدخل اسم المتجر، مجاله، العملة، ورقم الواتساب… ليجهز متجرك ورابطه تلقائياً في ثوانٍ.",
-    ["إعداد سريع بدون أي تعقيد تقني", "توليد رابط متجرك تلقائياً فور الإنشاء", "دعم تعدد العملات بمرونة"],
+    [
+      "تجربة احترافية مجانية تلقائية عند التسجيل",
+      "رابط متجر مباشر وجاهز للمشاركة فوراً",
+      "دعم تعدد العملات (ر.ي / ر.س / دولار)",
+    ],
     "#34d399"
   );
 
@@ -1044,9 +1051,13 @@ function drawScene3Branding(
     isPortrait,
     localT,
     "الخطوة ٢ من ٤",
-    "خصّص هوية متجرك بالكامل",
-    "ارفع شعار متجرك وصورة الغلاف واختر لونك الرئيسي، مع إعلان مؤقت ومجدول لعروضك.",
-    ["شعار خاص وصورة غلاف عريضة", "لوحات ألوان عصرية متناسقة", "شريط إعلان مؤقت ومجدول بعدّاد تنازلي"],
+    "خصّص هويتك، وثّق متجرك وجدول عروضك",
+    "ارفع شعارك وصورة الغلاف واختر لونك، وتميّز بشارة التوثيق وشريط عروض مجدول بعدّاد تنازلي.",
+    [
+      "شعار خاص وغلاف عريض + ألوان هوية متناسقة",
+      "شريط إعلان مؤقت ومجدول بعدّاد تنازلي حي",
+      "توثيق المتجر بشارة «متجر موثّق ✓» لزيادة الثقة",
+    ],
     "#38bdf8"
   );
 
@@ -1328,11 +1339,11 @@ function drawScene4Products(
     isPortrait,
     localT,
     "الخطوة ٣ من ٤",
-    "أقسام وخيارات وخصومات ومخزون ذكي",
-    "نظّم منتجاتك في أقسام أنيقة، أضف المقاسات والألوان والأحجام والخصومات، وتابع مخزونك تلقائياً.",
+    "منتجات بصور سريعة، خيارات، خصومات ومخزون",
+    "أضف حتى 5 صور فائقة السرعة لكل منتج، مع أقسام وخيارات (مقاس/لون) وخصومات وسجل مخزون ذكي.",
     [
-      "أقسام منظّمة + العروض والأكثر مبيعاً تلقائياً",
-      "خيارات المقاسات والألوان والأحجام + خصومات",
+      "حتى 5 صور سريعة التحميل لكل منتج (CDN)",
+      "خيارات المقاسات والألوان + أسعار قبل وبعد الخصم",
       "ترقيم تلقائي وسجل مخزون (صادر / وارد)",
     ],
     "#f59e0b"
@@ -1586,9 +1597,13 @@ function drawScene5Orders(
     isPortrait,
     localT,
     "الخطوة ٤ من ٤",
-    "استقبل الطلبات بفاتورة رقمية وتنبيه فوري",
-    "يحصل العميل على فاتورة أنيقة يمكن حفظها كصورة وتتبع طلبه، ويصلك إشعار لحظي في لوحة التحكم.",
-    ["فاتورة إلكترونية قابلة للحفظ PNG", "تتبع مباشر لحالة الطلب للعميل", "إشعار فوري مع صوت تنبيه للتاجر"],
+    "فاتورة رقمية وتنبيه فوري على تطبيق جوالك",
+    "يحصل العميل على فاتورة أنيقة وتتبع مباشر لطلبه، ويصلك إشعار فوري على تطبيق الأندرويد والويب.",
+    [
+      "إشعار لحظي على تطبيق الأندرويد ولوحة التحكم",
+      "فاتورة رقمية قابلة للحفظ + إرسال عبر واتساب",
+      "رابط تتبع مباشر لحالة الطلب لعملائك",
+    ],
     "#34d399"
   );
 
@@ -1631,7 +1646,7 @@ function drawScene5Orders(
   ctx.textAlign = "right";
   ctx.fillStyle = "#6ee7b7";
   ctx.font = `800 19px ${FONT_STACK}`;
-  ctx.fillText("تنبيه فوري في لوحة التاجر", box.x + box.w - 104, alertY + slideY + 34);
+  ctx.fillText("تنبيه فوري على تطبيق الأندرويد والويب", box.x + box.w - 104, alertY + slideY + 34);
 
   ctx.fillStyle = "#ffffff";
   ctx.font = `900 ${isPortrait ? 27 : 25}px ${FONT_STACK}`;
@@ -1817,16 +1832,16 @@ function drawScene6CTA(
     "center"
   );
 
-  // توضيح الباقة المجانية + المدفوعة (بدون أرقام أسعار)
+  // توضيح الباقة المجانية + تطبيق الأندرويد
   const subY = headY + (isPortrait ? 165 : 104);
   ctx.fillStyle = "#cbd5e1";
   ctx.font = `700 ${isPortrait ? 31 : 29}px ${FONT_STACK}`;
   drawWrappedText(
     ctx,
-    "جرّب الباقة المجانية… وطوّر متجرك بالباقة الاحترافية كلما نمت تجارتك",
+    "تجربة احترافية مجانية + تطبيق أندرويد متكامل… وطوّر متجرك كلما نمت تجارتك",
     cx,
     subY,
-    isPortrait ? w - 140 : 1120,
+    isPortrait ? w - 140 : 1160,
     48,
     "center"
   );

@@ -493,6 +493,7 @@ export function LandingPageClient({
           <PromoExplainerPlayer
             defaultAspect="16:9"
             allowAspectToggle
+            allowVideoSwitch
             autoPlayOnView
           />
         </div>

@@ -3,10 +3,12 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import {
   getDimensionsForAspect,
-  PROMO_TOTAL_DURATION,
-  renderPromoFrame,
   type PromoAspectRatio,
 } from "@/lib/promo-video-renderer";
+import {
+  getPromoVideoConfig,
+  type PromoVideoId,
+} from "@/lib/promo-video-catalog";
 import { schedulePromoSoundtrack } from "@/lib/promo-video-audio";
 
 export type PromoExportQuality = "1080p" | "720p";
@@ -94,20 +96,23 @@ async function pickSupportedAacConfig(): Promise<AudioEncoderConfig | null> {
  * - ينتهي خلال ثوانٍ بجودة Full HD حادة ويعمل على واتساب وريلز وتيك توك وويندوز وآيفون
  */
 export async function exportPromoVideo({
+  videoId = "promo",
   aspect,
   quality = "1080p",
   includeAudio = true,
   onProgress,
   shouldCancel,
 }: {
+  videoId?: PromoVideoId;
   aspect: PromoAspectRatio;
   quality?: PromoExportQuality;
   includeAudio?: boolean;
   onProgress?: (pct: number, statusText: string) => void;
   shouldCancel?: () => boolean;
 }): Promise<PromoExportResult> {
+  const video = getPromoVideoConfig(videoId);
   const fps = 30;
-  const totalFrames = PROMO_TOTAL_DURATION * fps; // 960 frames exact
+  const totalFrames = Math.round(video.durationSec * fps);
   const { width, height } = getDimensionsForAspect(aspect, quality);
   const bitrate = quality === "1080p" ? 10_000_000 : 6_000_000;
 
@@ -161,9 +166,9 @@ export async function exportPromoVideo({
     if (willEncodeAudio && audioConfig) {
       onProgress?.(2, "جارٍ تجهيز ودمج الموسيقى والمؤثرات الصوتية...");
       const sampleRate = 48000;
-      const totalSamples = Math.round(sampleRate * PROMO_TOTAL_DURATION);
+      const totalSamples = Math.round(sampleRate * video.durationSec);
       const offlineCtx = new OfflineAudioContext(2, totalSamples, sampleRate);
-      schedulePromoSoundtrack(offlineCtx, offlineCtx.destination, 0);
+      schedulePromoSoundtrack(offlineCtx, offlineCtx.destination, 0, videoId);
       const renderedBuffer = await offlineCtx.startRendering();
 
       if (shouldCancel?.()) {
@@ -241,7 +246,7 @@ export async function exportPromoVideo({
       }
 
       const timeSec = frameIdx / fps;
-      renderPromoFrame(ctx, aspect, timeSec, { width, height });
+      video.renderFrame(ctx, aspect, timeSec, { width, height });
 
       const timestampUs = Math.round((frameIdx * 1_000_000) / fps);
       const videoFrame = new VideoFrame(canvas, {
@@ -290,6 +295,7 @@ export async function exportPromoVideo({
 
   // مسار بديل فقط للمتصفحات القديمة جداً التي لا تدعم WebCodecs
   return exportViaMediaRecorderFallback({
+    videoId,
     aspect,
     quality,
     includeAudio,
@@ -299,12 +305,14 @@ export async function exportPromoVideo({
 }
 
 async function exportViaMediaRecorderFallback({
+  videoId,
   aspect,
   quality,
   includeAudio,
   onProgress,
   shouldCancel,
 }: {
+  videoId: PromoVideoId;
   aspect: PromoAspectRatio;
   quality: PromoExportQuality;
   includeAudio: boolean;
@@ -317,6 +325,7 @@ async function exportViaMediaRecorderFallback({
     );
   }
 
+  const video = getPromoVideoConfig(videoId);
   const fps = 30;
   const { width, height } = getDimensionsForAspect(aspect, quality);
   const canvas = document.createElement("canvas");
@@ -325,7 +334,7 @@ async function exportViaMediaRecorderFallback({
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("تعذر تهيئة محرك الرسم.");
 
-  renderPromoFrame(ctx, aspect, 0, { width, height });
+  video.renderFrame(ctx, aspect, 0, { width, height });
 
   const stream = canvas.captureStream(0);
   const videoTrack = stream.getVideoTracks()[0] as MediaStreamTrack & {
@@ -344,7 +353,7 @@ async function exportViaMediaRecorderFallback({
     if (AudioCtx) {
       audioCtx = new AudioCtx();
       const dest = audioCtx.createMediaStreamDestination();
-      stopSound = schedulePromoSoundtrack(audioCtx, dest, 0);
+      stopSound = schedulePromoSoundtrack(audioCtx, dest, 0, videoId);
       tracks.push(...dest.stream.getAudioTracks());
     }
   }
@@ -377,7 +386,7 @@ async function exportViaMediaRecorderFallback({
   });
 
   recorder.start(250);
-  const totalFrames = PROMO_TOTAL_DURATION * fps;
+  const totalFrames = Math.round(video.durationSec * fps);
   const frameIntervalMs = 1000 / fps;
 
   try {
@@ -386,7 +395,7 @@ async function exportViaMediaRecorderFallback({
         if (recorder.state !== "inactive") recorder.stop();
         throw new Error("CANCELLED");
       }
-      renderPromoFrame(ctx, aspect, i / fps, { width, height });
+      video.renderFrame(ctx, aspect, i / fps, { width, height });
       videoTrack.requestFrame?.();
       if (i % 10 === 0) {
         onProgress?.(

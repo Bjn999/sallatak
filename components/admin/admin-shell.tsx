@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Crown,
   ExternalLink,
+  Film,
   Gift,
   Globe,
   History,
@@ -86,6 +87,11 @@ const systemNavigation = [
     href: "/admin/settings",
     label: "الإعدادات والدفع",
     Icon: Settings,
+  },
+  {
+    href: "/admin/promo-studio",
+    label: "استوديو الفيديو",
+    Icon: Film,
   },
   {
     href: "/admin/audit",
