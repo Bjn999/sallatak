@@ -205,6 +205,102 @@ export function formatSubscriptionPlanLabel(params: {
 }
 
 /**
+ * تسمية عربية واضحة لمصدر الاشتراك في سجل الاشتراكات
+ */
+export function formatSubscriptionSourceLabel(source?: string | null): string {
+  switch (source) {
+    case "trial":
+      return "تجربة تلقائية";
+    case "deposit":
+      return "طلب إيداع";
+    case "gift_code":
+      return "كود هدية";
+    case "downgrade_free":
+      return "تحويل للمجانية";
+    case "free_default":
+      return "مجانية افتراضية";
+    case "admin_manual":
+      return "تعديل إداري";
+    default:
+      return "تعديل إداري";
+  }
+}
+
+/**
+ * تسمية عربية لسبب إغلاق/انتهاء سجل الاشتراك
+ */
+export function formatSubscriptionEndedReason(reason?: string | null): string {
+  switch (reason) {
+    case "upgraded":
+      return "تمت الترقية لباقة أعلى";
+    case "renewed":
+      return "تم التجديد باشتراك جديد";
+    case "downgraded":
+      return "تم التحويل للباقة المجانية";
+    case "trial_ended":
+      return "انتهت الفترة التجريبية";
+    case "gift_replaced":
+      return "استبدال بكود هدية";
+    case "admin_replaced":
+      return "استبدال من الإدارة";
+    case "admin_expired":
+      return "إنهاء من الإدارة";
+    case "replaced":
+      return "تم الاستبدال";
+    case "expired":
+      return "انتهت المدة";
+    default:
+      return "";
+  }
+}
+
+/**
+ * حالة سجل الاشتراك التاريخي (الحالي vs السابق) مع النمط اللوني المناسب
+ */
+export function formatSubscriptionHistoryStatus(params: {
+  isCurrent: boolean;
+  status?: string | null;
+  planCode?: string | null;
+  isTrialActive?: boolean;
+  isExpired?: boolean;
+  endedReason?: string | null;
+}): { label: string; tone: "emerald" | "sky" | "amber" | "rose" | "slate" } {
+  const { isCurrent, status, planCode, isTrialActive, isExpired, endedReason } = params;
+
+  if (isCurrent) {
+    if (status === "trial") {
+      return isTrialActive
+        ? { label: "تجربة نشطة", tone: "sky" }
+        : { label: "انتهت التجربة", tone: "slate" };
+    }
+    if (planCode === "free") {
+      return { label: "نشط حالياً", tone: "slate" };
+    }
+    if (isExpired || status === "expired") {
+      return { label: "منتهي", tone: "rose" };
+    }
+    return { label: "نشط حالياً", tone: "emerald" };
+  }
+
+  const replacedReasons = new Set([
+    "upgraded",
+    "renewed",
+    "downgraded",
+    "gift_replaced",
+    "admin_replaced",
+    "replaced",
+  ]);
+
+  if (endedReason === "admin_expired") {
+    return { label: "مُلغى / منتهي", tone: "rose" };
+  }
+  if (endedReason && replacedReasons.has(endedReason)) {
+    return { label: "مُستبدل", tone: "amber" };
+  }
+  return { label: "منتهي", tone: "slate" };
+}
+
+/**
  * حساب الأيام المرحّلة بنسبة السعرين عند الترقية من باقة مدفوعة أقل إلى باقة أعلى (مثل الأساسية -> الاحترافية)
  */
 export function calculateProratedCarryoverDays(

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Ban,
   Crown,
@@ -12,10 +13,7 @@ import {
 } from "lucide-react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { ADMIN_DATA_UPDATED_EVENT } from "@/components/admin/admin-context";
-import {
-  StoreManageModal,
-  type AdminStoreRow,
-} from "@/components/admin/StoreManageModal";
+import { type AdminStoreRow } from "@/components/admin/StoreManageModal";
 import { Card } from "@/components/ui/card";
 import {
   TablePagination,
@@ -76,7 +74,6 @@ export default function AdminStoresPage() {
   const [filter, setFilter] = useState<StoreFilter>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -169,11 +166,6 @@ export default function AdminStoresPage() {
   const { paginatedItems: paginatedStores, safePage } = useMemo(
     () => paginateItems(filteredStores, page, pageSize),
     [filteredStores, page, pageSize]
-  );
-
-  const selectedStore = useMemo(
-    () => stores.find((s) => s.id === selectedStoreId) ?? null,
-    [stores, selectedStoreId]
   );
 
   return (
@@ -276,7 +268,12 @@ export default function AdminStoresPage() {
                     >
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5 font-black text-slate-900">
-                          <span>{s.name}</span>
+                          <Link
+                            href={`/admin/stores/${s.id}`}
+                            className="hover:text-emerald-700 hover:underline transition"
+                          >
+                            {s.name}
+                          </Link>
                           {(s.is_featured_active !== undefined
                             ? s.is_featured_active
                             : s.is_featured) && (
@@ -377,14 +374,13 @@ export default function AdminStoresPage() {
                       </td>
 
                       <td className="px-4 py-3 text-left whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedStoreId(s.id)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white hover:border-slate-900 transition cursor-pointer"
+                        <Link
+                          href={`/admin/stores/${s.id}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white hover:border-slate-900 transition"
                         >
                           <Settings2 size={14} />
                           إدارة المتجر
-                        </button>
+                        </Link>
                       </td>
                     </tr>
                   ))}
@@ -402,12 +398,6 @@ export default function AdminStoresPage() {
           )}
         </Card>
       </div>
-
-      <StoreManageModal
-        store={selectedStore}
-        onClose={() => setSelectedStoreId(null)}
-        onChanged={reloadStores}
-      />
     </AdminShell>
   );
 }

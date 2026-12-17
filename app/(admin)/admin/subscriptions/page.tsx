@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Clock,
@@ -48,7 +49,32 @@ type SubscriptionReportRow = {
   products_count: number;
 };
 
-type SubFilter = "all" | "expiring" | "expired" | "paid" | "free";
+type SubFilter =
+  | "all"
+  | "trial"
+  | "free"
+  | "basic"
+  | "pro"
+  | "expired"
+  | "expiring";
+
+function isRowTrialActive(r: SubscriptionReportRow): boolean {
+  return (
+    r.subscription_status === "trial" &&
+    r.days_remaining !== null &&
+    r.days_remaining > 0
+  );
+}
+
+function isRowExpiringSoon(r: SubscriptionReportRow): boolean {
+  if (r.plan_code === "free" || r.is_expired || r.days_remaining === null) {
+    return false;
+  }
+  if (r.subscription_status === "trial" && r.days_remaining <= 0) {
+    return false;
+  }
+  return r.days_remaining <= 14;
+}
 
 function formatDateAr(value: string | null) {
   if (!value) return "—";
@@ -353,25 +379,42 @@ export default function AdminSubscriptionsPage() {
 
   const metrics = useMemo(() => {
     const paidActive = rows.filter(
-      (r) => r.plan_code !== "free" && !r.is_expired
-    ).length;
-    const expiringSoon = rows.filter(
       (r) =>
         r.plan_code !== "free" &&
-        !r.is_expired &&
-        r.days_remaining !== null &&
-        r.days_remaining <= 14
+        r.subscription_status === "active" &&
+        !r.is_expired
     ).length;
+    const trialActive = rows.filter((r) => isRowTrialActive(r)).length;
+    const expiringSoon = rows.filter((r) => isRowExpiringSoon(r)).length;
     const expired = rows.filter((r) => r.is_expired).length;
-    const free = rows.filter((r) => r.plan_code === "free").length;
+    const free = rows.filter(
+      (r) =>
+        r.plan_code === "free" ||
+        (r.subscription_status === "trial" && !isRowTrialActive(r))
+    ).length;
+    const basic = rows.filter(
+      (r) =>
+        r.plan_code === "basic_annual" &&
+        r.subscription_status === "active" &&
+        !r.is_expired
+    ).length;
+    const pro = rows.filter(
+      (r) =>
+        r.plan_code === "pro_annual" &&
+        r.subscription_status === "active" &&
+        !r.is_expired
+    ).length;
     const totalAddons = rows.reduce((sum, r) => sum + r.active_addon_slots, 0);
 
     return {
       all: rows.length,
       paidActive,
+      trialActive,
       expiringSoon,
       expired,
       free,
+      basic,
+      pro,
       totalAddons,
     };
   }, [rows]);
@@ -379,21 +422,38 @@ export default function AdminSubscriptionsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
+      if (filter === "trial" && !isRowTrialActive(r)) return false;
       if (
-        filter === "expiring" &&
+        filter === "free" &&
         !(
-          r.plan_code !== "free" &&
-          !r.is_expired &&
-          r.days_remaining !== null &&
-          r.days_remaining <= 14
+          r.plan_code === "free" ||
+          (r.subscription_status === "trial" && !isRowTrialActive(r))
         )
       ) {
         return false;
       }
-      if (filter === "expired" && !r.is_expired) return false;
-      if (filter === "paid" && (r.plan_code === "free" || r.is_expired))
+      if (
+        filter === "basic" &&
+        !(
+          r.plan_code === "basic_annual" &&
+          r.subscription_status === "active" &&
+          !r.is_expired
+        )
+      ) {
         return false;
-      if (filter === "free" && r.plan_code !== "free") return false;
+      }
+      if (
+        filter === "pro" &&
+        !(
+          r.plan_code === "pro_annual" &&
+          r.subscription_status === "active" &&
+          !r.is_expired
+        )
+      ) {
+        return false;
+      }
+      if (filter === "expiring" && !isRowExpiringSoon(r)) return false;
+      if (filter === "expired" && !r.is_expired) return false;
 
       if (!q) return true;
       return (
@@ -509,16 +569,23 @@ export default function AdminSubscriptionsPage() {
             {(
               [
                 ["all", `الكل (${metrics.all})`],
+                ["trial", `التجربة المجانية (${metrics.trialActive})`],
+                ["free", `الخطة المجانية (${metrics.free})`],
+                ["basic", `الخطة الأساسية (${metrics.basic})`],
+                ["pro", `الخطة الاحترافية (${metrics.pro})`],
+                ["expired", `المنتهية (${metrics.expired})`],
                 ["expiring", `تنتهي قريباً (${metrics.expiringSoon})`],
-                ["expired", `منتهية (${metrics.expired})`],
-                ["paid", `مدفوعة نشطة (${metrics.paidActive})`],
-                ["free", `مجانية (${metrics.free})`],
               ] as Array<[SubFilter, string]>
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => setFilter(key)}
+                onClick={() => {
+                  setFilter((prev) =>
+                    key !== "all" && prev === key ? "all" : key
+                  );
+                  setPage(1);
+                }}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
                   filter === key
                     ? "bg-slate-900 text-white"
@@ -569,9 +636,12 @@ export default function AdminSubscriptionsPage() {
                         className="hover:bg-slate-50/70 transition-colors"
                       >
                         <td className="px-4 py-3">
-                          <p className="font-black text-slate-900">
+                          <Link
+                            href={`/admin/stores/${row.store_id}`}
+                            className="font-black text-slate-900 hover:text-emerald-700 hover:underline transition"
+                          >
                             {row.store_name}
-                          </p>
+                          </Link>
                           <p className="mt-0.5 text-[11px] text-slate-400">
                             {row.owner_name || "—"} •{" "}
                             <span dir="ltr">{row.store_whatsapp}</span>
