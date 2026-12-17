@@ -15,7 +15,7 @@ export const DEFAULT_MOBILE_APP_RELEASE: MobileAppReleaseConfig = {
   version: "1.0.0",
   arm64_url: `${DEFAULT_R2_BASE}/sallatak-arm64.apk`,
   armeabi_url: `${DEFAULT_R2_BASE}/sallatak-armeabi-v7a.apk`,
-  universal_url: `${DEFAULT_R2_BASE}/sallatak-universal.apk`,
+  universal_url: `${DEFAULT_R2_BASE}/sallatak.apk`,
   release_notes:
     "أنشئ متجرك الإلكتروني وأدر منتجاتك وطلباتك وعملاءك بالكامل من جوالك بسهولة وسرعة.",
   force_update: false,

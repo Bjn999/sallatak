@@ -96,7 +96,7 @@ export default async function DownloadAppPage() {
             {/* زر تحميل واحد شامل لكل الأجهزة */}
             <a
               href={release.universal_url}
-              download={`sallatak-v${release.version}.apk`}
+              download="sallatak.apk"
               className="mt-7 inline-flex w-full max-w-xs items-center justify-center gap-2.5 rounded-2xl bg-emerald-600 px-7 py-4 text-base font-black text-white shadow-lg shadow-emerald-600/20 transition hover:bg-emerald-700"
             >
               <Download size={20} />

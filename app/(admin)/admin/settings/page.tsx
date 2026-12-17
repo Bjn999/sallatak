@@ -1626,7 +1626,7 @@ export default function AdminSettingsPage() {
                         universal_url: e.target.value,
                       }))
                     }
-                    placeholder="https://dl.sallatak.xyz/sallatak-universal.apk"
+                    placeholder="https://dl.sallatak.xyz/sallatak.apk"
                     className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-emerald-500 focus:bg-white"
                     dir="ltr"
                   />
