@@ -23,6 +23,7 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { triggerPushNotification } from "@/lib/push-client";
+import { formatSubscriptionPlanLabel } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 type SubscriptionReportRow = {
@@ -587,9 +588,15 @@ export default function AdminSubscriptionsPage() {
                               }`}
                             >
                               <Crown size={12} />
-                              {row.days_remaining !== null && row.days_remaining > 0
-                                ? "تجربة احترافية (30 يوم)"
-                                : "انتهت التجربة (مجاني)"}
+                              {formatSubscriptionPlanLabel({
+                                planCode: row.plan_code,
+                                planName: row.plan_name,
+                                subscriptionStatus: row.subscription_status,
+                                isTrialActive:
+                                  row.days_remaining !== null &&
+                                  row.days_remaining > 0,
+                                isExpired: row.is_expired,
+                              })}
                             </span>
                           ) : (
                             <span
@@ -602,7 +609,13 @@ export default function AdminSubscriptionsPage() {
                               }`}
                             >
                               {row.plan_code !== "free" && <Crown size={12} />}
-                              {row.plan_name}
+                              {formatSubscriptionPlanLabel({
+                                planCode: row.plan_code,
+                                planName: row.plan_name,
+                                subscriptionStatus: row.subscription_status,
+                                isTrialActive: false,
+                                isExpired: row.is_expired,
+                              })}
                             </span>
                           )}
                         </td>

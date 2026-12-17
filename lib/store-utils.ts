@@ -132,7 +132,7 @@ export function computeStoreDerived(raw: {
 
   const effectiveProductLimit = isExpired
     ? raw.baseMaxProducts
-    : raw.allowsExtraSlots && isPaidProActive
+    : raw.allowsExtraSlots && (isPaidProActive || isTrialActive)
     ? raw.baseMaxProducts + raw.extraProductSlots
     : isPaidPlanActive
     ? raw.baseMaxProducts
@@ -169,6 +169,39 @@ export function computeStoreDerived(raw: {
     allowsCoverImage,
     allowsAnnouncementBar,
   };
+}
+
+/**
+ * تسمية موحّدة لحالة الباقة والاشتراك عبر كامل المنصة (لوحة الإدارة ولوحة التاجر)
+ */
+export function formatSubscriptionPlanLabel(params: {
+  planCode?: string | null;
+  planName?: string | null;
+  subscriptionStatus?: string | null;
+  isTrialActive?: boolean;
+  isExpired?: boolean;
+}): string {
+  const status = params.subscriptionStatus || "active";
+  const code = params.planCode || "free";
+  const fallbackName =
+    params.planName?.trim() ||
+    (code === "free"
+      ? "الباقة المجانية"
+      : code === "basic_annual"
+      ? "الباقة الأساسية السنوية"
+      : "الباقة الاحترافية السنوية");
+
+  if (status === "trial") {
+    return params.isTrialActive
+      ? "تجربة مجانية (الاحترافية)"
+      : "الباقة المجانية (انتهت التجربة)";
+  }
+
+  if (code === "free") {
+    return "الباقة المجانية";
+  }
+
+  return params.isExpired ? `${fallbackName} (منتهي)` : fallbackName;
 }
 
 /**

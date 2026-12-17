@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table-pagination";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
+import { formatSubscriptionPlanLabel } from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 type StoreFilter =
@@ -311,9 +312,13 @@ export default function AdminStoresPage() {
                               }`}
                             >
                               <Crown size={12} />
-                              {s.is_trial_active
-                                ? "تجربة مجانية"
-                                : "مجانية (انتهت التجربة)"}
+                              {formatSubscriptionPlanLabel({
+                                planCode: s.plan_code,
+                                planName: s.plan_name,
+                                subscriptionStatus: s.subscription_status,
+                                isTrialActive: s.is_trial_active,
+                                isExpired: s.is_expired,
+                              })}
                             </span>
                           ) : s.plan_code !== "free" ? (
                             <span
@@ -326,17 +331,17 @@ export default function AdminStoresPage() {
                               }`}
                             >
                               <Crown size={12} />
-                              {s.plan_code === "basic_annual"
-                                ? s.is_expired
-                                  ? "أساسية (منتهي)"
-                                  : "أساسية"
-                                : s.is_expired
-                                ? "احترافية (منتهي)"
-                                : "احترافية"}
+                              {formatSubscriptionPlanLabel({
+                                planCode: s.plan_code,
+                                planName: s.plan_name,
+                                subscriptionStatus: s.subscription_status,
+                                isTrialActive: s.is_trial_active,
+                                isExpired: s.is_expired,
+                              })}
                             </span>
                           ) : (
                             <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-bold text-slate-600">
-                              مجانية
+                              الباقة المجانية
                             </span>
                           )}
                           {s.active_addon_slots > 0 && (

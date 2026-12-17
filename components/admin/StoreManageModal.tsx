@@ -28,7 +28,10 @@ import {
   sanitizeActionUrl,
   type CustomNotificationCategory,
 } from "@/lib/broadcasts";
-import { isStoreFeaturedActive } from "@/lib/store-utils";
+import {
+  formatSubscriptionPlanLabel,
+  isStoreFeaturedActive,
+} from "@/lib/store-utils";
 import { getErrorMessage } from "@/lib/utils";
 
 export type AdminStoreRow = {
@@ -51,6 +54,7 @@ export type AdminStoreRow = {
   plan_name: string;
   subscription_status: string;
   subscription_ends_at: string | null;
+  is_trial_active?: boolean;
   is_expired: boolean;
   effective_limit: number;
   active_addon_slots: number;
@@ -154,10 +158,24 @@ function StoreManageModalBody({
         run: () => Promise<void>;
       }
   >(null);
+  const [mountedNowMs] = useState(() => Date.now());
   const isFeaturedActive =
     store.is_featured_active !== undefined
       ? store.is_featured_active
       : isStoreFeaturedActive(store.is_featured, store.featured_until);
+  const isTrialActive =
+    store.is_trial_active !== undefined
+      ? store.is_trial_active
+      : store.subscription_status === "trial" &&
+        Boolean(store.subscription_ends_at) &&
+        new Date(store.subscription_ends_at as string).getTime() > mountedNowMs;
+  const currentPlanLabel = formatSubscriptionPlanLabel({
+    planCode: store.plan_code,
+    planName: store.plan_name,
+    subscriptionStatus: store.subscription_status,
+    isTrialActive,
+    isExpired: store.is_expired,
+  });
 
   useEffect(() => {
     let active = true;
@@ -800,13 +818,13 @@ function StoreManageModalBody({
               onSubmit={handleSaveSubscription}
               className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3.5"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-black text-slate-900">
                   <Crown size={16} className="text-emerald-600" />
                   التحكم بالاشتراك والباقة
                 </h3>
-                <span className="text-xs font-bold text-slate-500">
-                  الحالي: {store.plan_name}
+                <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                  الحالي: {currentPlanLabel}
                 </span>
               </div>
 

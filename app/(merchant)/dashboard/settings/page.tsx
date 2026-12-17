@@ -1998,9 +1998,9 @@ function SettingsContent() {
                     </p>
                     <h2 className="mt-1 text-2xl font-black text-slate-900">
                       {store.isTrialActive
-                        ? "تجربة الباقة الاحترافية (مجانية)"
+                        ? "تجربة مجانية (الاحترافية)"
                         : store.isTrialExpired
-                        ? "الباقة المجانية"
+                        ? "الباقة المجانية (انتهت التجربة)"
                         : store.planName}
                     </h2>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -2093,7 +2093,11 @@ function SettingsContent() {
                   </div>
                   <p className="mt-2.5 text-xs leading-5 text-slate-500">
                     {store.isTrialActive
-                      ? `أنت تستمتع حالياً بكامل مزايا الباقة الاحترافية مجاناً (حتى ${proPlanMaxProducts} منتجاً). عند الاشتراك المبكر تُضاف السنة المدفوعة فوق أيام تجربتك المتبقية!`
+                      ? `أنت تستمتع حالياً بكامل مزايا الباقة الاحترافية مجاناً (حتى ${store.effectiveProductLimit} منتجاً${
+                          store.extraProductSlots > 0
+                            ? ` تشمل +${store.extraProductSlots} إضافية`
+                            : ""
+                        }). عند الاشتراك المبكر تُضاف السنة المدفوعة فوق أيام تجربتك المتبقية!`
                       : store.isBasicActive
                       ? `أنت مشترك في الباقة الأساسية (حتى ${store.effectiveProductLimit} منتجاً + ألوان المتجر والغلاف وخصومات المنتجات). يمكنك الترقية للاحترافية في أي وقت مع ترحيل الأيام المتبقية تلقائياً.`
                       : !store.isProActive

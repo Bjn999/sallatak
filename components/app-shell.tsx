@@ -28,6 +28,7 @@ import { PlatformAnnouncementBar } from "@/components/dashboard/PlatformAnnounce
 import { usePwaInstall } from "@/components/pwa/PwaProvider";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { markIntentionalSignOut } from "@/components/auth/AuthSessionGuard";
+import { formatSubscriptionPlanLabel } from "@/lib/store-utils";
 
 const navigation = [
   ["/dashboard", "الرئيسية", BarChart3],
@@ -274,11 +275,13 @@ export function AppShell({
 
             <div className="mt-8 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs">
               <p className="font-black text-slate-800">
-                {store.isTrialActive
-                  ? "تجربة احترافية مجانية"
-                  : store.isTrialExpired
-                  ? "الباقة المجانية"
-                  : store.planName}
+                {formatSubscriptionPlanLabel({
+                  planCode: store.planCode,
+                  planName: store.planName,
+                  subscriptionStatus: store.subscriptionStatus,
+                  isTrialActive: store.isTrialActive,
+                  isExpired: store.isExpired,
+                })}
               </p>
               {store.isTrialActive && store.trialDaysRemaining !== null && (
                 <p className="mt-1 font-bold text-emerald-700">
